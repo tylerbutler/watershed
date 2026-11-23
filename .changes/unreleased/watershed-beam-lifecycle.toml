@@ -1,0 +1,3 @@
+package = "watershed"
+type = "patch"
+summary = "Return an error when resolving the root of a closed BEAM document."

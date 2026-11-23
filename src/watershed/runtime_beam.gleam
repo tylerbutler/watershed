@@ -1610,11 +1610,7 @@ pub fn connection_observation(
 
 @target(erlang)
 pub fn resolve_root(runtime: Subject(Msg)) -> Result(String, String) {
-  process.call(
-    runtime,
-    waiting: connect_timeout_milliseconds,
-    sending: ResolveRoot,
-  )
+  call_runtime(runtime, ResolveRoot)
 }
 
 @target(erlang)
