@@ -377,8 +377,11 @@ reference from another document or checkout is rejected.
 The same `Tree(a)` supports typed operations, `transaction`, `fork`, `merge`,
 and `rebase_onto`. An abort restores the content and invalidates references to
 preview-only nodes; it does not make those node identities available for later
-insertions. Callback errors retain their application type inside `Aborted`;
-exceptions roll back and return `TransactionFailed`. Use `KeepSource` or
+insertions. If a callback returns an error and rollback succeeds, `Aborted`
+contains the original application error. If rollback fails, `TransactionFailed`
+contains the rollback error instead. For example, closing the document in a
+JavaScript callback prevents the runtime from completing the abort. Exceptions
+also trigger rollback and return `TransactionFailed`. Use `KeepSource` or
 `DisposeSource` to choose whether merging retains the source checkout.
 `branch_status` returns a checked `DocumentBranch`, `BranchValid`, or
 `BranchDisposed` status. `handle_of(tree)` encodes the persisted tree route

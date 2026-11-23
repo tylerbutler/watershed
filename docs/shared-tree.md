@@ -410,9 +410,11 @@ pub fn update_while_item_exists(
 }
 ```
 
-Application errors remain typed in `Aborted`. Setup, runtime, constraint,
-transport, and callback-exception failures return `TransactionFailed` with a
-structured tree error. An exception also aborts the transaction.
+When rollback succeeds, `Aborted` carries the callback's application error.
+If rollback itself fails, `TransactionFailed` carries the rollback error instead:
+the runtime could not confirm an abort. Setup, runtime, constraint, transport,
+and callback-exception failures also return `TransactionFailed`. An exception
+also triggers rollback.
 
 Nested transactions use savepoints. An outer success with visible edits
 produces one composed commit; intermediate edits, inner scopes, aborts, and

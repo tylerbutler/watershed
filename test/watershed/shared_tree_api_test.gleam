@@ -85,6 +85,16 @@ pub fn tree_api_transaction_keeps_application_abort_values_test() {
   facade.close(document)
 }
 
+@target(javascript)
+pub fn tree_api_reports_rollback_failure_when_callback_closes_document_test() {
+  let #(document, tree, _) = card()
+  tree.transaction(tree, [], fn(_) {
+    facade.close(document)
+    Error("cancel")
+  })
+  |> expect.to_equal(Error(tree.TransactionFailed(error.ClosedRuntime)))
+}
+
 pub fn tree_api_fork_keeps_reads_and_history_on_one_handle_test() {
   let #(document, document_tree, definition) = card()
   let assert Ok(branch) = tree.fork(document_tree)

@@ -98,6 +98,8 @@ pub fn channel_address(tree: Tree(a)) -> String {
   tree.backend.address
 }
 
+/// `Aborted` means that rollback succeeded. If the callback returns an error
+/// and rollback fails, `TransactionFailed` contains the rollback error instead.
 pub type TransactionError(callback_error) {
   Aborted(callback_error)
   TransactionFailed(tree_error.Error)
