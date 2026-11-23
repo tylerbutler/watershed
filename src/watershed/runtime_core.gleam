@@ -1100,6 +1100,15 @@ pub fn resolve_typed_handle(
 }
 
 @internal
+pub fn typed_resolution_error(error: CoreError) -> String {
+  case error {
+    WrongChannelType(_, channel.MvRegisterChannel, _) ->
+      "address does not name an MV-register channel"
+    _ -> string.inspect(error)
+  }
+}
+
+@internal
 pub fn owns_live_tree(
   core: Core,
   address: String,

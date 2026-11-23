@@ -49,7 +49,6 @@ pub fn typed_resolvers_reject_existing_channels_of_the_wrong_kind_test() {
     facade.resolve_g_counter(document, marker) |> result.replace(Nil),
     facade.resolve_lww_register(document, marker) |> result.replace(Nil),
     facade.resolve_lww_map(document, marker) |> result.replace(Nil),
-    facade.resolve_mv_register(document, marker) |> result.replace(Nil),
     facade.resolve_pact_map(document, marker) |> result.replace(Nil),
     facade.resolve_ordered_collection(document, marker) |> result.replace(Nil),
     facade.resolve_json_ot(document, marker) |> result.replace(Nil),
@@ -66,6 +65,22 @@ pub fn typed_resolvers_reject_existing_channels_of_the_wrong_kind_test() {
     schema.channel_field("wrong")
   facade.set(root, "wrong", facade.handle_of(root))
   ensure_wrong_kind(hub, document, facade.typed(root), field)
+  facade.close(document)
+}
+
+pub fn typed_mv_resolution_preserves_the_public_wrong_kind_error_test() {
+  let hub = start("typed-mv-error")
+  let document = connect(hub, "author")
+  driver.settle(hub)
+  facade.resolve_mv_register(document, facade.handle_of(facade.root(document)))
+  |> expect.to_equal(Error("address does not name an MV-register channel"))
+  let missing =
+    json.object([
+      #("type", json.string("__fluid_handle__")),
+      #("url", json.string("/watershed/in-flight")),
+    ])
+  let assert Error(reason) = facade.resolve_mv_register(document, missing)
+  string.contains(reason, "UnknownChannel") |> expect.to_be_true()
   facade.close(document)
 }
 

@@ -2525,7 +2525,7 @@ pub fn resolve_typed_handle(
     Error("resolve requires a ready document connection"),
     fn(core) {
       runtime_core.resolve_typed_handle(core, value, expected)
-      |> result.map_error(string.inspect)
+      |> result.map_error(runtime_core.typed_resolution_error)
     },
   )
 }
