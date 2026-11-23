@@ -64,33 +64,17 @@ pnpm build:cloudflare
 pnpm deploy
 ```
 
-## Move the live domain from Netlify
+## Custom domain
 
-The initial configuration deploys to `workers.dev` and does not change DNS.
-Keep Netlify serving the live domain until you have checked the Worker.
+Workers serves the live site at `watershed.tylerbutler.com`. The `routes`
+entry in `wrangler.json` attaches this custom domain, so each deploy keeps it.
+Cloudflare manages the DNS record and the certificate for the domain. Do not
+add a DNS record for it yourself.
 
-1. Confirm that `tylerbutler.com` is an active zone in the Cloudflare account.
-2. Check the new `workers.dev` site: the home page, guide, live demos, assets,
-   and a missing URL. Check that the four retired guide URLs redirect.
-3. Record the existing DNS record for `watershed.tylerbutler.com`. Remove its
-   Netlify CNAME, then open the Worker's **Settings > Domains & Routes > Add >
-   Custom Domain** and add `watershed.tylerbutler.com`. Cloudflare creates the
-   DNS record and certificate; an existing CNAME prevents this step.
-4. Before the next production deploy, add this top-level field to
-   `wrangler.json` and commit it so later deployments retain the domain:
+To move the domain to a different host, first remove the `routes` entry.
+If you do not, the next Workers deploy attaches the domain again.
 
-   ```json
-   "routes": [
-     { "pattern": "watershed.tylerbutler.com", "custom_domain": true }
-   ]
-   ```
-
-5. Check HTTPS and the live demos on the custom domain, then disable Netlify's
-   automatic builds. Keep the Netlify site during the rollback window.
-
-To roll back, remove the Worker's custom domain and restore the recorded
-Netlify DNS record. Remove the Wrangler `routes` entry before another Workers
-deploy and re-enable Netlify builds if needed.
+## Redirects and routing
 
 `public/_redirects` provides permanent HTTP redirects for the four retired
 guide URLs. Keep it aligned with Astro's `redirects`, which also preserves
