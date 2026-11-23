@@ -292,6 +292,7 @@ fn bool_to_string(value: Bool) -> String {
 // ── View ─────────────────────────────────────────────────────────────────────
 
 fn view(model: Model) -> Element(Msg) {
+  let disable_edits = attribute.disabled(model.status != Ready)
   html.main([attribute.class("wrap")], [
     html.h1([], [html.text("watershed · collaborative dice")]),
     status_line(model),
@@ -299,8 +300,12 @@ fn view(model: Model) -> Element(Msg) {
       html.text(option.unwrap(model.die, "–")),
     ]),
     html.div([attribute.class("controls")], [
-      html.button([event.on_click(RollClicked)], [html.text("Roll")]),
-      html.button([event.on_click(ClearClicked)], [html.text("Clear")]),
+      html.button([disable_edits, event.on_click(RollClicked)], [
+        html.text("Roll"),
+      ]),
+      html.button([disable_edits, event.on_click(ClearClicked)], [
+        html.text("Clear"),
+      ]),
       html.button([event.on_click(ReconnectClicked)], [
         html.text("Force reconnect"),
       ]),
