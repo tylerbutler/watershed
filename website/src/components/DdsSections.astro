@@ -49,8 +49,7 @@ const flow = [
       </p>
       <p class="dds-atlas-note">
         Only a few of watershed's structures are shown here. Find the rest,
-        grouped by family, in <a href="/structures">the field atlas</a>. The
-        full catalog includes a live demo for each structure.
+        grouped by family, in <a href="/structures">the field atlas</a>.
       </p>
       <nav class="family-nav" aria-label="Convergence models compared">
         <a class="family-nav-models" href="/models">DDS vs CRDT vs OT →</a>
@@ -96,12 +95,12 @@ const flow = [
 
 <section class="dds-flow" aria-labelledby="dds-flow-title">
   <div class="flow-inner">
-    <h2 id="dds-flow-title">Every structure uses the same channel</h2>
+    <h2 id="dds-flow-title">Every structure rides the same stream</h2>
     <p>
-      Every structure above rides the same ordered stream of changes, the very
-      one the live SharedMap demo runs on. Open any family to switch which
-      structure is on screen; they all stay hosted together as channels sharing
-      one sequenced document.
+      The structures above share the ordered stream of changes that the live
+      SharedMap demo runs on. Each one is a channel in the same sequenced
+      document, so one document can hold all of them. Open any family to switch
+      which structure is on screen.
     </p>
 
     <ol class="flow-steps">

@@ -1,7 +1,13 @@
 # project_room_lustre
 
-A project room that starts nine seeded components from one persisted watershed
-workspace:
+A project room built from parts. Nine components share one persisted watershed
+workspace, and a stored graph routes events between them. Each component draws
+the same line: some state is collaborative and converges on every client, and
+some stays local to one tab. The Activity feed is where the two meet, because
+each collaborative event must reach it exactly once, no matter how many tabs
+are open.
+
+The room starts with these seeded components:
 
 - Tasks sends selection to Task Inspector as a local input and completion to
   Activity as a collaborative input.

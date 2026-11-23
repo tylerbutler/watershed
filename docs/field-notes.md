@@ -9,7 +9,7 @@ to any demo — read it before adding a new structure.
 The implementation is two files:
 
 - `website/src/scripts/tutorial.js` — the field-notes module (`createFieldNotes`).
-- `website/src/scripts/demo.js` — the demo engine, which calls into the module
+- `website/src/scripts/demo.ts` — the demo engine, which calls into the module
   at each point in an op's lifecycle.
 
 ## The central idea
@@ -113,7 +113,7 @@ That's it in `tutorial.js`. `render()` automatically skips the static narration
 bracket for any structure in `CHANGE_TARGETS`, and `trackChange` / `flashLog` /
 `clearFlashes` all key off the same table.
 
-### 3. Route the lifecycle hooks (`demo.js`)
+### 3. Route the lifecycle hooks (`demo.ts`)
 
 Add the structure's id to the `FIELD_FLASH` set. The engine already calls the
 module at every lifecycle point; the set is what routes those calls:
@@ -124,7 +124,7 @@ const FIELD_FLASH = new Set(["map", "counter", "pn", "gcounter", "mydds"]);
 
 The four hook points, and what each does for an event-driven structure:
 
-| Lifecycle moment            | Where in `demo.js`         | Call                                                            |
+| Lifecycle moment            | Where in `demo.ts`         | Call                                                            |
 | --------------------------- | -------------------------- | -------------------------------------------------------------- |
 | Local edit (optimistic)     | the `local…` mutator       | `trackChange(id, client.el, true, () => render(client))`       |
 | Op sequenced                | `logOp`                    | `flashLog()` (guarded by `FIELD_FLASH.has(ddsId)`)             |
@@ -151,7 +151,7 @@ replica (ink).
 - [ ] The render function mutates those nodes **in place** (never re-creates them).
 - [ ] Selectors registered in `CHANGE_TARGETS`.
 - [ ] A caption-only recipe added, naming the rule in the ink/magenta language.
-- [ ] Structure id added to `FIELD_FLASH` in `demo.js`.
+- [ ] Structure id added to `FIELD_FLASH` in `demo.ts`.
 - [ ] Verified in a browser: 0 static marks; edit flashes magenta on the origin;
       the log box flashes on sequence; each replica flashes ink as its dot lands;
       toggling field notes off clears everything; no console errors.

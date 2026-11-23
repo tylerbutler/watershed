@@ -503,8 +503,8 @@ Keep historical acceptance records intact and identify the profile they prove.
 [compression-gate]: ../tools/shared-tree-oracle/compression-interop.mjs
 [native-workflow]: ../.github/workflows/shared-tree.yml
 [service-workflow]: ../.github/workflows/shared-tree-interop.yml
-[readme-recovery]: ../README.md#recover-pending-tree-edits
-[readme-limits]: ../README.md#limits
+[readme-recovery]: shared-tree.md#recover-pending-tree-edits
+[readme-limits]: shared-tree.md#limits
 [upstream]: https://github.com/microsoft/FluidFramework/tree/c3c5bf0ecd313362e83fe8a02b7d39e7e0736960
 [up-entry]: https://github.com/microsoft/FluidFramework/tree/c3c5bf0ecd313362e83fe8a02b7d39e7e0736960/packages/dds/tree/src/entrypoints
 [up-index]: https://github.com/microsoft/FluidFramework/blob/c3c5bf0ecd313362e83fe8a02b7d39e7e0736960/packages/dds/tree/src/index.ts

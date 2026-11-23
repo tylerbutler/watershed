@@ -115,15 +115,14 @@ const rows = [
         everything else follows from that choice.
       </p>
       <p>
-        The Gleam examples here show watershed's typed-map layer, not its
-        native SharedTree facade. That comparison still describes the typed-map
-        layer accurately. Watershed now also has a native SharedTree facade with
-        browser creation, object, array, and map edits, moves, schema
-        compatibility checks, and schema upgrade support. The{" "}
+        The Gleam on this page uses watershed's typed-map layer. Watershed also
+        has a native SharedTree, which takes Fluid's side of this argument and
+        keeps the schema in the document. It runs on JavaScript and the BEAM,
+        and within a declared profile it supports object, map, and array edits,
+        moves, schema upgrades, transactions, undo and redo, and local
+        branches. The{" "}
         <a href="/sharedtree/checklist">live SharedTree checklist</a>{" "}
-        demonstrates the current browser slice. Transactions, undo and redo,
-        branching, arbitrary layouts, and production token issuance remain
-        outside that demo.
+        shows two of its replicas editing and converging in the browser.
       </p>
       <p class="st-demo-link">
         <a href="/sharedtree/checklist">Try the native SharedTree checklist →</a>
@@ -437,12 +436,11 @@ const rows = [
         decoder, so it has none of them.
       </p>
       <p>
-        The native facade is a different surface. It uses upstream SharedTree
-        for browser-created object, array, and map trees, including array moves,
-        schema compatibility checks, and schema upgrades. It does not add
-        transactions, undo and redo, or branching to watershed. The live
-        checklist also stops short of arbitrary layouts and production token
-        issuance.
+        Watershed's native SharedTree takes the other side of that choice, so
+        most of these gaps close there: within its declared profile it has
+        transactions, undo and redo, local branches, node identity, cross-array
+        moves, and an explicit schema upgrade. The list below describes the
+        typed-map layer only.
       </p>
       <div class="st-solo">
         <SnippetBlock snippet={tsGaps}>
@@ -483,9 +481,10 @@ const rows = [
         any language. watershed's entire typed-map schema vocabulary is one{" "}
         <strong>roughly 700-line</strong> module:
         <code>src/watershed/schema.gleam</code>. That is the trade.
-        The native facade does not reproduce the tree package; it exposes a
-        bounded browser slice of upstream SharedTree, with a different
-        capability surface and a different set of limits.
+        The native SharedTree pays part of that cost. It reimplements a
+        declared profile of the tree package in Gleam, on both targets, and its{" "}
+        <a href="https://github.com/tylerbutler/watershed/blob/main/docs/shared-tree-client-compatibility.md">compatibility matrix</a>{" "}
+        records what that profile leaves out.
       </p>
     </div>
   </main>
