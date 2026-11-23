@@ -33,11 +33,12 @@ pub fn public_mv_register_conflict_resolution_and_late_join_test() -> Nil {
   sluice.settle(rig)
   let assert Ok(register_a) = watershed.create_mv_register(a)
   watershed.mv_register_set(register_a, "baseline")
-  watershed.set_mv_register_field(
-    watershed.typed(watershed.root(a)),
-    field(),
-    register_a,
-  )
+  let assert Ok(Nil) =
+    watershed.set_mv_register_field(
+      watershed.typed(watershed.root(a)),
+      field(),
+      register_a,
+    )
   sluice.settle(rig)
   let assert Ok(Some(register_b)) =
     watershed.resolve_mv_register_field(
@@ -134,11 +135,12 @@ pub fn reconnect_preserves_pending_mv_deltas_test() -> Nil {
   let b = sluice.connect(rig, "b")
   sluice.settle(rig)
   let assert Ok(register_a) = watershed.create_mv_register(a)
-  watershed.set_mv_register_field(
-    watershed.typed(watershed.root(a)),
-    field(),
-    register_a,
-  )
+  let assert Ok(Nil) =
+    watershed.set_mv_register_field(
+      watershed.typed(watershed.root(a)),
+      field(),
+      register_a,
+    )
   sluice.settle(rig)
   let assert Ok(Some(register_b)) =
     watershed.resolve_mv_register_field(

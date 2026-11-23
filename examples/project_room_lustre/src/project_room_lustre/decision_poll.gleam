@@ -121,9 +121,21 @@ pub fn initialize(
   use ballots <- result.try(watershed.create_or_set(document))
   use lifecycle <- result.try(watershed.create_map(document))
   use thresholds <- result.try(watershed.create_claims(document))
-  watershed.set_or_set_field(typed_subtree, ballots_field(), ballots)
-  watershed.set_map_field(typed_subtree, lifecycle_field(), lifecycle)
-  watershed.set_claims_field(typed_subtree, thresholds_field(), thresholds)
+  use _ <- result.try(watershed.set_or_set_field(
+    typed_subtree,
+    ballots_field(),
+    ballots,
+  ))
+  use _ <- result.try(watershed.set_map_field(
+    typed_subtree,
+    lifecycle_field(),
+    lifecycle,
+  ))
+  use _ <- result.try(watershed.set_claims_field(
+    typed_subtree,
+    thresholds_field(),
+    thresholds,
+  ))
   watershed.set(lifecycle, lifecycle_key, json.bool(True))
   Ok(Nil)
 }

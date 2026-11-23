@@ -85,9 +85,11 @@ pub fn board_fields_work_with_a_real_typed_root_test() -> Nil {
 
   watershed.set_field(root, board_schema.title(), "Sprint board")
   let assert Ok(cards) = watershed.create_map(document)
-  watershed.set_map_field(root, board_schema.cards(), cards)
+  let assert Ok(Nil) =
+    watershed.set_map_field(root, board_schema.cards(), cards)
   let assert Ok(breaches) = watershed.create_counter(document)
-  watershed.set_counter_field(root, board_schema.wip_breaches(), breaches)
+  let assert Ok(Nil) =
+    watershed.set_counter_field(root, board_schema.wip_breaches(), breaches)
 
   watershed.get_field(root, board_schema.title())
   |> should.equal(Ok(Some("Sprint board")))

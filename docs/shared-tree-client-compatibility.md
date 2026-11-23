@@ -49,6 +49,19 @@ SharedMap `/A/root` with a `"tree"` handle, and SharedTree `/A/_C`. Declared
 additional datastores/maps/trees and their handle graphs are also covered;
 arbitrary executable factories and application layouts are not.
 
+Typed child and channel setters, including `set_tree_field`, check runtime
+ownership before writing. They return `Result(Nil, String)`; propagate or handle
+that result rather than treating the setter as a `Nil` expression. Two runtimes
+can have identical routes without sharing ownership, even when they connect to
+the same document. Serialized JSON markers still carry only a path, not runtime
+identity.
+
+Typed field resolvers and `typed_children` resolve relative markers in the
+parent map's datastore. The caller's document must own that parent. Explicit
+typed resolvers also check the stored channel kind, so resolving a map marker as
+a counter fails at the resolution boundary. Tree field resolution retains its
+structured tree errors, including `ForeignOrigin` and `InvalidHandle`.
+
 `oldestSupportedClient: 2.117.0` is container metadata, **not tested Fluid 2.x
 support**. The codec profile includes Schema V2, FieldBatch V2, Message V7,
 SharedTreeChange/ModularChange V5, sequence-field V3, and compressor format V2.

@@ -37,10 +37,12 @@ fn room(
   watershed.set_field(root, document_schema.title(), "Sprint retro")
   let assert Ok(notes) =
     watershed.create_or_map(document_a, or_map_kernel.RegisterMode)
-  watershed.set_or_map_field(root, document_schema.notes(), notes)
+  let assert Ok(Nil) =
+    watershed.set_or_map_field(root, document_schema.notes(), notes)
   let assert Ok(votes) =
     watershed.create_or_map(document_a, or_map_kernel.TallyMode)
-  watershed.set_or_map_field(root, document_schema.votes(), votes)
+  let assert Ok(Nil) =
+    watershed.set_or_map_field(root, document_schema.votes(), votes)
   sluice_js.settle(sluice)
 
   #(

@@ -66,6 +66,8 @@ import spillway/types.{Client, ClientCapabilities, ClientDetails, WriteMode}
 
 @target(javascript)
 import gleam/result
+@target(javascript)
+import gleam/string
 
 @target(javascript)
 import lattice_sequence/sequence.{After, Before}
@@ -794,14 +796,10 @@ pub fn resolve(
   document: Document(root),
   value: Json,
 ) -> Result(SharedMap, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        SharedMap(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.MapChannel)
+  |> result.map(fn(address) {
+    SharedMap(runtime: document.runtime, address: address)
+  })
 }
 
 // docs:snippet-end watershed-resolve
@@ -924,12 +922,15 @@ pub fn has_field(typed_map: TypedMap(s), field: Field(s, a)) -> Bool {
 
 @target(javascript)
 /// Store a handle to a nested typed map under a child field.
+/// Return an error if the child belongs to another document runtime.
 pub fn set_child(
   typed_map: TypedMap(s),
   field: ChildField(s, c),
   child: TypedMap(c),
-) -> Nil {
+) -> Result(Nil, String) {
+  use _ <- result.try(require_map_owner(typed_map, child.map.runtime))
   set(typed_map.map, schema.child_key(field), handle_of(child.map))
+  Ok(Nil)
 }
 
 // docs:snippet-start watershed-resolve-child
@@ -938,16 +939,20 @@ pub fn set_child(
 /// `Ok(None)` when the key is absent. The function returns an error from
 /// `resolve` without a change, and a caller can retry after it. That includes
 /// the short-lived error for a channel that is not attached yet.
+/// Relative markers use the parent datastore. The document must own the parent.
 pub fn resolve_child(
   document: Document(root),
   typed_map: TypedMap(s),
   field: ChildField(s, c),
 ) -> Result(Option(TypedMap(c)), String) {
+  use _ <- result.try(require_map_owner(typed_map, document.runtime))
   case get(typed_map.map, schema.child_key(field)) {
     Error(Nil) -> Ok(None)
-    Ok(value) ->
+    Ok(value) -> {
+      use value <- result.try(bind_typed_handle(typed_map, value))
       resolve(document, value)
       |> result.map(fn(resolved) { Some(typed(resolved)) })
+    }
   }
 }
 
@@ -1006,14 +1011,24 @@ pub fn stamp(
 /// whose value is not a handle. It returns the `Result` value of each child,
 /// and a caller can retry after the short-lived error for a channel that is not
 /// attached yet.
+/// Relative markers use the parent datastore. A foreign document returns errors.
 pub fn typed_children(
   document: Document(root),
   typed_map: TypedMap(parent),
 ) -> List(#(String, Result(TypedMap(child), String))) {
   entries(typed_map.map)
-  |> list.filter(fn(entry) { is_handle(entry.1) })
+  |> list.filter(fn(entry) {
+    bind_typed_handle(typed_map, entry.1)
+    |> result.map(is_handle)
+    |> result.unwrap(False)
+  })
   |> list.map(fn(entry) {
-    #(entry.0, resolve(document, entry.1) |> result.map(typed))
+    let resolved = {
+      use _ <- result.try(require_map_owner(typed_map, document.runtime))
+      use value <- result.try(bind_typed_handle(typed_map, entry.1))
+      resolve(document, value) |> result.map(typed)
+    }
+    #(entry.0, resolved)
   })
 }
 
@@ -1031,9 +1046,32 @@ pub fn typed_children(
 fn put_channel_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, kind),
+  owner: runtime.Runtime,
   handle_json: Json,
-) -> Nil {
+) -> Result(Nil, String) {
+  use _ <- result.try(require_map_owner(typed_map, owner))
   set(typed_map.map, schema.channel_field_key(field), handle_json)
+  Ok(Nil)
+}
+
+@target(javascript)
+fn require_map_owner(
+  typed_map: TypedMap(s),
+  owner: runtime.Runtime,
+) -> Result(Nil, String) {
+  case typed_map.map.runtime == owner {
+    True -> Ok(Nil)
+    False -> Error("typed map belongs to another document runtime")
+  }
+}
+
+@target(javascript)
+fn bind_typed_handle(
+  typed_map: TypedMap(s),
+  value: Json,
+) -> Result(Json, String) {
+  handle.bind_to_channel(value, typed_map.map.address)
+  |> result.map_error(string.inspect)
 }
 
 @target(javascript)
@@ -1043,9 +1081,13 @@ fn get_channel_field(
   field: ChannelField(s, kind),
   resolver: fn(Document(root), Json) -> Result(shared, String),
 ) -> Result(Option(shared), String) {
+  use _ <- result.try(require_map_owner(typed_map, document.runtime))
   case get(typed_map.map, schema.channel_field_key(field)) {
     Error(Nil) -> Ok(None)
-    Ok(value) -> resolver(document, value) |> result.map(Some)
+    Ok(value) -> {
+      use value <- result.try(bind_typed_handle(typed_map, value))
+      resolver(document, value) |> result.map(Some)
+    }
   }
 }
 
@@ -1055,8 +1097,8 @@ pub fn set_map_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.MapChannel),
   map: SharedMap,
-) -> Nil {
-  put_channel_field(typed_map, field, handle_of(map))
+) -> Result(Nil, String) {
+  put_channel_field(typed_map, field, map.runtime, handle_of(map))
 }
 
 @target(javascript)
@@ -1074,8 +1116,17 @@ pub fn set_tree_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.TreeChannel),
   tree: tree_live.Tree(a),
-) -> Nil {
-  put_channel_field(typed_map, field, tree_live.handle_of(tree))
+) -> Result(Nil, String) {
+  case runtime.owns_live_tree(typed_map.map.runtime, tree) {
+    False -> Error("tree belongs to another document runtime")
+    True ->
+      put_channel_field(
+        typed_map,
+        field,
+        typed_map.map.runtime,
+        tree_live.handle_of(tree),
+      )
+  }
 }
 
 @target(javascript)
@@ -1085,15 +1136,26 @@ pub fn resolve_tree_field(
   field: ChannelField(s, schema.TreeChannel),
   declaration: tree_builder.Root(a),
 ) -> Result(Option(tree_live.Tree(a)), tree_error.Error) {
+  use _ <- result.try(
+    require_map_owner(typed_map, document.runtime)
+    |> result.map_error(fn(_) { tree_error.ForeignOrigin }),
+  )
   use compiled <- result.try(
     tree_builder.compile(declaration)
     |> result.map_error(tree_error.InvalidSchema),
   )
   case get(typed_map.map, schema.channel_field_key(field)) {
     Error(Nil) -> Ok(None)
-    Ok(value) ->
+    Ok(value) -> {
+      use value <- result.try(
+        handle.bind_to_channel(value, typed_map.map.address)
+        |> result.map_error(fn(error) {
+          tree_error.InvalidHandle(string.inspect(error))
+        }),
+      )
       runtime.open_live_tree(document.runtime, Some(value), compiled, False)
       |> result.map(Some)
+    }
   }
 }
 
@@ -1103,8 +1165,13 @@ pub fn set_counter_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.CounterChannel),
   counter: SharedCounter,
-) -> Nil {
-  put_channel_field(typed_map, field, counter_handle_of(counter))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    counter.runtime,
+    counter_handle_of(counter),
+  )
 }
 
 @target(javascript)
@@ -1123,8 +1190,8 @@ pub fn set_or_map_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.OrMapChannel),
   or_map: OrMap,
-) -> Nil {
-  put_channel_field(typed_map, field, or_map_handle_of(or_map))
+) -> Result(Nil, String) {
+  put_channel_field(typed_map, field, or_map.runtime, or_map_handle_of(or_map))
 }
 
 @target(javascript)
@@ -1143,8 +1210,8 @@ pub fn set_or_set_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.OrSetChannel),
   or_set: OrSet,
-) -> Nil {
-  put_channel_field(typed_map, field, or_set_handle_of(or_set))
+) -> Result(Nil, String) {
+  put_channel_field(typed_map, field, or_set.runtime, or_set_handle_of(or_set))
 }
 
 @target(javascript)
@@ -1162,8 +1229,13 @@ pub fn set_sequence_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.SequenceChannel),
   sequence: SharedSequence,
-) -> Nil {
-  put_channel_field(typed_map, field, sequence_handle_of(sequence))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    sequence.runtime,
+    sequence_handle_of(sequence),
+  )
 }
 
 @target(javascript)
@@ -1181,8 +1253,8 @@ pub fn set_text_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.TextChannel),
   text: SharedText,
-) -> Nil {
-  put_channel_field(typed_map, field, text_handle_of(text))
+) -> Result(Nil, String) {
+  put_channel_field(typed_map, field, text.runtime, text_handle_of(text))
 }
 
 @target(javascript)
@@ -1201,8 +1273,13 @@ pub fn set_register_collection_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.RegisterCollectionChannel),
   collection: RegisterCollection,
-) -> Nil {
-  put_channel_field(typed_map, field, register_collection_handle_of(collection))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    collection.runtime,
+    register_collection_handle_of(collection),
+  )
 }
 
 @target(javascript)
@@ -1221,8 +1298,8 @@ pub fn set_claims_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.ClaimsChannel),
   claims: Claims,
-) -> Nil {
-  put_channel_field(typed_map, field, claims_handle_of(claims))
+) -> Result(Nil, String) {
+  put_channel_field(typed_map, field, claims.runtime, claims_handle_of(claims))
 }
 
 @target(javascript)
@@ -1241,8 +1318,13 @@ pub fn set_task_manager_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.TaskManagerChannel),
   manager: TaskManager,
-) -> Nil {
-  put_channel_field(typed_map, field, task_manager_handle_of(manager))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    manager.runtime,
+    task_manager_handle_of(manager),
+  )
 }
 
 @target(javascript)
@@ -1261,8 +1343,13 @@ pub fn set_pn_counter_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.PnCounterChannel),
   pn_counter: PnCounter,
-) -> Nil {
-  put_channel_field(typed_map, field, pn_counter_handle_of(pn_counter))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    pn_counter.runtime,
+    pn_counter_handle_of(pn_counter),
+  )
 }
 
 @target(javascript)
@@ -1271,8 +1358,13 @@ pub fn set_g_counter_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.GCounterChannel),
   g_counter: GCounter,
-) -> Nil {
-  put_channel_field(typed_map, field, g_counter_handle_of(g_counter))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    g_counter.runtime,
+    g_counter_handle_of(g_counter),
+  )
 }
 
 @target(javascript)
@@ -1301,8 +1393,13 @@ pub fn set_lww_register_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.LwwRegisterChannel),
   register: LwwRegister,
-) -> Nil {
-  put_channel_field(typed_map, field, lww_register_handle_of(register))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    register.runtime,
+    lww_register_handle_of(register),
+  )
 }
 
 @target(javascript)
@@ -1321,8 +1418,13 @@ pub fn set_pact_map_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.PactMapChannel),
   pact_map: PactMap,
-) -> Nil {
-  put_channel_field(typed_map, field, pact_map_handle_of(pact_map))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    pact_map.runtime,
+    pact_map_handle_of(pact_map),
+  )
 }
 
 @target(javascript)
@@ -1341,8 +1443,13 @@ pub fn set_ordered_collection_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.OrderedCollectionChannel),
   collection: OrderedCollection,
-) -> Nil {
-  put_channel_field(typed_map, field, ordered_collection_handle_of(collection))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    collection.runtime,
+    ordered_collection_handle_of(collection),
+  )
 }
 
 @target(javascript)
@@ -1361,8 +1468,13 @@ pub fn set_json_ot_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.JsonOtChannel),
   json_ot: JsonOt,
-) -> Nil {
-  put_channel_field(typed_map, field, json_ot_handle_of(json_ot))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    json_ot.runtime,
+    json_ot_handle_of(json_ot),
+  )
 }
 
 @target(javascript)
@@ -1381,8 +1493,13 @@ pub fn set_rich_text_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.RichTextChannel),
   rich_text: SharedRichText,
-) -> Nil {
-  put_channel_field(typed_map, field, rich_text_handle_of(rich_text))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    rich_text.runtime,
+    rich_text_handle_of(rich_text),
+  )
 }
 
 @target(javascript)
@@ -1401,8 +1518,8 @@ pub fn set_g_set_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.GSetChannel),
   set: GSet,
-) -> Nil {
-  put_channel_field(typed_map, field, g_set_handle_of(set))
+) -> Result(Nil, String) {
+  put_channel_field(typed_map, field, set.runtime, g_set_handle_of(set))
 }
 
 @target(javascript)
@@ -1421,8 +1538,8 @@ pub fn set_two_p_set_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.TwoPSetChannel),
   set: TwoPSet,
-) -> Nil {
-  put_channel_field(typed_map, field, two_p_set_handle_of(set))
+) -> Result(Nil, String) {
+  put_channel_field(typed_map, field, set.runtime, two_p_set_handle_of(set))
 }
 
 @target(javascript)
@@ -1441,8 +1558,13 @@ pub fn set_directory_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.DirectoryChannel),
   directory: SharedDirectory,
-) -> Nil {
-  put_channel_field(typed_map, field, directory_handle_of(directory))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    directory.runtime,
+    directory_handle_of(directory),
+  )
 }
 
 @target(javascript)
@@ -1532,6 +1654,22 @@ fn ensure_channel(
   resolve: fn() -> Result(Option(shared), String),
   done: fn(Result(shared, String)) -> Nil,
 ) -> Nil {
+  case require_map_owner(typed_map, document.runtime) {
+    Error(reason) -> done(Error(reason))
+    Ok(Nil) ->
+      ensure_owned_channel(document, typed_map, key, seed, resolve, done)
+  }
+}
+
+@target(javascript)
+fn ensure_owned_channel(
+  document: Document(root),
+  typed_map: TypedMap(s),
+  key: String,
+  seed: fn() -> Result(Nil, String),
+  resolve: fn() -> Result(Option(shared), String),
+  done: fn(Result(shared, String)) -> Nil,
+) -> Nil {
   use synced <- await_synced(document, resolve_attempts)
   case synced {
     Error(reason) -> done(Error(reason))
@@ -1569,7 +1707,7 @@ pub fn ensure_map(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use map <- result.map(create_map(document))
+      use map <- result.try(create_map(document))
       set_map_field(typed_map, field, map)
     },
     fn() { resolve_map_field(document, typed_map, field) },
@@ -1591,7 +1729,7 @@ pub fn ensure_counter(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use counter <- result.map(create_counter(document))
+      use counter <- result.try(create_counter(document))
       set_counter_field(typed_map, field, counter)
     },
     fn() { resolve_counter_field(document, typed_map, field) },
@@ -1614,7 +1752,7 @@ pub fn ensure_or_map(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use or_map <- result.map(create_or_map(document, mode))
+      use or_map <- result.try(create_or_map(document, mode))
       set_or_map_field(typed_map, field, or_map)
     },
     fn() { resolve_or_map_field(document, typed_map, field) },
@@ -1635,7 +1773,7 @@ pub fn ensure_or_set(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use or_set <- result.map(create_or_set(document))
+      use or_set <- result.try(create_or_set(document))
       set_or_set_field(typed_map, field, or_set)
     },
     fn() { resolve_or_set_field(document, typed_map, field) },
@@ -1655,7 +1793,7 @@ pub fn ensure_sequence(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use sequence <- result.map(create_sequence(document))
+      use sequence <- result.try(create_sequence(document))
       set_sequence_field(typed_map, field, sequence)
     },
     fn() { resolve_sequence_field(document, typed_map, field) },
@@ -1677,7 +1815,7 @@ pub fn ensure_text(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use text <- result.map(create_text(document))
+      use text <- result.try(create_text(document))
       set_text_field(typed_map, field, text)
     },
     fn() { resolve_text_field(document, typed_map, field) },
@@ -1698,7 +1836,7 @@ pub fn ensure_register_collection(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use registers <- result.map(create_register_collection(document))
+      use registers <- result.try(create_register_collection(document))
       set_register_collection_field(typed_map, field, registers)
     },
     fn() { resolve_register_collection_field(document, typed_map, field) },
@@ -1719,7 +1857,7 @@ pub fn ensure_claims(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use claims <- result.map(create_claims(document))
+      use claims <- result.try(create_claims(document))
       set_claims_field(typed_map, field, claims)
     },
     fn() { resolve_claims_field(document, typed_map, field) },
@@ -1740,7 +1878,7 @@ pub fn ensure_task_manager(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use tasks <- result.map(create_task_manager(document))
+      use tasks <- result.try(create_task_manager(document))
       set_task_manager_field(typed_map, field, tasks)
     },
     fn() { resolve_task_manager_field(document, typed_map, field) },
@@ -1762,7 +1900,7 @@ pub fn ensure_pn_counter(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use pn_counter <- result.map(create_pn_counter(document))
+      use pn_counter <- result.try(create_pn_counter(document))
       set_pn_counter_field(typed_map, field, pn_counter)
     },
     fn() { resolve_pn_counter_field(document, typed_map, field) },
@@ -1784,7 +1922,7 @@ pub fn ensure_g_counter(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use g_counter <- result.map(create_g_counter(document))
+      use g_counter <- result.try(create_g_counter(document))
       set_g_counter_field(typed_map, field, g_counter)
     },
     fn() { resolve_g_counter_field(document, typed_map, field) },
@@ -1806,7 +1944,7 @@ pub fn ensure_lww_register(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use register <- result.map(create_lww_register(document))
+      use register <- result.try(create_lww_register(document))
       set_lww_register_field(typed_map, field, register)
     },
     fn() { resolve_lww_register_field(document, typed_map, field) },
@@ -1827,7 +1965,7 @@ pub fn ensure_pact_map(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use pact_map <- result.map(create_pact_map(document))
+      use pact_map <- result.try(create_pact_map(document))
       set_pact_map_field(typed_map, field, pact_map)
     },
     fn() { resolve_pact_map_field(document, typed_map, field) },
@@ -1848,7 +1986,7 @@ pub fn ensure_ordered_collection(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use collection <- result.map(create_ordered_collection(document))
+      use collection <- result.try(create_ordered_collection(document))
       set_ordered_collection_field(typed_map, field, collection)
     },
     fn() { resolve_ordered_collection_field(document, typed_map, field) },
@@ -1870,7 +2008,7 @@ pub fn ensure_json_ot(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use json_ot <- result.map(create_json_ot(document))
+      use json_ot <- result.try(create_json_ot(document))
       set_json_ot_field(typed_map, field, json_ot)
     },
     fn() { resolve_json_ot_field(document, typed_map, field) },
@@ -1892,7 +2030,7 @@ pub fn ensure_rich_text(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use rich_text <- result.map(create_rich_text(document))
+      use rich_text <- result.try(create_rich_text(document))
       set_rich_text_field(typed_map, field, rich_text)
     },
     fn() { resolve_rich_text_field(document, typed_map, field) },
@@ -1914,7 +2052,7 @@ pub fn ensure_g_set(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use set <- result.map(create_g_set(document))
+      use set <- result.try(create_g_set(document))
       set_g_set_field(typed_map, field, set)
     },
     fn() { resolve_g_set_field(document, typed_map, field) },
@@ -1936,7 +2074,7 @@ pub fn ensure_two_p_set(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use set <- result.map(create_two_p_set(document))
+      use set <- result.try(create_two_p_set(document))
       set_two_p_set_field(typed_map, field, set)
     },
     fn() { resolve_two_p_set_field(document, typed_map, field) },
@@ -1958,7 +2096,7 @@ pub fn ensure_directory(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use directory <- result.map(create_directory(document))
+      use directory <- result.try(create_directory(document))
       set_directory_field(typed_map, field, directory)
     },
     fn() { resolve_directory_field(document, typed_map, field) },
@@ -1979,7 +2117,7 @@ pub fn ensure_child(
     typed_map,
     schema.child_key(field),
     fn() {
-      use child <- result.map(create_map(document))
+      use child <- result.try(create_map(document))
       set_child(typed_map, field, typed(child))
     },
     fn() { resolve_child(document, typed_map, field) },
@@ -2026,22 +2164,16 @@ pub fn counter_handle_of(counter: SharedCounter) -> Json {
 }
 
 @target(javascript)
-/// Resolve a handle value to the SharedCounter that it references. The function
-/// checks that the channel exists, and it does not check the channel type. To
-/// resolve a channel that is not a counter gives a counter whose reads return
-/// `None`. A caller can retry after an error, the same as for `resolve`.
+/// Resolve a handle to a counter. Return an error for a different channel type.
+/// A caller can retry after an unresolved handle error.
 pub fn resolve_counter(
   document: Document(root),
   value: Json,
 ) -> Result(SharedCounter, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        SharedCounter(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.CounterChannel)
+  |> result.map(fn(address) {
+    SharedCounter(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -2146,12 +2278,10 @@ pub fn resolve_or_map(
   document: Document(root),
   value: Json,
 ) -> Result(OrMap, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) { OrMap(runtime: document.runtime, address: address) })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.OrMapChannel)
+  |> result.map(fn(address) {
+    OrMap(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -2288,12 +2418,10 @@ pub fn resolve_or_set(
   document: Document(root),
   value: Json,
 ) -> Result(OrSet, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) { OrSet(runtime: document.runtime, address: address) })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.OrSetChannel)
+  |> result.map(fn(address) {
+    OrSet(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -2371,14 +2499,10 @@ pub fn resolve_sequence(
   document: Document(root),
   value: Json,
 ) -> Result(SharedSequence, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_sequence(document.runtime, address)
-      |> result.map(fn(_) {
-        SharedSequence(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.SequenceChannel)
+  |> result.map(fn(address) {
+    SharedSequence(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -2492,14 +2616,10 @@ pub fn resolve_text(
   document: Document(root),
   value: Json,
 ) -> Result(SharedText, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_text(document.runtime, address)
-      |> result.map(fn(_) {
-        SharedText(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.TextChannel)
+  |> result.map(fn(address) {
+    SharedText(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -2678,14 +2798,14 @@ pub fn resolve_register_collection(
   document: Document(root),
   value: Json,
 ) -> Result(RegisterCollection, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        RegisterCollection(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(
+    document.runtime,
+    value,
+    channel.RegisterCollectionChannel,
+  )
+  |> result.map(fn(address) {
+    RegisterCollection(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -2784,14 +2904,10 @@ pub fn resolve_claims(
   document: Document(root),
   value: Json,
 ) -> Result(Claims, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        Claims(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.ClaimsChannel)
+  |> result.map(fn(address) {
+    Claims(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -2877,14 +2993,14 @@ pub fn resolve_task_manager(
   document: Document(root),
   value: Json,
 ) -> Result(TaskManager, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        TaskManager(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(
+    document.runtime,
+    value,
+    channel.TaskManagerChannel,
+  )
+  |> result.map(fn(address) {
+    TaskManager(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -2980,14 +3096,14 @@ pub fn resolve_pn_counter(
   document: Document(root),
   value: Json,
 ) -> Result(PnCounter, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        PnCounter(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(
+    document.runtime,
+    value,
+    channel.PnCounterChannel,
+  )
+  |> result.map(fn(address) {
+    PnCounter(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -3064,14 +3180,10 @@ pub fn resolve_g_counter(
   document: Document(root),
   value: Json,
 ) -> Result(GCounter, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        GCounter(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.GCounterChannel)
+  |> result.map(fn(address) {
+    GCounter(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -3147,12 +3259,10 @@ pub fn resolve_lww_map(
   document: Document(root),
   value: Json,
 ) -> Result(LwwMap, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) { LwwMap(document.runtime, address) })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.LwwMapChannel)
+  |> result.map(fn(address) {
+    LwwMap(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -3160,8 +3270,8 @@ pub fn set_lww_map_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.LwwMapChannel),
   map: LwwMap,
-) -> Nil {
-  put_channel_field(typed_map, field, lww_map_handle_of(map))
+) -> Result(Nil, String) {
+  put_channel_field(typed_map, field, map.runtime, lww_map_handle_of(map))
 }
 
 @target(javascript)
@@ -3186,7 +3296,7 @@ pub fn ensure_lww_map(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use map <- result.map(create_lww_map(document))
+      use map <- result.try(create_lww_map(document))
       set_lww_map_field(typed_map, field, map)
     },
     fn() { resolve_lww_map_field(document, typed_map, field) },
@@ -3289,14 +3399,14 @@ pub fn resolve_lww_register(
   document: Document(root),
   value: Json,
 ) -> Result(LwwRegister, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        LwwRegister(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(
+    document.runtime,
+    value,
+    channel.LwwRegisterChannel,
+  )
+  |> result.map(fn(address) {
+    LwwRegister(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -3373,14 +3483,10 @@ pub fn resolve_pact_map(
   document: Document(root),
   value: Json,
 ) -> Result(PactMap, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        PactMap(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.PactMapChannel)
+  |> result.map(fn(address) {
+    PactMap(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -3523,14 +3629,14 @@ pub fn resolve_ordered_collection(
   document: Document(root),
   value: Json,
 ) -> Result(OrderedCollection, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        OrderedCollection(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(
+    document.runtime,
+    value,
+    channel.OrderedCollectionChannel,
+  )
+  |> result.map(fn(address) {
+    OrderedCollection(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -3672,14 +3778,10 @@ pub fn resolve_json_ot(
   document: Document(root),
   value: Json,
 ) -> Result(JsonOt, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        JsonOt(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.JsonOtChannel)
+  |> result.map(fn(address) {
+    JsonOt(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -3754,21 +3856,16 @@ pub fn rich_text_handle_of(rich_text: SharedRichText) -> Json {
 }
 
 @target(javascript)
-/// Resolve a handle value to the SharedRichText value that it references. The
-/// function checks that the channel exists, and it does not check the channel
-/// type. A caller can retry after an error, the same as for `resolve`.
+/// Resolve a handle to rich text. Return an error for a different channel type.
+/// A caller can retry after an unresolved handle error.
 pub fn resolve_rich_text(
   document: Document(root),
   value: Json,
 ) -> Result(SharedRichText, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        SharedRichText(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.RichTextChannel)
+  |> result.map(fn(address) {
+    SharedRichText(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -3851,12 +3948,10 @@ pub fn resolve_g_set(
   document: Document(root),
   value: Json,
 ) -> Result(GSet, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) { GSet(runtime: document.runtime, address: address) })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.GSetChannel)
+  |> result.map(fn(address) {
+    GSet(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -3939,14 +4034,10 @@ pub fn resolve_two_p_set(
   document: Document(root),
   value: Json,
 ) -> Result(TwoPSet, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        TwoPSet(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(document.runtime, value, channel.TwoPSetChannel)
+  |> result.map(fn(address) {
+    TwoPSet(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -4040,14 +4131,14 @@ pub fn resolve_directory(
   document: Document(root),
   value: Json,
 ) -> Result(SharedDirectory, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) ->
-      runtime.resolve_address(document.runtime, address)
-      |> result.map(fn(_) {
-        SharedDirectory(runtime: document.runtime, address: address)
-      })
-  }
+  runtime.resolve_typed_handle(
+    document.runtime,
+    value,
+    channel.DirectoryChannel,
+  )
+  |> result.map(fn(address) {
+    SharedDirectory(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -4634,16 +4725,14 @@ pub fn resolve_mv_register(
   document: Document(root),
   value: Json,
 ) -> Result(MvRegister, String) {
-  case runtime.resolve_handle_address(document.runtime, value) {
-    Error(error) -> Error(error)
-    Ok(address) -> {
-      use _ <- result.try(runtime.resolve_address(document.runtime, address))
-      let register = MvRegister(runtime: document.runtime, address: address)
-      mv_register_values(register)
-      |> result.replace_error("address does not name an MV-register channel")
-      |> result.map(fn(_) { register })
-    }
-  }
+  runtime.resolve_typed_handle(
+    document.runtime,
+    value,
+    channel.MvRegisterChannel,
+  )
+  |> result.map(fn(address) {
+    MvRegister(runtime: document.runtime, address: address)
+  })
 }
 
 @target(javascript)
@@ -4651,8 +4740,13 @@ pub fn set_mv_register_field(
   typed_map: TypedMap(s),
   field: ChannelField(s, schema.MvRegisterChannel),
   mv_register: MvRegister,
-) -> Nil {
-  put_channel_field(typed_map, field, mv_register_handle_of(mv_register))
+) -> Result(Nil, String) {
+  put_channel_field(
+    typed_map,
+    field,
+    mv_register.runtime,
+    mv_register_handle_of(mv_register),
+  )
 }
 
 @target(javascript)
@@ -4676,7 +4770,7 @@ pub fn ensure_mv_register(
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use mv_register <- result.map(create_mv_register(document))
+      use mv_register <- result.try(create_mv_register(document))
       set_mv_register_field(typed_map, field, mv_register)
     },
     fn() { resolve_mv_register_field(document, typed_map, field) },

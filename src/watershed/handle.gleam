@@ -225,6 +225,20 @@ pub fn absolute_routed_address(value: Json) -> Result(String, HandleError) {
   }
 }
 
+/// Bind a marker to the datastore of its parent channel without a lookup.
+@internal
+pub fn bind_to_channel(
+  value: Json,
+  address: String,
+) -> Result(Json, HandleError) {
+  use route <- result.try(routed_address(encode_handle(address), "/"))
+  case string.split(route, "/") {
+    [datastore, _] ->
+      resolve_path(value, "/" <> datastore) |> result.try(encode_path)
+    _ -> Error(InvalidHandle("expected a datastore and channel path"))
+  }
+}
+
 pub fn collect_routed_addresses(
   value: Json,
   context_path: String,

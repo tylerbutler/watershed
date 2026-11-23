@@ -45,11 +45,12 @@ fn room(
   sluice_js.settle(sluice)
 
   let assert Ok(seed) = watershed.create_directory(document_a)
-  watershed.set_directory_field(
-    watershed.root_typed(document_a),
-    document_schema.tree(),
-    seed,
-  )
+  let assert Ok(Nil) =
+    watershed.set_directory_field(
+      watershed.root_typed(document_a),
+      document_schema.tree(),
+      seed,
+    )
   sluice_js.settle(sluice)
 
   #(sluice, document_a, document_b, tree_of(document_a), tree_of(document_b))

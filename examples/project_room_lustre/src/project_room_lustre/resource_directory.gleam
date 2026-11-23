@@ -64,7 +64,11 @@ pub fn initialize(
   let typed_subtree: watershed.TypedMap(ResourceDirectorySchema) =
     watershed.typed(subtree)
   use directory <- result.try(watershed.create_directory(document))
-  watershed.set_directory_field(typed_subtree, tree_field(), directory)
+  use _ <- result.try(watershed.set_directory_field(
+    typed_subtree,
+    tree_field(),
+    directory,
+  ))
   Ok(Nil)
 }
 

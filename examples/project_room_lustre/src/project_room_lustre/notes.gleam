@@ -45,7 +45,11 @@ pub fn initialize(
 ) -> Result(Nil, String) {
   let typed_subtree: watershed.TypedMap(NotesSchema) = watershed.typed(subtree)
   use text <- result.try(watershed.create_text(document))
-  watershed.set_text_field(typed_subtree, text_field(), text)
+  use _ <- result.try(watershed.set_text_field(
+    typed_subtree,
+    text_field(),
+    text,
+  ))
   Ok(Nil)
 }
 

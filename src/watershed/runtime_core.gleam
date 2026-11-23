@@ -1088,6 +1088,34 @@ pub fn resolve_handle_address(
   resolve_routed_handle(core, handle.absolute_routed_address(value))
 }
 
+/// Resolve one route and check its stored channel type.
+pub fn resolve_typed_handle(
+  core: Core,
+  value: Json,
+  expected: channel.ChannelType,
+) -> Result(String, CoreError) {
+  use address <- result.try(resolve_handle_address(core, value))
+  use _ <- result.try(require_channel_type(core, address, expected))
+  Ok(address)
+}
+
+@internal
+pub fn owns_live_tree(
+  core: Core,
+  address: String,
+  token: tree_live.ViewToken,
+) -> Bool {
+  case dict.get(core.tree_checkouts, address) {
+    Error(Nil) -> False
+    Ok(forest) ->
+      tree_live.view_matches(
+        token,
+        live_origin(core, address, forest),
+        tree_live.checkout(token),
+      )
+  }
+}
+
 /// Resolve an attached tree only when its stored schema admits this view.
 pub fn resolve_tree(
   core: Core,

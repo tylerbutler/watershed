@@ -116,10 +116,25 @@ fn create(
   use connections <- result.try(
     watershed.create_sequence(document) |> result.map_error(StorageError),
   )
-  watershed.set_map_field(map, workspace.manifest_field(), manifest)
-  watershed.set_sequence_field(map, workspace.layout_field(), layout)
-  watershed.set_sequence_field(map, workspace.connections_field(), connections)
-  watershed.set_child(root, field, map)
+  use _ <- result.try(
+    watershed.set_map_field(map, workspace.manifest_field(), manifest)
+    |> result.map_error(StorageError),
+  )
+  use _ <- result.try(
+    watershed.set_sequence_field(map, workspace.layout_field(), layout)
+    |> result.map_error(StorageError),
+  )
+  use _ <- result.try(
+    watershed.set_sequence_field(
+      map,
+      workspace.connections_field(),
+      connections,
+    )
+    |> result.map_error(StorageError),
+  )
+  use _ <- result.try(
+    watershed.set_child(root, field, map) |> result.map_error(StorageError),
+  )
   Ok(Workspace(document, map, manifest, layout, connections))
 }
 

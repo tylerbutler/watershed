@@ -63,8 +63,16 @@ pub fn initialize(
     watershed.typed(subtree)
   use order <- result.try(watershed.create_sequence(document))
   use records <- result.try(watershed.create_map(document))
-  watershed.set_sequence_field(typed_subtree, order_field(), order)
-  watershed.set_map_field(typed_subtree, records_field(), records)
+  use _ <- result.try(watershed.set_sequence_field(
+    typed_subtree,
+    order_field(),
+    order,
+  ))
+  use _ <- result.try(watershed.set_map_field(
+    typed_subtree,
+    records_field(),
+    records,
+  ))
   Ok(Nil)
 }
 

@@ -35,7 +35,12 @@ pub fn public_lww_register_create_resolve_write_and_subscribe_test() -> Nil {
   |> expect.to_equal(Ok(None))
   let assert Ok(register_a) = watershed.create_lww_register(a)
   watershed.lww_register_value(register_a) |> expect.to_equal(Ok(""))
-  watershed.set_lww_register_field(watershed.root_typed(a), field(), register_a)
+  let assert Ok(Nil) =
+    watershed.set_lww_register_field(
+      watershed.root_typed(a),
+      field(),
+      register_a,
+    )
   sluice.settle(rig)
   let assert Ok(Some(register_b)) =
     watershed.resolve_lww_register_field(b, watershed.root_typed(b), field())
@@ -118,7 +123,12 @@ pub fn reconnect_preserves_pending_lww_write_test() -> Nil {
   let b = sluice.connect(rig, "b")
   sluice.settle(rig)
   let assert Ok(register_a) = watershed.create_lww_register(a)
-  watershed.set_lww_register_field(watershed.root_typed(a), field(), register_a)
+  let assert Ok(Nil) =
+    watershed.set_lww_register_field(
+      watershed.root_typed(a),
+      field(),
+      register_a,
+    )
   sluice.settle(rig)
   let assert Ok(Some(register_b)) =
     watershed.resolve_lww_register_field(b, watershed.root_typed(b), field())
@@ -143,19 +153,16 @@ pub fn reconnect_preserves_pending_lww_write_test() -> Nil {
 }
 
 @target(javascript)
-pub fn lww_register_wrong_kind_handle_fails_reads_and_writes_test() -> Nil {
+pub fn lww_register_wrong_kind_handle_fails_resolution_test() -> Nil {
   let rig = sluice.start(tenant: "default", document: "lww-wrong-kind")
   let document = sluice.connect(rig, "a")
   sluice.settle(rig)
   let root = watershed.root(document)
-  let assert Ok(register) =
-    watershed.resolve_lww_register(document, watershed.handle_of(root))
-  watershed.lww_register_value(register) |> expect.to_equal(Error(Nil))
-  watershed.lww_register_set(register, "wrong")
-  |> result.is_error
-  |> expect.to_be_true()
+  watershed.resolve_lww_register(document, watershed.handle_of(root))
+  |> expect.to_be_error()
   watershed.diagnostics(document).in_flight_count |> expect.to_equal(0)
   let events = transport_js.new_cell([])
+  let assert Ok(register) = watershed.create_lww_register(document)
   let subscription =
     watershed.subscribe_lww_register(register, fn(event) {
       transport_js.set_cell(events, [event, ..transport_js.get_cell(events)])

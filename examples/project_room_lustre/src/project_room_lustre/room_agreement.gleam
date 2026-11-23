@@ -89,7 +89,11 @@ pub fn initialize(
   let typed_subtree: watershed.TypedMap(RoomAgreementSchema) =
     watershed.typed(subtree)
   use pact_map <- result.try(watershed.create_pact_map(document))
-  watershed.set_pact_map_field(typed_subtree, agreements_field(), pact_map)
+  use _ <- result.try(watershed.set_pact_map_field(
+    typed_subtree,
+    agreements_field(),
+    pact_map,
+  ))
   Ok(Nil)
 }
 

@@ -97,8 +97,16 @@ pub fn initialize(
     watershed.typed(subtree)
   use items <- result.try(watershed.create_sequence(document))
   use completed <- result.try(watershed.create_or_set(document))
-  watershed.set_sequence_field(typed_subtree, items_field(), items)
-  watershed.set_or_set_field(typed_subtree, completed_field(), completed)
+  use _ <- result.try(watershed.set_sequence_field(
+    typed_subtree,
+    items_field(),
+    items,
+  ))
+  use _ <- result.try(watershed.set_or_set_field(
+    typed_subtree,
+    completed_field(),
+    completed,
+  ))
   Ok(Nil)
 }
 

@@ -35,7 +35,8 @@ pub fn public_lww_map_typed_lifecycle_test() -> Nil {
   |> expect.to_equal(Ok(None))
   let assert Ok(map_a) = watershed.create_lww_map(a)
   watershed.lww_map_entries(map_a) |> expect.to_equal([])
-  watershed.set_lww_map_field(watershed.root_typed(a), field(), map_a)
+  let assert Ok(Nil) =
+    watershed.set_lww_map_field(watershed.root_typed(a), field(), map_a)
   sluice.settle(rig)
   let assert Ok(Some(map_b)) =
     watershed.resolve_lww_map_field(b, watershed.root_typed(b), field())
@@ -113,18 +114,11 @@ pub fn lww_map_wrong_kind_and_invalid_handles_test() -> Nil {
   let rig = sluice.start(tenant: "default", document: "lww-map-invalid")
   let document = sluice.connect(rig, "a")
   sluice.settle(rig)
-  let assert Ok(map) =
-    watershed.resolve_lww_map(
-      document,
-      watershed.handle_of(watershed.root(document)),
-    )
-  watershed.lww_map_get(map, "k") |> expect.to_equal(Error(Nil))
-  watershed.lww_map_entries(map) |> expect.to_equal([])
-  watershed.lww_map_keys(map) |> expect.to_equal([])
-  watershed.lww_map_set(map, "k", "value")
-  |> result.is_error
-  |> expect.to_be_true()
-  watershed.lww_map_remove(map, "k") |> result.is_error |> expect.to_be_true()
+  watershed.resolve_lww_map(
+    document,
+    watershed.handle_of(watershed.root(document)),
+  )
+  |> expect.to_be_error()
   watershed.resolve_lww_map(document, json.string("bad"))
   |> result.is_error
   |> expect.to_be_true()

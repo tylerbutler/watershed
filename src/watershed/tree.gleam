@@ -88,6 +88,16 @@ pub fn handle_of(tree: Tree(a)) -> Json {
   handle.encode_handle(tree.backend.address)
 }
 
+@internal
+pub fn owner_token(tree: Tree(a)) -> protocol.ViewToken {
+  tree.token
+}
+
+@internal
+pub fn channel_address(tree: Tree(a)) -> String {
+  tree.backend.address
+}
+
 pub type TransactionError(callback_error) {
   Aborted(callback_error)
   TransactionFailed(tree_error.Error)

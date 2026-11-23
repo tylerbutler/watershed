@@ -32,11 +32,18 @@ fn room(name: String) -> #(Sluice, Client, Client) {
 
   let root_a = watershed.root_typed(document_a)
   let assert Ok(grow_only) = watershed.create_g_set(document_a)
-  watershed.set_g_set_field(root_a, document_schema.grow_only(), grow_only)
+  let assert Ok(Nil) =
+    watershed.set_g_set_field(root_a, document_schema.grow_only(), grow_only)
   let assert Ok(two_phase) = watershed.create_two_p_set(document_a)
-  watershed.set_two_p_set_field(root_a, document_schema.two_phase(), two_phase)
+  let assert Ok(Nil) =
+    watershed.set_two_p_set_field(
+      root_a,
+      document_schema.two_phase(),
+      two_phase,
+    )
   let assert Ok(observed) = watershed.create_or_set(document_a)
-  watershed.set_or_set_field(root_a, document_schema.observed(), observed)
+  let assert Ok(Nil) =
+    watershed.set_or_set_field(root_a, document_schema.observed(), observed)
   sluice_js.settle(sluice)
 
   #(sluice, client(document_a), client(document_b))

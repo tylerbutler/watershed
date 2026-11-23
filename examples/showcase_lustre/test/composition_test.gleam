@@ -64,7 +64,8 @@ fn seed_child(
   field: ChildField(document_schema.Showcase, c),
 ) -> Nil {
   let assert Ok(child) = watershed.create_map(document)
-  watershed.set_child(root, field, watershed.typed(child))
+  let assert Ok(Nil) = watershed.set_child(root, field, watershed.typed(child))
+  Nil
 }
 
 /// The root's keys, sorted — what the root-purity assertion compares.

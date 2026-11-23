@@ -312,7 +312,7 @@ pub fn ensure_sequence_adopts_stored_field_test() -> Nil {
   sluice_js.settle(sluice)
 
   let assert Ok(sequence_a) = watershed.create_sequence(document_a)
-  watershed.set_sequence_field(root_a, field, sequence_a)
+  let assert Ok(Nil) = watershed.set_sequence_field(root_a, field, sequence_a)
   sluice_js.settle(sluice)
 
   let outcome = transport_js.new_cell(None)
@@ -686,7 +686,7 @@ pub fn ensure_text_adopts_stored_field_test() -> Nil {
   sluice_js.settle(sluice)
 
   let assert Ok(text_a) = watershed.create_text(document_a)
-  watershed.set_text_field(root_a, field, text_a)
+  let assert Ok(Nil) = watershed.set_text_field(root_a, field, text_a)
   sluice_js.settle(sluice)
 
   let outcome = transport_js.new_cell(None)

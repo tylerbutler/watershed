@@ -64,7 +64,11 @@ pub fn initialize(
     |> result.map_error(fn(_) { "rich document newline seed failed" }),
   )
   watershed.submit_rich_text(channel, newline)
-  watershed.set_rich_text_field(typed_subtree, document_field(), channel)
+  use _ <- result.try(watershed.set_rich_text_field(
+    typed_subtree,
+    document_field(),
+    channel,
+  ))
   Ok(Nil)
 }
 

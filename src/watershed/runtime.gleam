@@ -2515,6 +2515,34 @@ pub fn resolve_handle_address(
 }
 
 @target(javascript)
+pub fn resolve_typed_handle(
+  runtime: Runtime,
+  value: Json,
+  expected: channel.ChannelType,
+) -> Result(String, String) {
+  read(
+    runtime.cell,
+    Error("resolve requires a ready document connection"),
+    fn(core) {
+      runtime_core.resolve_typed_handle(core, value, expected)
+      |> result.map_error(string.inspect)
+    },
+  )
+}
+
+@target(javascript)
+@internal
+pub fn owns_live_tree(runtime: Runtime, tree: tree_api.Tree(a)) -> Bool {
+  read(runtime.cell, False, fn(core) {
+    runtime_core.owns_live_tree(
+      core,
+      tree_api.channel_address(tree),
+      tree_api.owner_token(tree),
+    )
+  })
+}
+
+@target(javascript)
 pub fn resolve_root(runtime: Runtime) -> Result(String, String) {
   read(
     runtime.cell,

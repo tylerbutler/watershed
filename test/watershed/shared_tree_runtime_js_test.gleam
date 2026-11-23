@@ -2523,7 +2523,8 @@ pub fn routed_facade_root_serializes_its_absolute_handle_test() {
       compiled,
       False,
     )
-  watershed.set_tree_field(typed, schema.channel_field("tree"), opened)
+  let assert Ok(Nil) =
+    watershed.set_tree_field(typed, schema.channel_field("tree"), opened)
   watershed.get(root, "tree") |> expect.to_equal(Ok(marker))
   let changed = transport_js.new_cell([])
   let subscription =

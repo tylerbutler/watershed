@@ -109,7 +109,11 @@ pub fn initialize(
   let typed_subtree: watershed.TypedMap(OwnershipSchema) =
     watershed.typed(subtree)
   use claims <- result.try(watershed.create_claims(document))
-  watershed.set_claims_field(typed_subtree, claims_field(), claims)
+  use _ <- result.try(watershed.set_claims_field(
+    typed_subtree,
+    claims_field(),
+    claims,
+  ))
   Ok(Nil)
 }
 

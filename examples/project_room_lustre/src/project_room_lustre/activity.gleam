@@ -63,7 +63,11 @@ pub fn initialize(
   let typed_subtree: watershed.TypedMap(ActivitySchema) =
     watershed.typed(subtree)
   use entries <- result.try(watershed.create_sequence(document))
-  watershed.set_sequence_field(typed_subtree, entries_field(), entries)
+  use _ <- result.try(watershed.set_sequence_field(
+    typed_subtree,
+    entries_field(),
+    entries,
+  ))
   Ok(Nil)
 }
 

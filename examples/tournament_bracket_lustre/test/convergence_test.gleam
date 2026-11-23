@@ -23,11 +23,12 @@ fn room(name: String) -> #(Sluice, RegisterCollection, RegisterCollection) {
 
   let root_a = watershed.root_typed(document_a)
   let assert Ok(matches) = watershed.create_register_collection(document_a)
-  watershed.set_register_collection_field(
-    root_a,
-    document_schema.matches(),
-    matches,
-  )
+  let assert Ok(Nil) =
+    watershed.set_register_collection_field(
+      root_a,
+      document_schema.matches(),
+      matches,
+    )
   sluice_js.settle(sluice)
 
   #(sluice, matches, matches_for(document_b))

@@ -73,8 +73,16 @@ pub fn initialize(
   let typed_subtree: watershed.TypedMap(TallySchema) = watershed.typed(subtree)
   use counter <- result.try(watershed.create_pn_counter(document))
   use target <- result.try(watershed.create_claims(document))
-  watershed.set_pn_counter_field(typed_subtree, counter_field(), counter)
-  watershed.set_claims_field(typed_subtree, target_field(), target)
+  use _ <- result.try(watershed.set_pn_counter_field(
+    typed_subtree,
+    counter_field(),
+    counter,
+  ))
+  use _ <- result.try(watershed.set_claims_field(
+    typed_subtree,
+    target_field(),
+    target,
+  ))
   Ok(Nil)
 }
 

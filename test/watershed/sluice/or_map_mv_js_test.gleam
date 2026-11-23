@@ -33,7 +33,8 @@ pub fn mv_or_map_public_lifecycle_test() -> Nil {
   |> expect.to_equal(Ok(None))
   let assert Ok(map_a) = watershed.create_or_map(a, kernel.MvRegisterMode)
   watershed.or_map_values(map_a, "gate") |> expect.to_equal(Error(Nil))
-  watershed.set_or_map_field(watershed.root_typed(a), field(), map_a)
+  let assert Ok(Nil) =
+    watershed.set_or_map_field(watershed.root_typed(a), field(), map_a)
   sluice.settle(rig)
   let assert Ok(Some(map_b)) =
     watershed.resolve_or_map_field(b, watershed.root_typed(b), field())

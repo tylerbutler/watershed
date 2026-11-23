@@ -73,11 +73,12 @@ pub fn ensure_adopts_a_field_replayed_during_the_handshake_test() -> Nil {
   sluice_js.settle(sluice)
   let assert Ok(counter) = watershed.create_counter(author)
   watershed.increment(counter, 7)
-  watershed.set_counter_field(
-    watershed.typed(watershed.root(author)),
-    counter_field(),
-    counter,
-  )
+  let assert Ok(Nil) =
+    watershed.set_counter_field(
+      watershed.typed(watershed.root(author)),
+      counter_field(),
+      counter,
+    )
   sluice_js.settle(sluice)
   let peer = sluice_js.connect(sluice, "reader")
   let outcomes = transport_js.new_cell([])
