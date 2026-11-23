@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "Closing a peer document releases its channel subscriptions. If a subscriber closes the document during a merge, it no longer receives later events from that merge."

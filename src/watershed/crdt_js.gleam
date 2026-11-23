@@ -1131,6 +1131,7 @@ fn mark_closed(cell: Cell(State)) -> Nil {
     State(
       ..state,
       closed: True,
+      subscriptions: [],
       transport: None,
       peers: dict.new(),
       phase: RelayOff,
@@ -2979,13 +2980,17 @@ pub fn subscribe(
   let cell = handle.cell
   let state = transport_js.get_cell(cell)
   let id = state.next_subscription
-  transport_js.set_cell(
-    cell,
-    State(..state, next_subscription: id + 1, subscriptions: [
-      Subscriber(id: id, address: handle.address, handler: handler),
-      ..state.subscriptions
-    ]),
-  )
+  case state.closed {
+    True -> Nil
+    False ->
+      transport_js.set_cell(
+        cell,
+        State(..state, next_subscription: id + 1, subscriptions: [
+          Subscriber(id: id, address: handle.address, handler: handler),
+          ..state.subscriptions
+        ]),
+      )
+  }
   Subscription(cell: cell, id: id)
 }
 

@@ -2651,6 +2651,39 @@ pub fn an_imported_snapshot_stays_detached_after_a_synchronous_attach_failure_an
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(javascript)
+pub fn closing_during_a_snapshot_merge_stops_later_subscription_events_test() -> Nil {
+  let source =
+    spawn(
+      p2p_fake.new_world(),
+      hub_signaling(new_hub()),
+      "source",
+      p2p.g_set_root(),
+      tag,
+    )
+  let target =
+    spawn(
+      p2p_fake.new_world(),
+      hub_signaling(new_hub()),
+      "target",
+      p2p.g_set_root(),
+      tag,
+    )
+  let assert Ok(Nil) = crdt_js.g_set_add(crdt_js.root(source.document), "one")
+  let assert Ok(Nil) = crdt_js.g_set_add(crdt_js.root(source.document), "two")
+  let assert Ok(snapshot) = crdt_js.export_snapshot(source.document)
+  let seen = transport_js.new_cell([])
+  let _ =
+    crdt_js.subscribe_g_set(crdt_js.root(target.document), fn(event) {
+      let g_set_kernel.ElementAdded(member) = event
+      push(seen, member)
+      crdt_js.close(target.connection)
+    })
+  let assert Ok(_) = crdt_js.merge_snapshot(target.document, snapshot)
+  list.length(entries(seen)) |> expect.to_equal(1)
+  crdt_js.close(source.connection)
+}
+
+@target(javascript)
 pub fn a_closed_document_refuses_reads_and_writes_test() -> Nil {
   let world = p2p_fake.new_world()
   let alpha =
