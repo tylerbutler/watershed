@@ -27,6 +27,40 @@ pub fn main() -> Nil {
 
 type Fields
 
+type WatchMsg {
+  Watching(watershed.SubscriptionToken)
+  CountChanged
+}
+
+pub fn cancellable_channel_effect_stops_future_counter_notifications_test() -> Promise(
+  Nil,
+) {
+  let rig = sluice_js.start(tenant: "default", document: "cancel-watch")
+  let document = sluice_js.connect(rig, "writer")
+  sluice_js.settle(rig)
+  let assert Ok(counter) = watershed.create_counter(document)
+  let sink = transport_js.new_cell([])
+  run(
+    watershed_lustre.subscribe_cancellable(
+      watershed.subscribe_counter(counter, _),
+      fn(_) { CountChanged },
+      subscribed: Watching,
+    ),
+    sink,
+  )
+  watershed.increment(counter, 1)
+  let assert [] = transport_js.get_cell(sink)
+  use _ <- promise.await(promise.wait(0))
+  let assert [CountChanged, Watching(token)] = transport_js.get_cell(sink)
+  watershed.unsubscribe(token)
+  transport_js.set_cell(sink, [])
+  watershed.increment(counter, 1)
+  use _ <- promise.await(promise.wait(0))
+  let assert [] = transport_js.get_cell(sink)
+  watershed.close(document)
+  promise.resolve(Nil)
+}
+
 type Msg {
   Ensured(Result(watershed.LwwRegister, String))
   Changed(lww.LwwRegisterEvent)

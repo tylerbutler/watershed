@@ -1,0 +1,3 @@
+package = "watershed_lustre"
+kind = "Added"
+body = "Use `subscribe_cancellable` with a sequenced channel or typed field registration to receive the token needed to stop that subscription without closing the document."

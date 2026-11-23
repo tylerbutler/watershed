@@ -68,6 +68,13 @@ whole-runtime union:
 `_text` / `_rich_text` / `_json_ot`, plus `subscribe_ripples` for ephemeral
 document ripples.
 
+For a channel binding that can change while the document stays open, use
+`subscribe_cancellable(watershed.subscribe_counter(counter, _), CountChanged, subscribed: Watching)`.
+The same form accepts any channel registration that returns a `SubscriptionToken`,
+including `watershed.subscribe_field(map, field, _)`. Keep the token from
+`Watching` and call `watershed.unsubscribe(token)` when the binding ends.
+Messages already queued for dispatch can still arrive.
+
 **Typed** (over a `watershed/schema` `TypedMap`):
 `subscribe_field` (decoded `FieldChange`), `subscribe_typed` (whole-map events).
 

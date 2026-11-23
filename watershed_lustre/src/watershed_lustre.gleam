@@ -169,6 +169,21 @@ pub fn connect_dev(
 // delivers the kind's own event type (never the 14-variant union), deferred to a
 // microtask before dispatch.
 
+/// Subscribe to a channel and send its cancellation token to the application.
+/// Pass a registration such as `watershed.subscribe_counter(counter, _)`.
+/// Call `watershed.unsubscribe` with the token when the binding ends.
+/// Cancellation does not remove messages already queued for dispatch.
+pub fn subscribe_cancellable(
+  register: fn(fn(event) -> Nil) -> watershed.SubscriptionToken,
+  to_msg to_msg: fn(event) -> msg,
+  subscribed subscribed: fn(watershed.SubscriptionToken) -> msg,
+) -> Effect(msg) {
+  use dispatch <- effect.from
+  let token =
+    register(fn(event) { queue_microtask(fn() { dispatch(to_msg(event)) }) })
+  queue_microtask(fn() { dispatch(subscribed(token)) })
+}
+
 /// Subscribe to a map channel. `to_msg` receives every local and remote
 /// `map_kernel.MapEvent` value.
 pub fn subscribe(
@@ -548,12 +563,7 @@ pub fn subscribe_text_cancellable(
   to_msg to_msg: fn(text_kernel.TextEvent) -> msg,
   subscribed subscribed: fn(watershed.SubscriptionToken) -> msg,
 ) -> Effect(msg) {
-  use dispatch <- effect.from
-  let token =
-    watershed.subscribe_text(text, fn(event) {
-      queue_microtask(fn() { dispatch(to_msg(event)) })
-    })
-  queue_microtask(fn() { dispatch(subscribed(token)) })
+  subscribe_cancellable(watershed.subscribe_text(text, _), to_msg, subscribed)
 }
 
 /// Subscribe to a rich text channel. `to_msg` receives every local and remote
