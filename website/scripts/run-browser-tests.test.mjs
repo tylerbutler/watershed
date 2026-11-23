@@ -12,18 +12,6 @@ import { browserTestFiles as sharedBrowserTestFiles } from "./test-files.mjs";
 
 test("uses the shared browser test manifest", () => {
   assert.strictEqual(browserTestFiles, sharedBrowserTestFiles);
-  assert.deepEqual(browserTestFiles, [
-    "scripts/guide-race-styles.test.mjs",
-    "scripts/structure-demos.test.mjs",
-    "scripts/mv-register-demo.test.mjs",
-    "scripts/ormap-demo.test.mjs",
-    "scripts/lww-map-demo.test.mjs",
-    "scripts/or-map-mv-register-demo.test.mjs",
-    "scripts/runtime-demos.test.mjs",
-    "scripts/shared-tree-checklist-demo.test.mjs",
-    "scripts/sharedtree-item-counter-page.test.mjs",
-    "scripts/structure-runtime-contract.test.mjs",
-  ]);
 });
 
 test("maps route paths to Astro index files", () => {

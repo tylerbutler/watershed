@@ -152,6 +152,10 @@ describe("the scan skips every generated directory", () => {
  *  a stale exception cannot sit here unnoticed. */
 const COVERAGE_EXCLUSIONS = [
   {
+    prefix: "evals/shared-tree-app/",
+    reason: "agent benchmark starters, graders, and reference solutions, not website examples",
+  },
+  {
     prefix: "tools/compile-fail/",
     reason:
       "fixtures that must fail to compile — nothing on the site quotes them",
@@ -293,8 +297,11 @@ describe("every tracked source is scanned or excluded on purpose", () => {
   });
 
   it("FFI modules beside the marked Gleam sources are scanned", () => {
-    const ffi = trackedFiles(".mjs").filter((p) => p.endsWith("_ffi.mjs"));
-    assert.ok(ffi.length > 0, "no tracked FFI modules");
+    const markedDirs = new Set(config.snippets
+      .filter(({ sourcePath }) => sourcePath.endsWith(".gleam"))
+      .map(({ sourcePath }) => dirname(sourcePath)));
+    const ffi = tracked.filter((p) => p.endsWith("_ffi.mjs") && markedDirs.has(dirname(p)));
+    assert.ok(ffi.length > 0, "no tracked FFI modules beside marked Gleam sources");
     const outside = ffi.filter((p) => coverageOf(p).kind !== "root").sort();
     assert.deepEqual(
       outside,
