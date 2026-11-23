@@ -431,7 +431,19 @@ pub fn lww_map_keys(map: LwwMap) -> List(String) {
 @target(erlang)
 /// Subscribe the calling process to visible changes.
 pub fn subscribe_lww_map(map: LwwMap) -> Subject(lww_map_kernel.LwwMapEvent) {
-  use event <- subscribe_narrowed(map.runtime, map.address)
+  subscribe_narrowed(map.runtime, map.address, narrow_lww_map)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_lww_map_cancellable(
+  map: LwwMap,
+) -> Result(#(Subject(lww_map_kernel.LwwMapEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(map.runtime, map.address, narrow_lww_map)
+}
+
+@target(erlang)
+fn narrow_lww_map(event: ChannelEvent) -> Option(lww_map_kernel.LwwMapEvent) {
   case event {
     channel.LwwMapEvent(inner) -> Some(inner)
     channel.LwwRegisterEvent(_)
@@ -2148,6 +2160,27 @@ fn subscribe_narrowed(
 }
 
 @target(erlang)
+fn subscribe_narrowed_cancellable(
+  runtime_subject: Subject(runtime_beam.Msg),
+  address: String,
+  narrow: fn(ChannelEvent) -> Option(a),
+) -> Result(#(Subject(a), SubscriptionToken), String) {
+  let subject = process.new_subject()
+  use token <- result.map(
+    runtime_beam.subscribe_cancellable(runtime_subject, address, fn(event) {
+      case narrow(event) {
+        Some(inner) -> process.send(subject, inner)
+        None -> Nil
+      }
+    }),
+  )
+  #(subject, token)
+}
+
+@target(erlang)
+/// Stop future deliveries for this token. This operation is idempotent.
+/// Messages already in the subject mailbox remain available to receive.
+/// A closed runtime needs no cleanup. No forwarding process is created.
 pub fn unsubscribe(token: SubscriptionToken) -> Nil {
   runtime_beam.unsubscribe(token)
 }
@@ -2159,7 +2192,23 @@ pub fn unsubscribe(token: SubscriptionToken) -> Nil {
 pub fn subscribe_counter(
   counter: SharedCounter,
 ) -> Subject(counter_kernel.CounterEvent) {
-  use event <- subscribe_narrowed(counter.runtime, counter.address)
+  subscribe_narrowed(counter.runtime, counter.address, narrow_counter)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_counter_cancellable(
+  counter: SharedCounter,
+) -> Result(#(Subject(counter_kernel.CounterEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(
+    counter.runtime,
+    counter.address,
+    narrow_counter,
+  )
+}
+
+@target(erlang)
+fn narrow_counter(event: ChannelEvent) -> Option(counter_kernel.CounterEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.CounterEvent(inner) -> Some(inner)
@@ -2263,7 +2312,23 @@ pub fn json_ot_view(json_ot: JsonOt) -> Result(json_ot.JsonValue, Nil) {
 pub fn subscribe_json_ot(
   json_ot: JsonOt,
 ) -> Subject(json_ot_kernel.JsonOtEvent) {
-  use event <- subscribe_narrowed(json_ot.runtime, json_ot.address)
+  subscribe_narrowed(json_ot.runtime, json_ot.address, narrow_json_ot)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_json_ot_cancellable(
+  json_ot: JsonOt,
+) -> Result(#(Subject(json_ot_kernel.JsonOtEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(
+    json_ot.runtime,
+    json_ot.address,
+    narrow_json_ot,
+  )
+}
+
+@target(erlang)
+fn narrow_json_ot(event: ChannelEvent) -> Option(json_ot_kernel.JsonOtEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.JsonOtEvent(inner) -> Some(inner)
@@ -2373,7 +2438,28 @@ pub fn rich_text_view(
 pub fn subscribe_rich_text(
   rich_text: SharedRichText,
 ) -> Subject(rich_text_kernel.RichTextEvent) {
-  use event <- subscribe_narrowed(rich_text.runtime, rich_text.address)
+  subscribe_narrowed(rich_text.runtime, rich_text.address, narrow_rich_text)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_rich_text_cancellable(
+  rich_text: SharedRichText,
+) -> Result(
+  #(Subject(rich_text_kernel.RichTextEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    rich_text.runtime,
+    rich_text.address,
+    narrow_rich_text,
+  )
+}
+
+@target(erlang)
+fn narrow_rich_text(
+  event: ChannelEvent,
+) -> Option(rich_text_kernel.RichTextEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.RichTextEvent(inner) -> Some(inner)
@@ -2574,7 +2660,19 @@ pub fn or_map_keys(or_map: OrMap) -> List(String) {
 
 @target(erlang)
 pub fn subscribe_or_map(or_map: OrMap) -> Subject(or_map_kernel.OrMapEvent) {
-  use event <- subscribe_narrowed(or_map.runtime, or_map.address)
+  subscribe_narrowed(or_map.runtime, or_map.address, narrow_or_map)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_or_map_cancellable(
+  or_map: OrMap,
+) -> Result(#(Subject(or_map_kernel.OrMapEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(or_map.runtime, or_map.address, narrow_or_map)
+}
+
+@target(erlang)
+fn narrow_or_map(event: ChannelEvent) -> Option(or_map_kernel.OrMapEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.OrMapEvent(inner) -> Some(inner)
@@ -2679,7 +2777,19 @@ pub fn or_set_values(or_set: OrSet) -> List(String) {
 
 @target(erlang)
 pub fn subscribe_or_set(or_set: OrSet) -> Subject(or_set_kernel.OrSetEvent) {
-  use event <- subscribe_narrowed(or_set.runtime, or_set.address)
+  subscribe_narrowed(or_set.runtime, or_set.address, narrow_or_set)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_or_set_cancellable(
+  or_set: OrSet,
+) -> Result(#(Subject(or_set_kernel.OrSetEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(or_set.runtime, or_set.address, narrow_or_set)
+}
+
+@target(erlang)
+fn narrow_or_set(event: ChannelEvent) -> Option(or_set_kernel.OrSetEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.OrSetEvent(inner) -> Some(inner)
@@ -2843,7 +2953,28 @@ pub fn sequence_length(sequence: SharedSequence) -> Int {
 pub fn subscribe_sequence(
   sequence: SharedSequence,
 ) -> Subject(sequence_kernel.SequenceEvent) {
-  use event <- subscribe_narrowed(sequence.runtime, sequence.address)
+  subscribe_narrowed(sequence.runtime, sequence.address, narrow_sequence)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_sequence_cancellable(
+  sequence: SharedSequence,
+) -> Result(
+  #(Subject(sequence_kernel.SequenceEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    sequence.runtime,
+    sequence.address,
+    narrow_sequence,
+  )
+}
+
+@target(erlang)
+fn narrow_sequence(
+  event: ChannelEvent,
+) -> Option(sequence_kernel.SequenceEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.SequenceEvent(inner) -> Some(inner)
@@ -3076,7 +3207,19 @@ pub fn text_anchor_from_json(
 /// and remote. The subject carries a `text_kernel.TextEvent` value, and it
 /// carries no other kind of event.
 pub fn subscribe_text(text: SharedText) -> Subject(text_kernel.TextEvent) {
-  use event <- subscribe_narrowed(text.runtime, text.address)
+  subscribe_narrowed(text.runtime, text.address, narrow_text)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_text_cancellable(
+  text: SharedText,
+) -> Result(#(Subject(text_kernel.TextEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(text.runtime, text.address, narrow_text)
+}
+
+@target(erlang)
+fn narrow_text(event: ChannelEvent) -> Option(text_kernel.TextEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.TextEvent(inner) -> Some(inner)
@@ -3212,7 +3355,32 @@ pub fn register_keys(collection: RegisterCollection) -> List(String) {
 pub fn subscribe_register_collection(
   collection: RegisterCollection,
 ) -> Subject(register_collection_kernel.RegisterEvent) {
-  use event <- subscribe_narrowed(collection.runtime, collection.address)
+  subscribe_narrowed(
+    collection.runtime,
+    collection.address,
+    narrow_register_collection,
+  )
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_register_collection_cancellable(
+  collection: RegisterCollection,
+) -> Result(
+  #(Subject(register_collection_kernel.RegisterEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    collection.runtime,
+    collection.address,
+    narrow_register_collection,
+  )
+}
+
+@target(erlang)
+fn narrow_register_collection(
+  event: ChannelEvent,
+) -> Option(register_collection_kernel.RegisterEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.RegisterCollectionEvent(inner) -> Some(inner)
@@ -3310,7 +3478,19 @@ pub fn has_claim(claims: Claims, key: String) -> Bool {
 
 @target(erlang)
 pub fn subscribe_claims(claims: Claims) -> Subject(claims_kernel.ClaimEvent) {
-  use event <- subscribe_narrowed(claims.runtime, claims.address)
+  subscribe_narrowed(claims.runtime, claims.address, narrow_claims)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_claims_cancellable(
+  claims: Claims,
+) -> Result(#(Subject(claims_kernel.ClaimEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(claims.runtime, claims.address, narrow_claims)
+}
+
+@target(erlang)
+fn narrow_claims(event: ChannelEvent) -> Option(claims_kernel.ClaimEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.ClaimsEvent(inner) -> Some(inner)
@@ -3420,7 +3600,28 @@ pub fn task_queues(manager: TaskManager) -> List(#(String, List(Int))) {
 pub fn subscribe_task_manager(
   manager: TaskManager,
 ) -> Subject(task_manager_kernel.TaskManagerEvent) {
-  use event <- subscribe_narrowed(manager.runtime, manager.address)
+  subscribe_narrowed(manager.runtime, manager.address, narrow_task_manager)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_task_manager_cancellable(
+  manager: TaskManager,
+) -> Result(
+  #(Subject(task_manager_kernel.TaskManagerEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    manager.runtime,
+    manager.address,
+    narrow_task_manager,
+  )
+}
+
+@target(erlang)
+fn narrow_task_manager(
+  event: ChannelEvent,
+) -> Option(task_manager_kernel.TaskManagerEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.TaskManagerEvent(inner) -> Some(inner)
@@ -3526,7 +3727,19 @@ pub fn g_set_values(set: GSet) -> List(String) {
 @target(erlang)
 /// Subscribe the calling process to this set's events, local and remote alike.
 pub fn subscribe_g_set(set: GSet) -> Subject(g_set_kernel.GSetEvent) {
-  use event <- subscribe_narrowed(set.runtime, set.address)
+  subscribe_narrowed(set.runtime, set.address, narrow_g_set)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_g_set_cancellable(
+  set: GSet,
+) -> Result(#(Subject(g_set_kernel.GSetEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(set.runtime, set.address, narrow_g_set)
+}
+
+@target(erlang)
+fn narrow_g_set(event: ChannelEvent) -> Option(g_set_kernel.GSetEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.GSetEvent(inner) -> Some(inner)
@@ -3650,7 +3863,24 @@ pub fn two_p_set_values(set: TwoPSet) -> List(String) {
 pub fn subscribe_two_p_set(
   set: TwoPSet,
 ) -> Subject(two_p_set_kernel.TwoPSetEvent) {
-  use event <- subscribe_narrowed(set.runtime, set.address)
+  subscribe_narrowed(set.runtime, set.address, narrow_two_p_set)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_two_p_set_cancellable(
+  set: TwoPSet,
+) -> Result(
+  #(Subject(two_p_set_kernel.TwoPSetEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(set.runtime, set.address, narrow_two_p_set)
+}
+
+@target(erlang)
+fn narrow_two_p_set(
+  event: ChannelEvent,
+) -> Option(two_p_set_kernel.TwoPSetEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.TwoPSetEvent(inner) -> Some(inner)
@@ -3868,7 +4098,28 @@ pub fn directory_has_subdirectory(
 pub fn subscribe_directory(
   directory: SharedDirectory,
 ) -> Subject(directory_kernel.DirectoryEvent) {
-  use event <- subscribe_narrowed(directory.runtime, directory.address)
+  subscribe_narrowed(directory.runtime, directory.address, narrow_directory)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_directory_cancellable(
+  directory: SharedDirectory,
+) -> Result(
+  #(Subject(directory_kernel.DirectoryEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    directory.runtime,
+    directory.address,
+    narrow_directory,
+  )
+}
+
+@target(erlang)
+fn narrow_directory(
+  event: ChannelEvent,
+) -> Option(directory_kernel.DirectoryEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.DirectoryEvent(inner) -> Some(inner)
@@ -3974,7 +4225,28 @@ pub fn g_counter_value(g_counter: GCounter) -> Result(Int, Nil) {
 pub fn subscribe_g_counter(
   g_counter: GCounter,
 ) -> Subject(g_counter_kernel.GCounterEvent) {
-  use event <- subscribe_narrowed(g_counter.runtime, g_counter.address)
+  subscribe_narrowed(g_counter.runtime, g_counter.address, narrow_g_counter)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_g_counter_cancellable(
+  g_counter: GCounter,
+) -> Result(
+  #(Subject(g_counter_kernel.GCounterEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    g_counter.runtime,
+    g_counter.address,
+    narrow_g_counter,
+  )
+}
+
+@target(erlang)
+fn narrow_g_counter(
+  event: ChannelEvent,
+) -> Option(g_counter_kernel.GCounterEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.GCounterEvent(inner) -> Some(inner)
@@ -4071,7 +4343,28 @@ pub fn pn_counter_value(pn_counter: PnCounter) -> Result(Int, Nil) {
 pub fn subscribe_pn_counter(
   pn_counter: PnCounter,
 ) -> Subject(pn_counter_kernel.PnCounterEvent) {
-  use event <- subscribe_narrowed(pn_counter.runtime, pn_counter.address)
+  subscribe_narrowed(pn_counter.runtime, pn_counter.address, narrow_pn_counter)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_pn_counter_cancellable(
+  pn_counter: PnCounter,
+) -> Result(
+  #(Subject(pn_counter_kernel.PnCounterEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    pn_counter.runtime,
+    pn_counter.address,
+    narrow_pn_counter,
+  )
+}
+
+@target(erlang)
+fn narrow_pn_counter(
+  event: ChannelEvent,
+) -> Option(pn_counter_kernel.PnCounterEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.PnCounterEvent(inner) -> Some(inner)
@@ -4197,7 +4490,25 @@ pub fn pact_map_keys(pact_map: PactMap) -> List(String) {
 pub fn subscribe_pact_map(
   pact_map: PactMap,
 ) -> Subject(pact_map_kernel.PactMapEvent) {
-  use event <- subscribe_narrowed(pact_map.runtime, pact_map.address)
+  subscribe_narrowed(pact_map.runtime, pact_map.address, narrow_pact_map)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_pact_map_cancellable(
+  pact_map: PactMap,
+) -> Result(#(Subject(pact_map_kernel.PactMapEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(
+    pact_map.runtime,
+    pact_map.address,
+    narrow_pact_map,
+  )
+}
+
+@target(erlang)
+fn narrow_pact_map(
+  event: ChannelEvent,
+) -> Option(pact_map_kernel.PactMapEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.PactMapEvent(inner) -> Some(inner)
@@ -4452,7 +4763,32 @@ pub fn ordered_jobs(
 pub fn subscribe_ordered_collection(
   collection: OrderedCollection,
 ) -> Subject(ordered_collection_kernel.OrderedEvent) {
-  use event <- subscribe_narrowed(collection.runtime, collection.address)
+  subscribe_narrowed(
+    collection.runtime,
+    collection.address,
+    narrow_ordered_collection,
+  )
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_ordered_collection_cancellable(
+  collection: OrderedCollection,
+) -> Result(
+  #(Subject(ordered_collection_kernel.OrderedEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    collection.runtime,
+    collection.address,
+    narrow_ordered_collection,
+  )
+}
+
+@target(erlang)
+fn narrow_ordered_collection(
+  event: ChannelEvent,
+) -> Option(ordered_collection_kernel.OrderedEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.OrderedCollectionEvent(inner) -> Some(inner)
@@ -4762,7 +5098,20 @@ pub fn size(map: SharedMap) -> Int {
 /// change and remote change to this channel. It receives no other kind of
 /// event.
 pub fn subscribe(map: SharedMap) -> Subject(map_kernel.MapEvent) {
-  use event <- subscribe_narrowed(map.runtime, map.address)
+  subscribe_narrowed(map.runtime, map.address, narrow_map)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`. Registration returns an error
+/// when the runtime is closed. Messages already delivered remain queued.
+pub fn subscribe_cancellable(
+  map: SharedMap,
+) -> Result(#(Subject(map_kernel.MapEvent), SubscriptionToken), String) {
+  subscribe_narrowed_cancellable(map.runtime, map.address, narrow_map)
+}
+
+@target(erlang)
+fn narrow_map(event: ChannelEvent) -> Option(map_kernel.MapEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.MapEvent(inner) -> Some(inner)
@@ -4796,6 +5145,14 @@ pub fn subscribe(map: SharedMap) -> Subject(map_kernel.MapEvent) {
 /// use `subscribe_field` instead to watch a single typed field.
 pub fn subscribe_typed(typed_map: TypedMap(s)) -> Subject(map_kernel.MapEvent) {
   subscribe(typed_map.map)
+}
+
+@target(erlang)
+/// Subscribe to a typed map with a token for `unsubscribe`.
+pub fn subscribe_typed_cancellable(
+  typed_map: TypedMap(s),
+) -> Result(#(Subject(map_kernel.MapEvent), SubscriptionToken), String) {
+  subscribe_cancellable(typed_map.map)
 }
 
 @target(erlang)
@@ -4857,17 +5214,23 @@ pub fn subscribe_field(
   field: Field(s, a),
 ) -> Subject(FieldChange(a)) {
   let key = schema.field_key(field)
-  let subject = process.new_subject()
-  process.send(
+  subscribe_narrowed(typed_map.map.runtime, typed_map.map.address, fn(event) {
+    field_change(field, key, event)
+  })
+}
+
+@target(erlang)
+/// Subscribe to one typed field with a token for `unsubscribe`.
+pub fn subscribe_field_cancellable(
+  typed_map: TypedMap(s),
+  field: Field(s, a),
+) -> Result(#(Subject(FieldChange(a)), SubscriptionToken), String) {
+  let key = schema.field_key(field)
+  subscribe_narrowed_cancellable(
     typed_map.map.runtime,
-    runtime_beam.Subscribe(typed_map.map.address, fn(event) {
-      case field_change(field, key, event) {
-        Some(change) -> process.send(subject, change)
-        None -> Nil
-      }
-    }),
+    typed_map.map.address,
+    fn(event) { field_change(field, key, event) },
   )
-  subject
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -5038,7 +5401,32 @@ pub fn mv_register_values(
 pub fn subscribe_mv_register(
   mv_register: MvRegister,
 ) -> Subject(mv_register_kernel.MvRegisterEvent) {
-  use event <- subscribe_narrowed(mv_register.runtime, mv_register.address)
+  subscribe_narrowed(
+    mv_register.runtime,
+    mv_register.address,
+    narrow_mv_register,
+  )
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_mv_register_cancellable(
+  mv_register: MvRegister,
+) -> Result(
+  #(Subject(mv_register_kernel.MvRegisterEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    mv_register.runtime,
+    mv_register.address,
+    narrow_mv_register,
+  )
+}
+
+@target(erlang)
+fn narrow_mv_register(
+  event: ChannelEvent,
+) -> Option(mv_register_kernel.MvRegisterEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
     channel.MvRegisterEvent(inner) -> Some(inner)
@@ -5183,7 +5571,28 @@ pub fn lww_register_value(register: LwwRegister) -> Result(String, Nil) {
 pub fn subscribe_lww_register(
   register: LwwRegister,
 ) -> Subject(lww_register_kernel.LwwRegisterEvent) {
-  use event <- subscribe_narrowed(register.runtime, register.address)
+  subscribe_narrowed(register.runtime, register.address, narrow_lww_register)
+}
+
+@target(erlang)
+/// Subscribe with a token for `unsubscribe`.
+pub fn subscribe_lww_register_cancellable(
+  register: LwwRegister,
+) -> Result(
+  #(Subject(lww_register_kernel.LwwRegisterEvent), SubscriptionToken),
+  String,
+) {
+  subscribe_narrowed_cancellable(
+    register.runtime,
+    register.address,
+    narrow_lww_register,
+  )
+}
+
+@target(erlang)
+fn narrow_lww_register(
+  event: ChannelEvent,
+) -> Option(lww_register_kernel.LwwRegisterEvent) {
   case event {
     channel.LwwRegisterEvent(inner) -> Some(inner)
     channel.LwwMapEvent(_) -> None

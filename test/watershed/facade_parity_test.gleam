@@ -377,7 +377,34 @@ fn kinds() -> List(Kind) {
 /// Names that legitimately exist on one facade only. Each is an escape hatch
 /// into a target's own runtime representation, not a channel kind — so there is
 /// nothing for the other facade to mirror.
-const beam_only = ["runtime_subject"]
+const beam_only = [
+  "runtime_subject",
+  // BEAM keeps its Subject-returning APIs. These additive counterparts return
+  // a Subject and token; JS subscriptions already return a token.
+  "subscribe_cancellable",
+  "subscribe_typed_cancellable",
+  "subscribe_field_cancellable",
+  "subscribe_counter_cancellable",
+  "subscribe_pn_counter_cancellable",
+  "subscribe_g_counter_cancellable",
+  "subscribe_mv_register_cancellable",
+  "subscribe_lww_register_cancellable",
+  "subscribe_lww_map_cancellable",
+  "subscribe_or_map_cancellable",
+  "subscribe_or_set_cancellable",
+  "subscribe_g_set_cancellable",
+  "subscribe_two_p_set_cancellable",
+  "subscribe_register_collection_cancellable",
+  "subscribe_claims_cancellable",
+  "subscribe_task_manager_cancellable",
+  "subscribe_pact_map_cancellable",
+  "subscribe_json_ot_cancellable",
+  "subscribe_directory_cancellable",
+  "subscribe_ordered_collection_cancellable",
+  "subscribe_sequence_cancellable",
+  "subscribe_rich_text_cancellable",
+  "subscribe_text_cancellable",
+]
 
 /// `go_offline`/`go_online` are here for a reason that is about the transport,
 /// not about taste. Holding a connection down needs a transport that can tell

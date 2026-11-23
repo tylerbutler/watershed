@@ -874,7 +874,10 @@ pub type Msg {
     handler: fn(TreeCommitEvent) -> Nil,
     reply: Subject(SubscriptionToken),
   )
-  UnsubscribeTreeCommits(token: SubscriptionToken, reply: Subject(Nil))
+  UnsubscribeTreeCommits(
+    token: SubscriptionToken,
+    reply: Subject(Result(Nil, String)),
+  )
   TreeCommitSubscriberActive(
     id: Int,
     address: String,
@@ -1139,6 +1142,11 @@ pub type Msg {
   SubscribePresence(subscriber: fn(PresenceFrame) -> Nil)
   // Lifecycle
   Subscribe(address: String, subscriber: fn(ChannelEvent) -> Nil)
+  SubscribeCancellable(
+    address: String,
+    subscriber: fn(ChannelEvent) -> Nil,
+    reply: Subject(Result(SubscriptionToken, String)),
+  )
   SubscribeTreeEvents(
     address: String,
     selector: tree_types.CheckoutSelector,
@@ -1261,7 +1269,12 @@ type State {
     phase: Phase,
     recovery_waiters: Option(List(Subject(Result(Nil, String)))),
     subscribers: List(
-      #(String, tree_types.CheckoutSelector, fn(ChannelEvent) -> Nil),
+      #(
+        String,
+        tree_types.CheckoutSelector,
+        fn(ChannelEvent) -> Nil,
+        Option(Int),
+      ),
     ),
     tree_commit_subscribers: List(TreeCommitSubscriber),
     tree_commit_settlements: Dict(
@@ -2459,20 +2472,23 @@ pub fn subscribe_tree_events_on(
 }
 
 @target(erlang)
+pub fn subscribe_cancellable(
+  runtime: Subject(Msg),
+  address: String,
+  handler: fn(ChannelEvent) -> Nil,
+) -> Result(SubscriptionToken, String) {
+  call_runtime(runtime, fn(reply) {
+    SubscribeCancellable(address, handler, reply)
+  })
+}
+
+@target(erlang)
 pub fn unsubscribe(token: SubscriptionToken) -> Nil {
-  case process.subject_owner(token.runtime) {
-    Ok(owner) ->
-      case process.is_alive(owner) {
-        True ->
-          process.call(
-            token.runtime,
-            waiting: connect_timeout_milliseconds,
-            sending: fn(reply) { UnsubscribeTreeCommits(token, reply) },
-          )
-        False -> Nil
-      }
-    Error(_) -> Nil
-  }
+  let _ =
+    call_runtime(token.runtime, fn(reply) {
+      UnsubscribeTreeCommits(token, reply)
+    })
+  Nil
 }
 
 @target(erlang)
@@ -3087,6 +3103,10 @@ fn handle_closing(state: State, msg: Msg) -> actor.Next(State, Msg) {
 @target(erlang)
 fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
   case msg {
+    SubscribeCancellable(_, _, reply) -> {
+      process.send(reply, Error("document runtime is closed"))
+      actor.continue(state)
+    }
     CreateLiveTree(_, _, _, _, reply) | OpenLiveTree(_, _, _, reply) -> {
       process.send(reply, Error(tree_error.ClosedRuntime))
       actor.continue(state)
@@ -3118,7 +3138,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       actor.continue(state)
     }
     UnsubscribeTreeCommits(_, reply) -> {
-      process.send(reply, Nil)
+      process.send(reply, Ok(Nil))
       actor.continue(state)
     }
     TreeRevertibleStatusRequested(_, _, _, reply) -> {
@@ -3392,6 +3412,7 @@ fn handle_open(state: State, msg: Msg) -> actor.Next(State, Msg) {
         | TreeCommitSubscriberActive(_, _, _, _)
         | SubscribeTreeCommits(_, _, _, _)
         | SubscribeTreeEvents(_, _, _)
+        | SubscribeCancellable(_, _, _)
         | TreeRevertibleStatusRequested(_, _, _, _)
         | TreeBranchStatus(_, _, _) -> handle_message(state, msg)
         OpenLiveTree(_, _, _, _) | SubscribeLiveTree(_, _, _, _, _, _) ->
@@ -4521,10 +4542,13 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       )
     }
     UnsubscribeTreeCommits(token, reply) -> {
-      process.send(reply, Nil)
+      process.send(reply, Ok(Nil))
       actor.continue(
         State(
           ..state,
+          subscribers: list.filter(state.subscribers, fn(subscriber) {
+            subscriber.3 != Some(token.id)
+          }),
           tree_commit_subscribers: list.filter(
             state.tree_commit_subscribers,
             fn(subscriber) { subscriber.id != token.id },
@@ -5450,17 +5474,27 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     Subscribe(address, subscriber) ->
       actor.continue(
         State(..state, subscribers: [
-          #(address, tree_types.DocumentCheckout, subscriber),
+          #(address, tree_types.DocumentCheckout, subscriber, None),
           ..state.subscribers
         ]),
       )
     SubscribeTreeEvents(address, selector, subscriber) ->
       actor.continue(
         State(..state, subscribers: [
-          #(address, selector, subscriber),
+          #(address, selector, subscriber, None),
           ..state.subscribers
         ]),
       )
+    SubscribeCancellable(address, subscriber, reply) -> {
+      let id = state.next_tree_commit_subscription_id
+      process.send(reply, Ok(SubscriptionToken(state.self, id)))
+      actor.continue(
+        State(..state, next_tree_commit_subscription_id: id + 1, subscribers: [
+          #(address, tree_types.DocumentCheckout, subscriber, Some(id)),
+          ..state.subscribers
+        ]),
+      )
+    }
 
     SubmitRipple(ripple_type, content) -> {
       // Fire-and-forget: push straight to the channel, no kernel/in-flight
