@@ -56,6 +56,9 @@ only wraps the callback-shaped surface.
 | `connect(config, got_document:, connected:)` | the `Document`, then the handshake result |
 | `connect_dev(url:, tenant:, secret:, document:, user_id:, got_document:, connected:)` | same, minting the HS256 dev token first |
 
+Use `got_document` to store the handle and subscribe. Enable editing only
+after `connected(Ok(Nil))`: a write made during the handshake is not replayed.
+
 **Subscriptions** — each delivers its channel's own event type, never the
 whole-runtime union:
 `subscribe` (map) and `subscribe_directory` / `_counter` / `_pn_counter` /

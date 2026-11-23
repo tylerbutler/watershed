@@ -46,17 +46,20 @@ those introduced by transitive dependencies.
 
 ## Quick start
 
+Pass a token issued for tenant `flow-co` and document `flowboard` to this
+function. It connects, writes a title, and waits for the change notification:
+
 ```gleam
 import gleam/erlang/process
 import gleam/json
-import watershed/channel.{type ChannelEvent}
+import watershed/map_kernel.{type MapEvent}
 import watershed_beam
 
 type Msg {
-  MapChanged(ChannelEvent)
+  MapChanged(MapEvent)
 }
 
-pub fn main() {
+pub fn watch_board(token: String) -> watershed_beam.Document(root) {
   // Blocks until the op history has replayed locally.
   let assert Ok(document) =
     watershed_beam.connect(
@@ -78,13 +81,15 @@ pub fn main() {
 
   // The same subject also receives remote changes as they are applied.
   let MapChanged(_event) = process.selector_receive_forever(selector)
+  document
 }
 ```
 
 The default `watershed` facade is for JavaScript. It takes a
 `WatershedConfig` and an
 `on_ready` callback instead of blocking, and delivers events to callbacks rather
-than a `Subject`. On the BEAM, import `watershed_beam` as shown above.
+than a `Subject`. You can subscribe as soon as you have the handle; wait for
+`on_ready(Ok(Nil))` before writing. On the BEAM, import `watershed_beam` as shown above.
 Everything below the facade is the same code. See the [connect
 guide](https://watershed.tylerbutler.com/guide/connect) for both.
 

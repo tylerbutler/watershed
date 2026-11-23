@@ -104,12 +104,11 @@ fn set_timeout(action: fn() -> Nil, milliseconds: Int) -> Nil
 // ── Connect ────────────────────────────────────────────────────────────────
 
 // docs:snippet-start watershed-lustre-connect
-/// Connect to a document. `got_document` runs with the handle immediately. You
-/// can start a root subscription and an optimistic edit at that point. To
-/// create a nested channel, wait for `connected`. That callback runs with
-/// `Ok(Nil)` after the handshake and the history replay complete, or with
-/// `Error(reason)` when the server refuses the connection. This effect owns the
-/// microtask for both callbacks.
+/// Connect to a document. Use `got_document` to store the handle and subscribe
+/// to the root. Wait for `connected(Ok(Nil))` before writing. The runtime does
+/// not queue edits made before the handshake and history replay complete.
+/// `connected(Error(reason))` reports a failed connection. This effect sends
+/// both messages in microtasks.
 pub fn connect(
   config: WatershedConfig,
   got_document got_document: fn(Document(root)) -> msg,
