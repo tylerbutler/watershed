@@ -112,25 +112,18 @@ pub fn public_lww_map_create_and_wrong_kind_test() -> Nil {
   |> expect.to_equal(Ok(None))
   let assert Ok(map) = watershed.create_lww_map(document)
   watershed.lww_map_entries(map) |> expect.to_equal([])
-  watershed.set_lww_map_field(root, field(), map)
+  let assert Ok(Nil) = watershed.set_lww_map_field(root, field(), map)
   sluice.settle(rig)
   let assert Ok(resolved) =
     watershed.resolve_lww_map(document, watershed.lww_map_handle_of(map))
   watershed.lww_map_set(resolved, "k", "v") |> expect.to_equal(Ok(Nil))
   watershed.lww_map_get(map, "k") |> expect.to_equal(Ok("v"))
   sluice.settle(rig)
-  let assert Ok(wrong) =
-    watershed.resolve_lww_map(
-      document,
-      watershed.handle_of(watershed.root(document)),
-    )
-  watershed.lww_map_get(wrong, "k") |> expect.to_equal(Error(Nil))
-  watershed.lww_map_entries(wrong) |> expect.to_equal([])
-  watershed.lww_map_keys(wrong) |> expect.to_equal([])
-  watershed.lww_map_set(wrong, "k", "v")
-  |> result.is_error
-  |> expect.to_be_true()
-  watershed.lww_map_remove(wrong, "k") |> result.is_error |> expect.to_be_true()
+  watershed.resolve_lww_map(
+    document,
+    watershed.handle_of(watershed.root(document)),
+  )
+  |> expect.to_be_error()
   watershed.resolve_lww_map(document, json.string("bad"))
   |> result.is_error
   |> expect.to_be_true()

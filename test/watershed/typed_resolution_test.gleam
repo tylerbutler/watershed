@@ -7,26 +7,26 @@ import gleam/string
 import startest/expect
 @target(javascript)
 import watershed as facade
-@target(javascript)
-import watershed/runtime_core
 import watershed/schema
 @target(javascript)
 import watershed/sluice_js as driver
 @target(javascript)
 import watershed/transport_js
-@target(javascript)
-import watershed/tree/runtime_fixture
-@target(javascript)
+import watershed/tree as tree_api
+import watershed/tree/error as tree_error
+import watershed/tree/live_fixture
 import watershed/tree/schema_builder as builder
-@target(javascript)
-import watershed/tree/types
+
+@target(erlang)
+import watershed/sluice as driver
+@target(erlang)
+import watershed_beam as facade
 
 type Fields
 
-@target(javascript)
 pub fn typed_resolvers_reject_existing_channels_of_the_wrong_kind_test() {
-  let hub = driver.start(tenant: "default", document: "typed-kind")
-  let document = driver.connect(hub, "author")
+  let hub = start("typed-kind")
+  let document = connect(hub, "author")
   driver.settle(hub)
   let root = facade.root(document)
   let assert Ok(counter) = facade.create_counter(document)
@@ -65,25 +65,17 @@ pub fn typed_resolvers_reject_existing_channels_of_the_wrong_kind_test() {
   let field: schema.ChannelField(Fields, schema.CounterChannel) =
     schema.channel_field("wrong")
   facade.set(root, "wrong", facade.handle_of(root))
-  let outcome = transport_js.new_cell([])
-  facade.ensure_counter(document, facade.typed(root), field, fn(result) {
-    transport_js.set_cell(outcome, [result])
-  })
-  driver.settle(hub)
-  list.repeat(Nil, 30)
-  |> list.each(fn(_) { driver.advance(hub, 200) })
-  let assert [Error(reason)] = transport_js.get_cell(outcome)
-  string.contains(reason, "WrongChannelType") |> expect.to_be_true()
+  ensure_wrong_kind(hub, document, facade.typed(root), field)
   facade.close(document)
 }
 
-@target(javascript)
 pub fn typed_fields_and_children_bind_relative_markers_to_the_parent_test() {
-  let hub = driver.start(tenant: "default", document: "typed-relative")
-  let document = driver.connect(hub, "author")
-  driver.settle(hub)
-  let parent = facade.root(document)
-  let child = facade.create_map(document) |> expect.to_be_ok()
+  let compiled =
+    builder.root(builder.string()) |> builder.compile |> expect.to_be_ok()
+  let #(document, _) = live_fixture.tree(compiled, "seed")
+  let store = facade.create_data_store(document) |> expect.to_be_ok()
+  let parent = facade.data_store_root(store) |> expect.to_be_ok()
+  let child = facade.create_map_in(document, store) |> expect.to_be_ok()
   let assert [_, _, child_id] =
     facade.handle_of(child)
     |> json.to_string
@@ -122,13 +114,11 @@ fn relative_parts(encoded: String) -> List(String) {
   string.split(url, "/")
 }
 
-@target(javascript)
 pub fn typed_setters_reject_foreign_roots_and_channels_without_mutation_test() {
-  let hub = driver.start(tenant: "default", document: "typed-owner")
-  let document = driver.connect(hub, "author")
-  let foreign_hub =
-    driver.start(tenant: "default", document: "typed-owner-foreign")
-  let foreign = driver.connect(foreign_hub, "peer")
+  let hub = start("typed-owner")
+  let document = connect(hub, "author")
+  let foreign_hub = start("typed-owner-foreign")
+  let foreign = connect(foreign_hub, "peer")
   driver.settle(hub)
   driver.settle(foreign_hub)
   let root = facade.root_typed(document)
@@ -148,37 +138,104 @@ pub fn typed_setters_reject_foreign_roots_and_channels_without_mutation_test() {
   facade.resolve_child(document, peer, child) |> expect.to_be_error()
   facade.resolve_counter_field(document, peer, counter_field)
   |> expect.to_be_error()
+  ensure_foreign_parent(document, peer, counter_field)
   facade.set_child(root, child, root) |> expect.to_equal(Ok(Nil))
   let assert [#("child", Error(_))] = facade.typed_children(foreign, root)
   facade.set_map_field(root, channel, facade.untyped(root))
   |> expect.to_equal(Ok(Nil))
+  let raw =
+    facade.resolve(document, facade.handle_of(facade.untyped(peer)))
+    |> expect.to_be_ok()
+  facade.set(raw, "path-only", json.int(1))
+  facade.get(facade.untyped(root), "path-only")
+  |> expect.to_equal(Ok(json.int(1)))
+  facade.has(facade.untyped(peer), "path-only") |> expect.to_be_false()
   facade.close(document)
   facade.close(foreign)
 }
 
-@target(javascript)
-pub fn typed_tree_setters_validate_the_runtime_owner_test() {
-  let input =
-    runtime_fixture.routed_array_seed_input(
-      "rootArray",
-      types.ArrayValue("org.watershed.shared-tree.m3.Items", []),
-    )
-    |> expect.to_be_ok()
-  let seed = runtime_core.bootstrap_seed(input) |> expect.to_be_ok()
-  let hub = driver.start(tenant: "default", document: "typed-tree-owner")
-  let document = driver.connect_seeded(hub, "author", seed)
-  let foreign = driver.connect_seeded(hub, "peer", seed)
+pub fn typed_resolution_keeps_alias_detached_and_pending_handle_behavior_test() {
+  let hub = start("typed-handle-boundaries")
+  let document = connect(hub, "author")
   driver.settle(hub)
+  let counter = facade.create_counter(document) |> expect.to_be_ok()
+  let detached =
+    facade.resolve_counter(document, facade.counter_handle_of(counter))
+    |> expect.to_be_ok()
+  facade.increment(detached, 4)
+  facade.counter_value(counter) |> expect.to_equal(Ok(4))
+  let alias =
+    json.object([
+      #("type", json.string("__fluid_handle__")),
+      #("url", json.string("/root/root")),
+    ])
+  let map = facade.resolve(document, alias) |> expect.to_be_ok()
+  facade.handle_of(map)
+  |> expect.to_equal(facade.handle_of(facade.root(document)))
+  let pending =
+    json.object([
+      #("type", json.string("__fluid_handle__")),
+      #("url", json.string("/watershed/root")),
+      #("payloadPending", json.bool(True)),
+    ])
+  let assert Error(reason) = facade.resolve(document, pending)
+  string.contains(reason, "UnsupportedHandle") |> expect.to_be_true()
+  let absent =
+    json.object([
+      #("type", json.string("__fluid_handle__")),
+      #("url", json.string("/watershed/in-flight")),
+    ])
+  let assert Error(reason) = facade.resolve_counter(document, absent)
+  string.contains(reason, "UnknownChannel") |> expect.to_be_true()
+  facade.close(document)
+}
+
+pub fn typed_tree_fields_bind_relative_markers_and_preserve_tree_errors_test() {
   let declaration = builder.root(builder.string())
-  let tree =
-    facade.create_tree(foreign, declaration, "peer") |> expect.to_be_ok()
+  let compiled = builder.compile(declaration) |> expect.to_be_ok()
+  let #(document, original) = live_fixture.tree(compiled, "seed")
+  let root = facade.resolve_root(document) |> expect.to_be_ok()
+  let field = schema.channel_field("relative")
+  let marker =
+    json.object([
+      #("type", json.string("__fluid_handle__")),
+      #("url", json.string("_C")),
+    ])
+  facade.set(root, "relative", marker)
+  let assert Ok(Some(opened)) =
+    facade.resolve_tree_field(document, facade.typed(root), field, declaration)
+  tree_api.handle_of(opened) |> expect.to_equal(tree_api.handle_of(original))
+  let pending =
+    json.object([
+      #("type", json.string("__fluid_handle__")),
+      #("url", json.string("/A/_C")),
+      #("payloadPending", json.bool(True)),
+    ])
+  let assert Error(tree_error.InvalidHandle(_)) =
+    facade.resolve_tree(document, pending, declaration)
+  facade.set(
+    root,
+    "relative",
+    json.object([
+      #("type", json.string("__fluid_handle__")),
+      #("url", json.string("root")),
+    ]),
+  )
+  let assert Error(tree_error.WrongChannel(_, _)) =
+    facade.resolve_tree_field(document, facade.typed(root), field, declaration)
+  facade.close(document)
+}
+
+pub fn typed_tree_setters_validate_the_runtime_owner_test() {
+  let declaration = builder.root(builder.string())
+  let compiled = builder.compile(declaration) |> expect.to_be_ok()
+  let #(document, owned) = live_fixture.tree(compiled, "owned")
+  let #(foreign, tree) = live_fixture.tree(compiled, "peer")
   let root = facade.resolve_root(document) |> expect.to_be_ok() |> facade.typed
   let field: schema.ChannelField(Fields, schema.TreeChannel) =
     schema.channel_field("other-tree")
   facade.set_tree_field(root, field, tree) |> expect.to_be_error()
   facade.has(facade.untyped(root), "other-tree") |> expect.to_be_false()
-  let owned =
-    facade.create_tree(document, declaration, "owned") |> expect.to_be_ok()
   facade.set_tree_field(root, field, owned) |> expect.to_equal(Ok(Nil))
   let peer_root =
     facade.resolve_root(foreign) |> expect.to_be_ok() |> facade.typed
@@ -186,4 +243,78 @@ pub fn typed_tree_setters_validate_the_runtime_owner_test() {
   |> expect.to_be_error()
   facade.close(document)
   facade.close(foreign)
+}
+
+@target(javascript)
+fn start(name: String) -> driver.Sluice {
+  driver.start(tenant: "default", document: name)
+}
+
+@target(erlang)
+fn start(name: String) -> driver.Sluice {
+  driver.start(tenant: "default", document: name) |> expect.to_be_ok()
+}
+
+@target(javascript)
+fn connect(hub: driver.Sluice, user: String) -> facade.Document(root) {
+  driver.connect(hub, user)
+}
+
+@target(erlang)
+fn connect(hub: driver.Sluice, user: String) -> facade.Document(root) {
+  driver.connect(hub, user) |> expect.to_be_ok()
+}
+
+@target(javascript)
+fn ensure_wrong_kind(
+  hub: driver.Sluice,
+  document: facade.Document(root),
+  root: facade.TypedMap(Fields),
+  field: schema.ChannelField(Fields, schema.CounterChannel),
+) -> Nil {
+  let outcome = transport_js.new_cell([])
+  facade.ensure_counter(document, root, field, fn(result) {
+    transport_js.set_cell(outcome, [result])
+  })
+  driver.settle(hub)
+  list.repeat(Nil, 30)
+  |> list.each(fn(_) { driver.advance(hub, 200) })
+  let assert [Error(reason)] = transport_js.get_cell(outcome)
+  string.contains(reason, "WrongChannelType") |> expect.to_be_true()
+}
+
+@target(javascript)
+fn ensure_foreign_parent(
+  document: facade.Document(root),
+  parent: facade.TypedMap(Fields),
+  field: schema.ChannelField(Fields, schema.CounterChannel),
+) -> Nil {
+  let outcomes = transport_js.new_cell([])
+  facade.ensure_counter(document, parent, field, fn(outcome) {
+    transport_js.set_cell(outcomes, [outcome])
+  })
+  let assert [Error(_)] = transport_js.get_cell(outcomes)
+  Nil
+}
+
+@target(erlang)
+fn ensure_foreign_parent(
+  document: facade.Document(root),
+  parent: facade.TypedMap(Fields),
+  field: schema.ChannelField(Fields, schema.CounterChannel),
+) -> Nil {
+  facade.ensure_counter(document, parent, field) |> expect.to_be_error()
+  Nil
+}
+
+@target(erlang)
+fn ensure_wrong_kind(
+  hub: driver.Sluice,
+  document: facade.Document(root),
+  root: facade.TypedMap(Fields),
+  field: schema.ChannelField(Fields, schema.CounterChannel),
+) -> Nil {
+  driver.settle(hub)
+  let assert Error(reason) = facade.ensure_counter(document, root, field)
+  string.contains(reason, "WrongChannelType") |> expect.to_be_true()
 }

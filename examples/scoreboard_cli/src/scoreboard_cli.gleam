@@ -251,7 +251,11 @@ fn start(
     PlayerState(name: player_id, last_roll: None, total: 0, rolls: 0),
   )
   watershed_beam.stamp(me, schema)
-  watershed_beam.set_child(roster, player_slot(player_id), me)
+  use _ <- result.try(watershed_beam.set_child(
+    roster,
+    player_slot(player_id),
+    me,
+  ))
 
   let roll_due = process.new_subject()
   let selector =
@@ -367,7 +371,7 @@ fn ensure_roster(
       case watershed_beam.create_typed_map(document) {
         Error(reason) -> Error("Roster map creation failed: " <> reason)
         Ok(created) -> {
-          watershed_beam.set_child(root, players(), created)
+          use _ <- result.try(watershed_beam.set_child(root, players(), created))
           wait_synced(document)
           case
             resolve_child_retry(document, root, players(), resolve_attempts)

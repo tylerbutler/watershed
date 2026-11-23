@@ -194,13 +194,13 @@ import spillway/types.{WriteMode}
 
 @target(erlang)
 import watershed/channel.{
-  type ChannelEvent, type ChannelInit, type Resolution, AcquireResolved,
-  ClaimResolved, InitClaims, InitCounter, InitDirectory, InitGCounter, InitGSet,
-  InitJsonOt, InitLwwMap, InitLwwRegister, InitMap, InitMvRegister, InitOrMap,
-  InitOrSet, InitOrderedCollection, InitPactMap, InitPnCounter,
-  InitRegisterCollection, InitRichText, InitSequence, InitTaskManager, InitText,
-  InitTwoPSet, MapChannel, SequenceChannel, TextChannel, TreeCommitApplied,
-  TreeCommitSettled, TreeEvent,
+  type ChannelEvent, type ChannelInit, type ChannelType, type Resolution,
+  AcquireResolved, ClaimResolved, InitClaims, InitCounter, InitDirectory,
+  InitGCounter, InitGSet, InitJsonOt, InitLwwMap, InitLwwRegister, InitMap,
+  InitMvRegister, InitOrMap, InitOrSet, InitOrderedCollection, InitPactMap,
+  InitPnCounter, InitRegisterCollection, InitRichText, InitSequence,
+  InitTaskManager, InitText, InitTwoPSet, MapChannel, SequenceChannel,
+  TextChannel, TreeCommitApplied, TreeCommitSettled, TreeEvent,
 } as _watershed_channel
 @target(erlang)
 import watershed/claims_kernel
@@ -630,6 +630,16 @@ pub type Msg {
   /// still be in flight.
   ResolveAddress(address: String, reply: Subject(Result(Nil, String)))
   ResolveHandleAddress(value: Json, reply: Subject(Result(String, String)))
+  ResolveTypedHandle(
+    value: Json,
+    expected: ChannelType,
+    reply: Subject(Result(String, String)),
+  )
+  CheckLiveTreeOwner(
+    address: String,
+    token: tree_live.ViewToken,
+    reply: Subject(Result(Nil, String)),
+  )
   BindHandle(source: Json, value: Json, reply: Subject(Result(Json, String)))
   ResolveSequence(address: String, reply: Subject(Result(Nil, String)))
   ResolveText(address: String, reply: Subject(Result(Nil, String)))
@@ -1624,6 +1634,30 @@ pub fn connection_observation(
 @target(erlang)
 pub fn resolve_root(runtime: Subject(Msg)) -> Result(String, String) {
   call_runtime(runtime, ResolveRoot)
+}
+
+@target(erlang)
+pub fn resolve_typed_handle(
+  runtime: Subject(Msg),
+  value: Json,
+  expected: ChannelType,
+) -> Result(String, String) {
+  call_runtime(runtime, fn(reply) { ResolveTypedHandle(value, expected, reply) })
+}
+
+@target(erlang)
+@internal
+pub fn require_live_tree_owner(
+  runtime: Subject(Msg),
+  tree: tree_api.Tree(a),
+) -> Result(Nil, String) {
+  call_runtime(runtime, fn(reply) {
+    CheckLiveTreeOwner(
+      tree_api.channel_address(tree),
+      tree_api.owner_token(tree),
+      reply,
+    )
+  })
 }
 
 @target(erlang)
@@ -3196,6 +3230,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | GetSize(_, _) -> handle_message(state, msg)
     AwaitReady(reply)
     | ResolveAddress(_, reply)
+    | CheckLiveTreeOwner(_, _, reply)
     | ResolveSequence(_, reply)
     | ResolveText(_, reply) -> {
       process.send(reply, Error("runtime is closing"))
@@ -3205,6 +3240,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | ResolveTree(_, _, reply)
     | OpenTree(_, reply)
     | ResolveHandleAddress(_, reply)
+    | ResolveTypedHandle(_, _, reply)
     | Summarize(reply) -> {
       process.send(reply, Error("runtime is closing"))
       actor.continue(state)
@@ -5067,6 +5103,29 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
           },
         )
       process.send(reply, resolved)
+      actor.continue(state)
+    }
+    ResolveTypedHandle(value, expected, reply) -> {
+      process.send(
+        reply,
+        read(
+          state,
+          Error("resolve requires a ready document connection"),
+          fn(core) {
+            runtime_core.resolve_typed_handle(core, value, expected)
+            |> result.map_error(string.inspect)
+          },
+        ),
+      )
+      actor.continue(state)
+    }
+    CheckLiveTreeOwner(address, token, reply) -> {
+      let owned =
+        read(state, False, runtime_core.owns_live_tree(_, address, token))
+      process.send(reply, case owned {
+        True -> Ok(Nil)
+        False -> Error("tree belongs to another document runtime")
+      })
       actor.continue(state)
     }
     ResolveSequence(address, reply) -> {

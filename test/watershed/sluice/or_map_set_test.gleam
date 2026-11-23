@@ -52,7 +52,7 @@ pub fn public_set_map_members_empty_keys_and_subscriptions_test() -> Nil {
   watershed.or_map_add_member(map_a, "doc", "draft")
   |> expect.to_equal(Ok(Nil))
   watershed.is_synced(a) |> expect.to_be_true()
-  watershed.set_or_map_field(root, field(), map_a)
+  let assert Ok(Nil) = watershed.set_or_map_field(root, field(), map_a)
   sluice.settle(rig)
   let assert Ok(Some(map_b)) =
     watershed.resolve_or_map_field(
@@ -178,21 +178,11 @@ pub fn public_set_map_wrong_mode_and_kind_return_errors_test() -> Nil {
   watershed.or_map_remove_member(tally, "missing", "draft")
   |> result.is_error
   |> expect.to_be_true()
-  let assert Ok(wrong) =
-    watershed.resolve_or_map(
-      document,
-      watershed.handle_of(watershed.root(document)),
-    )
-  watershed.or_map_add_member(wrong, "doc", "draft")
-  |> result.is_error
-  |> expect.to_be_true()
-  watershed.or_map_remove_member(wrong, "doc", "draft")
-  |> result.is_error
-  |> expect.to_be_true()
-  watershed.or_map_remove_key(wrong, "doc")
-  |> result.is_error
-  |> expect.to_be_true()
-  watershed.or_map_value(wrong, "doc") |> expect.to_equal(Error(Nil))
+  watershed.resolve_or_map(
+    document,
+    watershed.handle_of(watershed.root(document)),
+  )
+  |> expect.to_be_error()
   watershed.resolve_or_map(document, json.string("invalid"))
   |> result.is_error
   |> expect.to_be_true()

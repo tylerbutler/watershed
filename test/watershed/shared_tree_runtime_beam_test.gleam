@@ -4910,7 +4910,8 @@ pub fn routed_beam_facade_root_serializes_absolute_handle_test() {
   |> expect.to_equal(Ok(None))
   let assert Ok(opened) =
     runtime_beam.open_live_tree(actor, None, compiled, False)
-  watershed_beam.set_tree_field(typed, schema.channel_field("tree"), opened)
+  let assert Ok(Nil) =
+    watershed_beam.set_tree_field(typed, schema.channel_field("tree"), opened)
   watershed_beam.get(root, "tree") |> expect.to_equal(Ok(marker))
   let events = facade_fixture.subscribe(tree)
   runtime_beam.resolve_root(actor) |> expect.to_be_ok()

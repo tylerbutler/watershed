@@ -172,7 +172,8 @@ pub fn public_lww_register_same_value_write_emits_no_event_test() -> Nil {
   |> expect.to_equal(Ok(None))
   let assert Ok(register_a) = watershed.create_lww_register(a)
   watershed.lww_register_value(register_a) |> expect.to_equal(Ok(""))
-  watershed.set_lww_register_field(root, field(), register_a)
+  let assert Ok(Nil) =
+    watershed.set_lww_register_field(root, field(), register_a)
   sluice.settle(rig)
   let assert Ok(register_b) =
     watershed.resolve_lww_register(
@@ -206,13 +207,10 @@ pub fn public_lww_register_invalid_handles_and_wrong_kind_return_errors_test() -
   let assert Ok(document) = sluice.connect(rig, "a")
   sluice.settle(rig)
   let root = watershed.root(document)
-  let assert Ok(register) =
-    watershed.resolve_lww_register(document, watershed.handle_of(root))
-  watershed.lww_register_value(register) |> expect.to_equal(Error(Nil))
-  watershed.lww_register_set(register, "wrong")
-  |> result.is_error
-  |> expect.to_be_true()
+  watershed.resolve_lww_register(document, watershed.handle_of(root))
+  |> expect.to_be_error()
   watershed.is_synced(document) |> expect.to_be_true()
+  let assert Ok(register) = watershed.create_lww_register(document)
   let events = watershed.subscribe_lww_register(register)
   watershed.set(root, "plain", json.string("map value"))
   sluice.settle(rig)

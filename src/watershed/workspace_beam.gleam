@@ -293,14 +293,25 @@ fn create(
   )
   let map: watershed_beam.TypedMap(workspace.WorkspaceSchema) =
     watershed_beam.typed(raw_map)
-  watershed_beam.set_map_field(map, workspace.manifest_field(), manifest)
-  watershed_beam.set_sequence_field(map, workspace.layout_field(), layout)
-  watershed_beam.set_sequence_field(
-    map,
-    workspace.connections_field(),
-    connections,
+  use _ <- result.try(
+    watershed_beam.set_map_field(map, workspace.manifest_field(), manifest)
+    |> result.map_error(StorageError),
   )
-  watershed_beam.set_child(root, field, map)
+  use _ <- result.try(
+    watershed_beam.set_sequence_field(map, workspace.layout_field(), layout)
+    |> result.map_error(StorageError),
+  )
+  use _ <- result.try(
+    watershed_beam.set_sequence_field(
+      map,
+      workspace.connections_field(),
+      connections,
+    )
+    |> result.map_error(StorageError),
+  )
+  use _ <- result.try(
+    watershed_beam.set_child(root, field, map) |> result.map_error(StorageError),
+  )
   Ok(Workspace(document, map, manifest, layout, connections))
 }
 

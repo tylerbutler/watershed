@@ -396,7 +396,8 @@ pub fn ensure_sequence_adopts_stored_field_test() -> Nil {
   sluice.settle(sluice)
 
   let assert Ok(sequence_a) = watershed_beam.create_sequence(document_a)
-  watershed_beam.set_sequence_field(root_a, field, sequence_a)
+  let assert Ok(Nil) =
+    watershed_beam.set_sequence_field(root_a, field, sequence_a)
   sluice.settle(sluice)
 
   let assert Ok(sequence_b) =
@@ -513,7 +514,8 @@ pub fn typed_rich_text_field_set_resolve_and_ensure_test() -> Nil {
   sluice.settle(sluice)
 
   let assert Ok(rich_text_a) = watershed_beam.create_rich_text(document_a)
-  watershed_beam.set_rich_text_field(root_a, field, rich_text_a)
+  let assert Ok(Nil) =
+    watershed_beam.set_rich_text_field(root_a, field, rich_text_a)
   sluice.settle(sluice)
   let assert Ok(Some(rich_text_b)) =
     watershed_beam.resolve_rich_text_field(document_b, root_b, field)
@@ -768,7 +770,7 @@ pub fn ensure_text_adopts_stored_field_test() -> Nil {
   sluice.settle(sluice)
 
   let assert Ok(text_a) = watershed_beam.create_text(document_a)
-  watershed_beam.set_text_field(root_a, field, text_a)
+  let assert Ok(Nil) = watershed_beam.set_text_field(root_a, field, text_a)
   sluice.settle(sluice)
 
   let assert Ok(text_b) = watershed_beam.ensure_text(document_b, root_b, field)
