@@ -163,7 +163,7 @@ byte order, independent of arrival order. Only v3 summaries are accepted.
 let assert Ok(settings) = watershed.create_lww_map(document)
 let root = watershed.typed(watershed.root(document))
 let settings_field = schema.channel_field("settings")
-watershed.set_lww_map_field(root, settings_field, settings)
+let assert Ok(Nil) = watershed.set_lww_map_field(root, settings_field, settings)
 
 let assert Ok(Nil) = watershed.lww_map_set(settings, "gate", "open")
 watershed.lww_map_get(settings, "gate")
@@ -334,7 +334,7 @@ use `schema.LwwRegisterChannel`, inferred here from `set_lww_register_field`:
 ```gleam
 let root = watershed.typed(watershed.root(document))
 let status_field = schema.channel_field("status")
-watershed.set_lww_register_field(root, status_field, status)
+let assert Ok(Nil) = watershed.set_lww_register_field(root, status_field, status)
 watershed.resolve_lww_register_field(document, root, status_field)
 // Ok(Some(status))
 ```
@@ -425,7 +425,11 @@ boundary*, not a closed schema — remote peers (or old summaries) can still wri
 any JSON, so typed reads return `Result`.
 
 Each slot is a field: a plain value, a nested typed map (`ChildField`), or a
-handle to any other channel kind (`ChannelField`).
+handle to any other channel kind (`ChannelField`). `set_child` and the
+`set_*_field` handle setters return `Result(Nil, String)`. Pass handles from
+the same document runtime; a foreign handle is rejected without changing
+the field. Typed reads resolve relative handles in the parent map's datastore
+and check the channel kind before returning a handle.
 
 ```gleam
 pub type Document
@@ -439,24 +443,28 @@ pub fn items() -> ChannelField(Document, SequenceChannel) {
 ```
 
 `ensure_*` seeds and adopts the root's channels declaratively, replacing the
-create / race / retry bootstrap apps otherwise write by hand:
+create / race / retry bootstrap apps otherwise write by hand. On the BEAM,
+after `connect` succeeds:
 
 ```gleam
-let root = watershed.typed(watershed.root(document))
-watershed.ensure_field(root, title(), "Untitled")
-let assert Ok(sequence) = watershed.ensure_sequence(document, root, items())
+let root = watershed_beam.root_typed(document)
+watershed_beam.ensure_field(root, title(), "Untitled")
+let assert Ok(sequence) = watershed_beam.ensure_sequence(document, root, items())
 ```
 
 Channel `ensure_*` calls wait for synchronization before reading or seeding a
 field, so they can start before the handshake completes. They report a timeout
 if the document or a newly seeded field does not synchronize within the retry
 budget. A timeout does not undo an already submitted seed. `ensure_field`
-remains synchronous set-if-absent.
+is synchronous: on JavaScript, wait for readiness before calling it.
 
 For a whole record spread across keys, the `record1`..`record9` builders plus
 `sealed_known` derive the decoder *and* the encoder from one prop list so they
 cannot drift. Events narrow per field or per channel via `subscribe_field`,
 `subscribe_counter`, `subscribe_sequence`, and `subscribe_typed`.
+On the BEAM, `subscribe_cancellable` and the `subscribe_*_cancellable`
+variants return `Ok(#(subject, token))`. Call `watershed_beam.unsubscribe(token)`
+to stop future deliveries; messages already in the mailbox remain there.
 [`examples/sudoku_lustre`](examples/sudoku_lustre) shows the pattern end to end;
 [`examples/scoreboard_cli`](examples/scoreboard_cli) shows the record builders.
 

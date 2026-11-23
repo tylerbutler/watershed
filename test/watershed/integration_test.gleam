@@ -3285,34 +3285,43 @@ fn run_typed_channel_fields_test() -> Nil {
 
   // A creates one channel of every kind and stores each typed handle.
   let assert Ok(child_map) = watershed_beam.create_map(document_a)
-  watershed_beam.set_map_field(root_a, map_f, child_map)
+  let assert Ok(Nil) = watershed_beam.set_map_field(root_a, map_f, child_map)
   let assert Ok(counter) = watershed_beam.create_counter(document_a)
-  watershed_beam.set_counter_field(root_a, counter_f, counter)
+  let assert Ok(Nil) =
+    watershed_beam.set_counter_field(root_a, counter_f, counter)
   let assert Ok(json_ot) = watershed_beam.create_json_ot(document_a)
-  watershed_beam.set_json_ot_field(root_a, json_ot_f, json_ot)
+  let assert Ok(Nil) =
+    watershed_beam.set_json_ot_field(root_a, json_ot_f, json_ot)
   let assert Ok(or_map) = watershed_beam.create_or_map(document_a, RegisterMode)
-  watershed_beam.set_or_map_field(root_a, or_map_f, or_map)
+  let assert Ok(Nil) = watershed_beam.set_or_map_field(root_a, or_map_f, or_map)
   let assert Ok(or_set) = watershed_beam.create_or_set(document_a)
-  watershed_beam.set_or_set_field(root_a, or_set_f, or_set)
+  let assert Ok(Nil) = watershed_beam.set_or_set_field(root_a, or_set_f, or_set)
   let assert Ok(registers) =
     watershed_beam.create_register_collection(document_a)
-  watershed_beam.set_register_collection_field(root_a, registers_f, registers)
+  let assert Ok(Nil) =
+    watershed_beam.set_register_collection_field(root_a, registers_f, registers)
   let assert Ok(claims) = watershed_beam.create_claims(document_a)
-  watershed_beam.set_claims_field(root_a, claims_f, claims)
+  let assert Ok(Nil) = watershed_beam.set_claims_field(root_a, claims_f, claims)
   let assert Ok(tasks) = watershed_beam.create_task_manager(document_a)
-  watershed_beam.set_task_manager_field(root_a, tasks_f, tasks)
+  let assert Ok(Nil) =
+    watershed_beam.set_task_manager_field(root_a, tasks_f, tasks)
   let assert Ok(g_set) = watershed_beam.create_g_set(document_a)
-  watershed_beam.set_g_set_field(root_a, g_set_f, g_set)
+  let assert Ok(Nil) = watershed_beam.set_g_set_field(root_a, g_set_f, g_set)
   let assert Ok(two_p_set) = watershed_beam.create_two_p_set(document_a)
-  watershed_beam.set_two_p_set_field(root_a, two_p_set_f, two_p_set)
+  let assert Ok(Nil) =
+    watershed_beam.set_two_p_set_field(root_a, two_p_set_f, two_p_set)
   let assert Ok(directory) = watershed_beam.create_directory(document_a)
-  watershed_beam.set_directory_field(root_a, directory_f, directory)
+  let assert Ok(Nil) =
+    watershed_beam.set_directory_field(root_a, directory_f, directory)
   let assert Ok(pn_counter) = watershed_beam.create_pn_counter(document_a)
-  watershed_beam.set_pn_counter_field(root_a, pn_counter_f, pn_counter)
+  let assert Ok(Nil) =
+    watershed_beam.set_pn_counter_field(root_a, pn_counter_f, pn_counter)
   let assert Ok(pact_map) = watershed_beam.create_pact_map(document_a)
-  watershed_beam.set_pact_map_field(root_a, pact_map_f, pact_map)
+  let assert Ok(Nil) =
+    watershed_beam.set_pact_map_field(root_a, pact_map_f, pact_map)
   let assert Ok(ordered) = watershed_beam.create_ordered_collection(document_a)
-  watershed_beam.set_ordered_collection_field(root_a, ordered_f, ordered)
+  let assert Ok(Nil) =
+    watershed_beam.set_ordered_collection_field(root_a, ordered_f, ordered)
 
   // B resolves every kind once the handles arrive.
   expect_resolves(fn() {

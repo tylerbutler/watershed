@@ -96,7 +96,8 @@ pub fn mv_or_map_write_effect_defers_mutation_and_subscription_dispatch_test() -
   let field: schema.ChannelField(Fields, schema.OrMapChannel) =
     schema.channel_field("revisions")
   let assert Ok(map) = watershed.create_or_map(a, or_map.MvRegisterMode)
-  watershed.set_or_map_field(watershed.root_typed(a), field, map)
+  let assert Ok(Nil) =
+    watershed.set_or_map_field(watershed.root_typed(a), field, map)
   sluice_js.settle(rig)
   let assert Ok(Some(peer)) =
     watershed.resolve_or_map_field(b, watershed.root_typed(b), field)
@@ -129,7 +130,8 @@ pub fn lww_map_subscription_defers_local_and_remote_callbacks_test() -> Promise(
   let b = sluice_js.connect(rig, "b")
   sluice_js.settle(rig)
   let assert Ok(map) = watershed.create_lww_map(a)
-  watershed.set_lww_map_field(watershed.root_typed(a), lww_map_field(), map)
+  let assert Ok(Nil) =
+    watershed.set_lww_map_field(watershed.root_typed(a), lww_map_field(), map)
   sluice_js.settle(rig)
   let assert Ok(Some(peer)) =
     watershed.resolve_lww_map_field(b, watershed.root_typed(b), lww_map_field())
@@ -323,7 +325,8 @@ pub fn set_map_sequenced_effects_defer_edits_events_and_outcomes_test() -> Promi
   let b = sluice_js.connect(rig, "b")
   sluice_js.settle(rig)
   let assert Ok(map) = watershed.create_or_map(a, or_map.OrSetMode)
-  watershed.set_or_map_field(watershed.root_typed(a), map_field(), map)
+  let assert Ok(Nil) =
+    watershed.set_or_map_field(watershed.root_typed(a), map_field(), map)
   sluice_js.settle(rig)
   let assert Ok(Some(peer)) =
     watershed.resolve_or_map_field(b, watershed.root_typed(b), map_field())
@@ -446,7 +449,8 @@ pub fn lww_register_sequenced_subscription_dispatches_on_a_microtask_test() -> P
   let b = sluice_js.connect(rig, "b")
   sluice_js.settle(rig)
   let assert Ok(register) = watershed.create_lww_register(a)
-  watershed.set_lww_register_field(watershed.root_typed(a), field(), register)
+  let assert Ok(Nil) =
+    watershed.set_lww_register_field(watershed.root_typed(a), field(), register)
   sluice_js.settle(rig)
   let assert Ok(Some(peer)) =
     watershed.resolve_lww_register_field(b, watershed.root_typed(b), field())

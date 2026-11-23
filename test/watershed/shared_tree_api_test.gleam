@@ -40,7 +40,7 @@ pub fn tree_api_typed_channel_fields_return_canonical_handles_test() {
   let field = schema.channel_field("other-tree")
   facade.resolve_tree_field(document, fields, field, declaration)
   |> expect.to_equal(Ok(None))
-  facade.set_tree_field(fields, field, original)
+  let assert Ok(Nil) = facade.set_tree_field(fields, field, original)
   let assert Ok(Some(opened)) =
     facade.resolve_tree_field(document, fields, field, declaration)
   tree.handle_of(opened)
