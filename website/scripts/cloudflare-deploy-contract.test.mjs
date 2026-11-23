@@ -164,6 +164,13 @@ describe("Cloudflare deploy contract", () => {
     assert.match(config.compatibility_date, /^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it("keeps the live custom domain on every deploy", () => {
+    const config = JSON.parse(readWebsiteFile("wrangler.json"));
+    assert.deepEqual(config.routes, [
+      { pattern: "watershed.tylerbutler.com", custom_domain: true },
+    ]);
+  });
+
   it("exposes build, deploy, preview deployment, and local Workers commands", () => {
     assert.equal(
       websitePackage.scripts["build:cloudflare"],

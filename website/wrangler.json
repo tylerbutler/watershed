@@ -4,6 +4,9 @@
   "compatibility_date": "2026-10-10",
   "workers_dev": true,
   "previews": {},
+  "routes": [
+    { "pattern": "watershed.tylerbutler.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist",
     "html_handling": "drop-trailing-slash",
