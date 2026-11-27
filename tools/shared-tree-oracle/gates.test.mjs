@@ -77,16 +77,18 @@ function recipeCommands(name) {
 }
 
 function markdownSection(markdown, heading) {
-  return markdown.split(`${heading}\n`)[1]?.split("\n### ", 1)[0];
+  const level = heading.split(" ", 1)[0];
+  return markdown.split(`${heading}\n`)[1]?.split(`\n${level} `, 1)[0];
 }
 
 function compileMarkdownSection(path, heading, fixture) {
   const markdown = readFileSync(resolve(repository, path), "utf8");
   const section = markdownSection(markdown, heading);
-  assert(section, `${path} lacks the ${heading.slice(4)} section`);
+  const sectionName = heading.replace(/^#+ /, "");
+  assert(section, `${path} lacks the ${sectionName} section`);
   const blocks = [...section.matchAll(/```gleam\n([\s\S]*?)```/g)]
     .map((match) => match[1]);
-  assert(blocks.length > 0, `${path} ${heading.slice(4)} has no Gleam examples`);
+  assert(blocks.length > 0, `${path} ${sectionName} has no Gleam examples`);
 
   const packageDirectory = resolve(repository, "tools/website-samples");
   const source = resolve(packageDirectory, "src", fixture);
@@ -385,42 +387,42 @@ test("BEAM reconnect command restarts the native transport", () => {
   );
 });
 
-test("README local branch examples compile against the public Gleam API", () => {
+test("SharedTree guide local branch examples compile against the public Gleam API", () => {
   compileMarkdownSection(
-    "README.md",
-    "### SharedTree local branches",
+    "docs/shared-tree.md",
+    "## SharedTree local branches",
     "readme_local_branch_examples.gleam",
   );
 });
 
-test("README typed SharedTree examples compile against the public Gleam API", () => {
+test("SharedTree guide typed examples compile against the public Gleam API", () => {
   compileMarkdownSection(
-    "README.md",
-    "### Typed SharedTree application API",
+    "docs/shared-tree.md",
+    "## Typed SharedTree application API",
     "readme_typed_shared_tree_examples.gleam",
   );
 });
 
-test("README initial layout example compiles against the public Gleam API", () => {
+test("SharedTree guide initial layout example compiles against the public Gleam API", () => {
   compileMarkdownSection(
-    "README.md",
-    "### Declare an initial container layout",
+    "docs/shared-tree.md",
+    "## Declare an initial container layout",
     "readme_initial_layout_example.gleam",
   );
 });
 
-test("README transaction examples compile against the public Gleam API", () => {
+test("SharedTree guide transaction examples compile against the public Gleam API", () => {
   compileMarkdownSection(
-    "README.md",
-    "### SharedTree transactions",
+    "docs/shared-tree.md",
+    "## SharedTree transactions",
     "readme_tree_transaction_examples.gleam",
   );
 });
 
-test("README history examples compile against the public Gleam API", () => {
+test("SharedTree guide history examples compile against the public Gleam API", () => {
   compileMarkdownSection(
-    "README.md",
-    "### SharedTree undo and redo",
+    "docs/shared-tree.md",
+    "## SharedTree undo and redo",
     "readme_tree_history_examples.gleam",
   );
 });
