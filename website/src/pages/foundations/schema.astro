@@ -17,7 +17,7 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
 
 <FoundationsLayout
   slug="schema"
-  description="How a Watershed schema works: Field, ChildField, and ChannelField are three kinds of typed key, each scoped to a document by a phantom tag the compiler checks and the runtime never sees. Reads are a decode boundary, not an enforced contract, and a separate, optional Schema layer covers whole records, versions, and stamps."
+  description="How a Watershed schema works: Field, ChildField, and ChannelField are three kinds of typed key, each scoped to a document by a phantom tag the compiler checks and the runtime never sees. Reads come back as a Result because the server never checks your types, and a separate, optional Schema layer covers whole records, versions, and stamps."
 >
   <div class="g-block">
     <h2>Every key is a value or a handle</h2>
@@ -110,7 +110,7 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
   </div>
 
   <div class="g-block">
-    <h2>A read is a decode boundary, not a promise from the server</h2>
+    <h2>The server never checks your types</h2>
     <p>
       None of this is enforced anywhere but your own build. A peer running an
       older version of your app, a stale summary, or a bug can write any JSON
