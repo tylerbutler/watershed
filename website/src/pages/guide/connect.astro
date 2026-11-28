@@ -146,15 +146,13 @@ pnpm serve      # http://localhost:8080`,
       Notice that <code>connect_dev</code> fires two separate messages.
       <code>got_document</code> arrives the moment you have something to hold
       onto — a reference to the document, before it's caught up. <code>connected</code>{" "}
-      arrives later, once the server has finished replaying history and you're
-      actually in sync. Treat those as the same moment and you get a subtle
+      arrives later, once the server has finished replaying history and you're in sync. Treat those as the same moment and you get a subtle
       bug on first load: you start building on a document that looks ready but
       hasn't caught up yet, and wonder why the board flickers or shows nothing.
     </p>
     <p>
       So the tutorial app keeps both messages separate, and only starts
-      building the board once whichever one arrives second has shown up. That
-      is the whole reason for the double <code>case</code> below.
+      building the board once whichever one arrives second has shown up. That's why the <code>case</code> below is doubled.
     </p>
     <SnippetBlock snippet={readinessSnippet} />
     <FieldNoteRef id="ffi-surface" />
@@ -245,7 +243,7 @@ pnpm serve      # http://localhost:8080`,
     </SnippetBlock>
     <p>
       On the BEAM, there's no two-message dance to design around:{" "}
-      <code>connect</code> simply pauses your code until the document has
+      <code>connect</code> pauses your code until the document has
       fully caught up, so by the time you're holding a handle, it's already
       synced. That's the difference that changes how you design the connection,
       and it's why the browser path above needs the two-message pattern:

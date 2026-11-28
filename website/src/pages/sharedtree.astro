@@ -155,11 +155,11 @@ const rows = [
         <strong>decode boundary</strong> that exists only in your build. The
         tag scoping a set of fields is a phantom type, erased at compile time.
         Nothing about it reaches the wire, and any Fluid Framework-compatible
-        sequencer (Floodgate included) stays content-agnostic by design. In
+        sequencer (Floodgate included) stays content-agnostic. In
         exchange the document is not one structure but a graph of independently
         converging channels, so the merge policy is named per slot rather than
         once for everything. Reads hand back a <code>Result</code>, because a
-        peer really can write anything. What this layer does not get is
+        peer can write anything. What this layer does not get is
         atomicity, undo, or a schema upgrade. Those are listed{" "}
         <a href="#gaps">further down</a>.
       </p>
@@ -249,7 +249,7 @@ const rows = [
     <div class="g-block">
       <h2>3 · Reading and writing a field</h2>
       <p>
-        This pair is the whole argument, and it is short.
+        Everything else follows from this pair, and it is short.
         <code>board.title</code> is a
         <code>string</code>, and under a stored schema it cannot be anything
         else, so the read needs no error arm. The typed-map layer cannot promise
@@ -472,7 +472,7 @@ const rows = [
         </li>
       </ul>
       <p>
-        The reason is worth stating as a number rather than an adjective. Fluid
+        Here's the reason in numbers. Fluid
         Framework's tree package (stored-versus-view schema system, forest,
         compositional changeset rebasing, undo/redo, ID compression) is
         <strong>77,804 lines</strong> — a multi-year project to reproduce in

@@ -28,7 +28,7 @@ export const foundationsDocs: FoundationDoc[] = [
     slug: "topology",
     title: "Documents and handles",
     gloss:
-      "A Watershed document is not one tree — it's a root map plus whatever channels its values point to, each one independently addressed, attached, and resolved.",
+      "A Watershed document is a root map plus whatever channels its values point to, each one independently addressed, attached, and resolved.",
     concept: "root_typed · handle_of · create_map · resolve",
   },
   {

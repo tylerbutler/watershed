@@ -98,14 +98,14 @@ gleam test`,
     <h2>Test what people see</h2>
     <p>
       The tests read the board through <code>board.snapshot_from_channels</code>
-      — the exact same function the UI renders from. That is deliberate. If the
+      — the exact same function the UI renders from. If the
       tests instead asserted directly on the raw map entries, they could pass
       while the actual board people look at was sorting its columns
       differently on each tab.
     </p>
     <SnippetBlock snippet={boardOfSnippet} />
     <p>
-      This is exactly why <code>board</code> keeps the write functions with
+      This is why <code>board</code> keeps the write functions with
       the board state: if a test reimplemented the write instead of calling
       the real one, all it would prove is that the copy agrees with itself.
     </p>
@@ -134,7 +134,7 @@ gleam test`,
       <p>
         <strong>Assert on the specific outcome, not just equality.</strong> A
         test that only checks both tabs end up looking the same can still
-        pass while the thing users actually care about is broken — for
+        pass while the thing users care about is broken — for
         example, if both tabs agreed by losing the same note. These two tests
         check the outcomes a user would notice: nothing you type disappears,
         and nothing you vote is lost.
@@ -191,14 +191,13 @@ gleam test`,
     <p>
       The tutorial stops on purpose. It has no sequences, no drag and drop, no
       cross-column moves, no edit or delete, and no vote budgets — every one of
-      those is a genuinely harder problem, and adding them here would have made
+      those is a harder problem, and adding them here would have made
       the board harder to learn from.
     </p>
     <p>
       The <a href="/examples#retro_board_lustre">full retro board</a> is the
       same idea with the hard parts left in: five channels, ordered columns on a
-      sequence, cross-channel moves that render honestly rather than pretending
-      to be atomic, and edit and delete flows. It is the next thing to read.
+      sequence, cross-channel moves that don't pretend to be atomic, and edit and delete flows. It is the next thing to read.
     </p>
     <p>
       Beyond it, the <a href="/examples">example gallery</a> maps this loop onto

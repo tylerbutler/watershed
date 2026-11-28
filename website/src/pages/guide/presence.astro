@@ -20,8 +20,7 @@ const focusNamesSnippet = sourceSnippet("guide-presence-focus-names");
   <div class="g-block">
     <h2>Some facts should be allowed to expire</h2>
     <p>
-      Notes and votes both had to survive — that was the whole argument
-      behind how they're built. “Ada is reading this card right now” is the
+      Notes and votes both had to survive — everything about how they're built follows from that. “Ada is reading this card right now” is the
       opposite kind of fact. Put it in the document, and it becomes permanent
       right along with everything else: ordered by the server, folded into
       the board's saved state, and played back to whoever opens the board
@@ -109,7 +108,7 @@ const focusNamesSnippet = sourceSnippet("guide-presence-focus-names");
     </p>
     <SnippetBlock snippet={presenceEventsSnippet} />
     <p>
-      The interesting part is what happens when something goes wrong. If one
+      Then there's what happens when something goes wrong. If one
       teammate's presence data doesn't decode, that single entry is ignored — a
       person on a broken build shouldn't wipe out everyone else's roster. If
       the server doesn't support presence at all, or rejects your attempt to
@@ -120,7 +119,7 @@ const focusNamesSnippet = sourceSnippet("guide-presence-focus-names");
     <SnippetBlock snippet={remotePeersSnippet} />
     <p>
       Your own entry is in that roster too. Filtering it out by session means the
-      chip row can render “you” once, deliberately, instead of showing you twice
+      chip row can render “you” once instead of showing you twice
       and looking like a bug.
     </p>
     <FieldNoteRef id="presence-idiom" />

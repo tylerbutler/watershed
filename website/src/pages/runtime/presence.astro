@@ -32,8 +32,7 @@ let config =
     </p>
     <p>
       Watershed keeps that traffic in a separate tier that rides the same
-      connection but obeys none of the convergence machinery. It is the
-      deliberate escape hatch from "everything is durable, ordered state."
+      connection but obeys none of the convergence machinery. It is the escape hatch from "everything is durable, ordered state."
     </p>
   </div>
 
@@ -42,7 +41,7 @@ let config =
     <p>
       A <strong>ripple</strong> is a document-scoped, non-sequenced broadcast
       delivered to every <em>other</em> connected client and then gone. No
-      ordering, no storage, no convergence, deliberately.
+      ordering, no storage, no convergence.
       <code>submit_ripple</code> sends a type tag plus a JSON payload and returns
       nothing, because there is no state to change and no ack to await;
       <code>subscribe_ripples</code> hands each inbound ripple to your handler
@@ -81,7 +80,7 @@ let config =
   </div>
 
   <div class="g-block">
-    <h2>Two implementations, deliberately different</h2>
+    <h2>Connection-backed or heartbeat-backed</h2>
     <p>
       <strong>Server presence</strong> is connection-backed. The server tracks
       each connection, so a client that joins late is handed the entire roster in
@@ -93,8 +92,7 @@ let config =
       <strong>Ripple presence</strong> is soft presence, for servers that do not
       track presence themselves. Each client re-announces its metadata on a timer and expires
       peers it stops hearing from, by default beating every two seconds and
-      expiring after six and a half, roughly three missed beats. It is honest but
-      approximate: a late joiner waits for each peer's next beat, and a
+      expiring after six and a half, roughly three missed beats. It works, but it's approximate: a late joiner waits for each peer's next beat, and a
       background tab whose timers get throttled can briefly look gone.
     </p>
     <p>
@@ -104,7 +102,7 @@ let config =
       <code>UnsupportedPresence</code> instead: a silent downgrade would make
       presence look intermittently broken with nothing to point at.
       <code>presence_js.mode</code> reports which one is running, because the two
-      have genuinely different failure timing and hiding that makes it
+      have different failure timing and hiding that makes it
       undebuggable.
     </p>
     <div class="g-note">

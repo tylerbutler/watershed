@@ -30,7 +30,7 @@ player map
 
 <FoundationsLayout
   slug="topology"
-  description="What a Watershed document actually is underneath its schema: a root map plus whatever channels its handles point to, each one independently addressed, attached on creation, and resolved through a handle rather than nested by containment — with the limits that layout implies."
+  description="What a Watershed document is underneath its schema: a root map plus whatever channels its handles point to, each one independently addressed, attached on creation, and resolved through a handle rather than nested by containment — with the limits that layout implies."
 >
   <div class="g-block">
     <h2>Your app decides what a document means</h2>
@@ -105,7 +105,7 @@ player map
       document. The runtime then attaches the new channel too, sends its
       snapshot, and only from that point on does it synchronize with the rest
       of the world. Create a map and forget to store its handle anywhere, and
-      it just quietly stays a local orphan.
+      it stays a local orphan.
     </p>
     <SnippetBlock snippet={createMapSnippet} />
     <p>
@@ -145,7 +145,7 @@ player map
       document or an in-memory tree is. Each named piece is its own channel,
       addressed on its own, with its own merge behavior — <a
         href="/structures"
-      >the field atlas</a> covers what each kind actually does when two
+      >the field atlas</a> covers what each kind does when two
       clients touch it at once.
     </p>
   </div>
@@ -153,7 +153,7 @@ player map
   <div class="g-block">
     <h2>What that layout costs you</h2>
     <p>
-      Two honest limits fall straight out of this design, and neither one is
+      Two limits fall straight out of this design, and neither one is
       a bug to route around:
     </p>
     <ul>
@@ -187,8 +187,7 @@ player map
     <span class="annot">In short</span>
     <p>
       A Watershed document is a root map plus whatever channels its handles
-      reach — attached on creation, resolved through the handle rather than
-      nested by containment, with no cross-channel transaction and a short
+      reach — attached on creation, resolved through its handle, with no cross-channel transaction and a short
       resolve window right after creation. Next: <a
         href="/foundations/lifecycle"
       >how a client gets from an empty connection to a document it can build

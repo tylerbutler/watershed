@@ -21,7 +21,7 @@ const localSnippet = standaloneSnippets["optimistic-local"];
       edit, rendered at once instead of after a round-trip.
     </p>
     <p>
-      That is the whole appeal of optimism, and its whole risk: you are showing
+      That is the appeal of optimism, and its risk: you are showing
       state that the sequence has not confirmed. Watershed's job is to make the
       confirmation, or the correction, automatic.
     </p>
@@ -56,7 +56,7 @@ const localSnippet = standaloneSnippets["optimistic-local"];
     <p>
       Optimism is only safe if losing is graceful. Two clients set the same key
       at once; only one can be last in the order. When the sequence disagrees
-      with your prediction, the pending value simply resolves to whatever the
+      with your prediction, the pending value resolves to whatever the
       order says: for a <a href="/structures/maps#map">SharedMap</a> that is
       last-write-wins, so a concurrent write with a later sequence number
       supersedes yours and the magenta re-prints as the winning ink value.

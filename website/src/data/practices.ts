@@ -42,7 +42,7 @@ export const themes = [
     slug: "testing",
     title: "Testing & diagnostics",
     blurb:
-      "Reproduce the failures users actually hit, and read the runtime's own diagnostics before you guess at a sync bug.",
+      "Reproduce the failures users hit, and read the runtime's own diagnostics before you guess at a sync bug.",
   },
 ] as const;
 

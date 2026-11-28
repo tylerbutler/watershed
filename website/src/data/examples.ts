@@ -143,7 +143,7 @@ export const examples: Example[] = [
       "What the tutorial board grows into: a five-channel sticky-note wall with add-wins notes, conflict-free vote tallies, ordered columns, and presence.",
     structures: ["OrMap", "SharedSequence", "Presence"],
     payoff:
-      "Concurrent notes and votes survive; cross-channel moves render honestly without pretending to be atomic.",
+      "Concurrent notes and votes survive; a cross-channel move renders correctly even while it's half done.",
   },
   {
     id: "shared_tree_project_brief_lustre",

@@ -17,8 +17,7 @@ const cfgSnippet = standaloneSnippets["p2p-config"];
       resolves concurrent writes. A <strong>CRDT document</strong> drops that
       assumption: browsers discover one another over WebRTC, edit while
       disconnected, reconnect in any order, and converge once they exchange
-      state. The structures involved define their own merge rule instead of
-      depending on somebody stamping a sequence number. The clap
+      state. The structures involved define their own merge rule, so nobody needs to stamp a sequence number. The clap
       counter in <a href={`/examples#clap_counter_lustre`}>the examples
       index</a> is this running with the sequencer never in the picture at
       all: two tabs holding the clap button down both land, and nothing
@@ -128,7 +127,7 @@ const cfgSnippet = standaloneSnippets["p2p-config"];
       order for its own log, broadcasts what it accepts, and answers a
       request for the state it holds. It never merges, never decodes a
       kernel payload, and never decides which of two replicas is right. That
-      stays the mesh's job. A room with no relay simply keeps its state in
+      stays the mesh's job. A room with no relay keeps its state in
       whichever replicas are connected; one that attaches a relay keeps
       running exactly the same after it disconnects again, minus the
       durability.

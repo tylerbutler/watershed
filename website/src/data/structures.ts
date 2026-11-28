@@ -60,8 +60,8 @@ const counters: Structure[] = [
     optimistic: "your change shows next to the confirmed total right away",
     summary: "only one number needs saving, since every change is an add",
     how: [
-      "A shared counter holds a single integer. Each client submits a signed delta (+5, −1) rather than a new absolute value. Addition commutes, so the server can sequence deltas in any order and every replica lands on the same total.",
-      "Shipping the change instead of the result is the whole trick: two clients incrementing at the same instant never clobber one another. A local delta renders immediately as an unsequenced Δ beside the committed value. When the sequencer stamps it, the pending delta folds into the total.",
+      "A shared counter holds a single integer. Each client submits a signed delta (+5, −1). Addition commutes, so the server can sequence deltas in any order and every replica lands on the same total.",
+      "Two clients incrementing at the same instant never clobber one another. A local delta renders immediately as an unsequenced Δ beside the committed value. When the sequencer stamps it, the pending delta folds into the total.",
     ],
     useCases: [
       "Live tallies: votes, reactions, attendees, items in a shared cart",
@@ -152,7 +152,7 @@ const sets: Structure[] = [
     useCases: [
       "Membership where retirement is final: revoked credentials, decommissioned assets",
       "Audit or compliance sets where a removal must never silently reverse",
-      "Cases where remove-wins is correct and re-adding is genuinely disallowed",
+      "Cases where remove-wins is correct and re-adding is disallowed",
     ],
   },
   {
@@ -346,7 +346,7 @@ const sequences: Structure[] = [
     demoHref: "/sequence",
     tagline:
       "An ordered list many people can edit at once: insert, move, and reorder without losing anyone's changes.",
-    rule: "each item keeps a stable identity, so concurrent inserts, moves, and deletes merge instead of fighting over index numbers",
+    rule: "each item keeps a stable identity, so concurrent inserts, moves, and deletes all merge",
     optimistic:
       "your edit shows immediately in magenta; items slide when the sequenced order lands",
     summary: "the sequenced list reloads intact; pending edits replay on top",
@@ -370,7 +370,7 @@ const sequences: Structure[] = [
     demoHref: "/text",
     tagline:
       "A string many people can type into at once: insert, delete, and replace characters without losing anyone's keystrokes.",
-    rule: "every grapheme keeps a stable identity, so concurrent insertions and overlapping edits merge instead of fighting over character offsets",
+    rule: "every grapheme keeps a stable identity, so concurrent insertions and overlapping edits all merge",
     optimistic:
       "your keystroke shows immediately in magenta; the text reflows when the sequenced order lands",
     summary: "the sequenced string reloads intact; pending edits replay on top",
@@ -402,7 +402,7 @@ const transforms: Structure[] = [
     summary: "the document reloads to the same value everywhere, list positions and all",
     how: [
       "Watershed's json_ot kernel is a faithful port of the ottypes json0 algebra (the operational-transform model behind ShareDB). Instead of merging keys by rule, it edits one shared JSON document with a small algebra of operations addressed by a path into the tree: set a key, insert or delete a list item, splice a string.",
-      "It runs the single-op-in-flight client protocol: a client applies an edit optimistically and sends it, keeping at most one op in flight. A central server sequences every op, and concurrent ops are transformed past one another (a concurrent list insert has its index shifted), so all replicas reach identical state, indices and all. This is the other convergence family: transform rather than merge.",
+      "It runs the single-op-in-flight client protocol: a client applies an edit optimistically and sends it, keeping at most one op in flight. A central server sequences every op, and concurrent ops are transformed past one another (a concurrent list insert has its index shifted), so all replicas reach identical state, indices and all.",
     ],
     useCases: [
       "Collaboratively edited structured documents (JSON trees, outlines, form models changed by many clients at once)",
@@ -422,7 +422,7 @@ const transforms: Structure[] = [
     optimistic: "you edit instantly in Quill; your in-flight delta is adjusted as other people's confirmed edits arrive",
     summary: "the document reloads to the same text, formatting, and embeds everywhere",
     how: [
-      "SharedRichText runs the same single-op-in-flight client-transform protocol as json_ot, over a different algebra: a faithful port of rich-text/quill-delta. Operations retain, insert, or delete spans of text, each optionally carrying an attribute patch (bold, color, …) or wrapping an embed (an image) instead of plain text. Positions are counted in UTF-16 code units (the same units Quill and JavaScript strings use), so the runtime and the editor never disagree about where an edit lands.",
+      "SharedRichText runs the same single-op-in-flight client-transform protocol as json_ot, over a different algebra: a port of rich-text/quill-delta. Operations retain, insert, or delete spans of text, each optionally carrying an attribute patch (bold, color, …) or wrapping an embed (an image) instead of plain text. Positions are counted in UTF-16 code units (the same units Quill and JavaScript strings use), so the runtime and the editor never disagree about where an edit lands.",
       "Each client keeps at most one op in flight; anything typed while it's outstanding composes into a single buffered op behind it. Remote deltas arrive already advanced into the client's optimistic view, and the runtime applies them incrementally to the editor rather than replacing the whole document. Cursor and selection positions are transformed through every local and remote edit the same way the text itself is. This is Watershed's OT-backed rich text. SharedText is the CRDT-backed plain-text counterpart: it indexes graphemes by stable identity and converges by merge instead of transform.",
     ],
     useCases: [
@@ -442,7 +442,7 @@ const coordination: Structure[] = [
     onHomepage: true,
     tagline: "First come, first served ownership of named slots (no takebacks).",
     rule: "the first client to claim a slot owns it; every later claim is refused",
-    optimistic: "a claim only shows as yours once it has actually won, never before",
+    optimistic: "a claim only shows as yours once it has won, never before",
     summary: "who owns what reloads intact",
     how: [
       "A claims register assigns exclusive ownership of named slots. The first client whose claim is sequenced becomes the holder; every later claim is refused against the sequenced holder and its reference sequence number.",
@@ -543,7 +543,7 @@ export const categories: Category[] = [
     name: "Registers",
     tagline: "One shared value that several writers race to set.",
     lede: [
-      "A register is the smallest place collaboration can still go wrong: one cell, two writers, and no neutral meaning of “last.” The interesting part isn't storage. It's the rule that decides what survives.",
+      "A register is the smallest place collaboration can still go wrong: one cell, two writers, and no neutral meaning of “last.” The hard part is the rule that decides what survives.",
       "LWWRegister trusts timestamp and replica identity to select one winner without caring about delivery order. MvRegister refuses the forced choice and keeps concurrent values until a writer who has seen them resolves them. RegisterCollection keeps every server-sequenced version so each read can choose the first uncontested write or the latest one.",
     ],
     structures: registers,
@@ -584,7 +584,7 @@ export const categories: Category[] = [
     tagline: "One shared document, kept in agreement as everyone edits.",
     lede: [
       "The other families converge by rule: server order picks a winner, or a commutative merge makes order irrelevant. This family converges the other way: operational transform, where concurrent ops are rewritten to account for one another.",
-      "Watershed's json_ot kernel is a faithful port of the ottypes json0 algebra with the single-op-in-flight client protocol. Every client edits one shared JSON document optimistically, a central server sequences each op, and concurrent ops are transformed past one another so all replicas reach identical state, indices and all. SharedRichText runs that same protocol over quill-delta's rich-text algebra (retain/insert/delete spans, attribute patches, embeds) for collaborative Quill editors. Both are OT-backed. SharedText, in the Sequences family, covers collaborative plain text with identity-based CRDT merge.",
+      "Both structures here share the single-op-in-flight client protocol: each client edits optimistically, a central server sequences every op, and concurrent ops are transformed past one another until every replica holds the same state. JsonOt applies it to JSON documents, SharedRichText to Quill's rich-text deltas. For plain text, see SharedText in the Sequences family, which merges by identity.",
     ],
     structures: transforms,
   },
