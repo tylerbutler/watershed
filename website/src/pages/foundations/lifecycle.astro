@@ -155,8 +155,8 @@ const ensuredArmsSnippet = sourceSnippet("foundations-lifecycle-ensured-arms");
       explicit snapshot of the current state, and it subscribes to future
       changes on each channel. Neither substitutes for the other, and the
       order between the two calls doesn't matter — subscribing doesn't
-      consume history, and reading doesn't consume the future. What matters
-      is that you do both. A subscription only reports changes from the
+      consume history, and reading doesn't consume the future. You need
+      both. A subscription only reports changes from the
       moment you register it forward; it never replays what a channel
       already held before you subscribed. Skip the snapshot and keep only
       the subscription, and your board boots up empty and stays empty until

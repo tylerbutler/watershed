@@ -61,8 +61,9 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
       This is what people mean by a <em>phantom</em> type: <code>BoardDocument</code>
       shows up in a type signature and nowhere else. It isn't stored, isn't
       sent over the wire, and costs nothing at runtime. It's there purely so
-      the type checker can catch the one bug that matters — reading a field
-      against the wrong document — before you ship it. Two documents can even
+      the compiler checks every field access in your code: a read or a write
+      only compiles if the field belongs to that document and the value has
+      the field's type. Two documents can even
       declare a field with the same name and completely different types; the
       tag keeps them from ever getting confused for each other.
     </p>
