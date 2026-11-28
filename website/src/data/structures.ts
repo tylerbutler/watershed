@@ -191,13 +191,13 @@ const maps: Structure[] = [
       "your writes show instantly, then lock in once the server confirms them",
     summary: "confirmed entries reload with their keys and insertion order intact",
     how: [
-      "watershed's flagship DDS follows Fluid Framework's SharedMap kernel design. Keys map to JSON values, including supported encoded handles. Each set is sequenced, and for a given key the write with the highest sequence number wins. Its inner set, delete, and clear payloads match the @fluidframework/map operation encoding.",
-      "Concurrent writes resolve deterministically by server order rather than by a merge function. A local write renders immediately; the ack promotes it, and if a higher-SN write to the same key arrives it replaces the value. Reference-generated corpus tests cover map state, events, and convergence. Attach and summary formats remain watershed's own, so this does not imply drop-in Fluid container interoperability.",
+      "Watershed's flagship DDS follows the design of Fluid Framework's SharedMap. Keys map to JSON values, including supported encoded handles. Each set is sequenced, and for a given key the write with the highest sequence number wins. Its inner set, delete, and clear payloads match the @fluidframework/map operation encoding.",
+      "Concurrent writes resolve deterministically by server order rather than by a merge function. A local write renders immediately; the ack promotes it, and if a higher-SN write to the same key arrives it replaces the value. Reference-generated corpus tests cover map state, events, and convergence. Attach and summary formats remain Watershed's own, so this does not imply drop-in Fluid container interoperability.",
       "Choose SharedMap for server-ordered JSON or handle state. Its summary keeps confirmed entries in insertion order, with no CRDT tombstones. LWWMap instead keeps strings, per-key timestamps, and tombstones, and reads keys in sorted order. Both can overwrite a concurrent losing value; neither preserves the disagreement for you.",
     ],
     useCases: [
       "Shared application state and settings objects edited by many clients",
-      "Learning and testing server-ordered last-write-wins collaboration",
+      "The root of every sequenced document, where typed fields and channel handles live",
       "Key-value collaboration where a clear last-writer-wins rule is acceptable",
     ],
   },
@@ -212,11 +212,11 @@ const maps: Structure[] = [
     optimistic: "your set or remove appears in magenta while confirmed entries stay in ink",
     summary: "values, timestamps, and retained tombstones reload together; visible entries read in sorted-key order",
     how: [
-      "Try racing two gate settings. A writes open with a newer timestamp, then B's closed gets the later server sequence number. LWWMap keeps open. SharedMap would keep closed: it follows server order, while LWWMap follows each key's timestamp through the sequenced runtime or the existing JavaScript CRDT mesh and relay paths.",
+      "Try racing two gate settings. A writes open with a newer timestamp, then B's closed gets the later server sequence number. LWWMap keeps open. SharedMap would keep closed: it follows server order, while LWWMap follows each key's timestamp whether it runs on the sequenced runtime or on the JavaScript peer-to-peer mesh and relay.",
       "At equal time, the greater writer ID wins: B's closed beats A's open even though the values point the other way alphabetically. A tombstone still beats a value at the same time. That's different from OR-map's observed-remove, add-wins rule. Removal isn't unconditional remove-wins: an older write can't resurrect a tombstone, but a newer write can restore the key.",
       "The runtime supplies wall-clock time; the kernel advances it beyond the timestamp already observed or issued for that key, including pending edits and tombstones. Clock skew can still favor the writer whose clock is ahead. Last doesn't promise the most recent human action.",
       "You get string keys and string values, with set and remove. An empty string is a value. Unlike SharedMap's JSON values and supported encoded handles, LWWMap has no nested JSON or handle traversal, no clear, and no tombstone-pruning API. SharedMap reloads insertion order; LWWMap retains timestamped removals and returns visible entries sorted by key.",
-      "Choose it when offline shared string settings need one deterministic winner and you can afford to lose another concurrent value. SharedMap also loses concurrent losing values. Neither is an MV register or a field-wise merge; use MvRegister when someone needs to read and resolve the disagreement.",
+      "Choose it when offline shared string settings need one deterministic winner and you can afford to lose another concurrent value. SharedMap drops a losing concurrent value too. Neither is an MV register or a field-wise merge; use MvRegister when someone needs to read and resolve the disagreement.",
     ],
     useCases: [
       "Offline shared string settings with an acceptable deterministic single winner",
@@ -239,7 +239,7 @@ const maps: Structure[] = [
       "Values can themselves be additive tallies, which turns the map into a keyed CRDT ledger. In the demo it appears as a stockpile ledger where striking a row hides it and re-opening submits a +0 delta to surface the retained tally.",
       "Switch the demo to string sets and each document gets a checklist. A adds draft while B adds reviewed: both members survive. Put those edits in SharedMap as separate JSON arrays instead and, in the same server order, only B's later whole array remains. A channel has one fixed, homogeneous mode: tallies, LWW registers, MV registers, or sets of strings. Switching between tallies and sets starts fresh OR-map replicas.",
       "In set mode, removing a member clears its observed add tags; removing a key also clears its observed members. An unseen concurrent addition survives. Removing the last member keeps a present empty set, while removing an absent member creates nothing. Add a removed key again and only its new members appear, even after an old delta is replayed. Causal metadata stays behind to enforce those removals; this is different from the tally mode's retained ledger.",
-      "The ledger / string sets and MV registers views run separate instances of this same structure. Switching to MV registers preserves the ledger or checklist you've been editing.",
+      "The demo runs the MV-register view as a separate instance of this structure from the ledger and string-set views, so switching to MV registers keeps the ledger or checklist you've been editing.",
       "In MV-register mode, race two revisions under gate-mode and you'll see both answers. The OR-map keeps the key alive through remove/write concurrency; the MV register keeps alternatives inside that key. Resolve observed combines the selected client's alternatives in an ordinary write. It replaces only those observed revisions, so an unseen offline writer can still bring another answer.",
     ],
     useCases: [
@@ -266,7 +266,7 @@ const maps: Structure[] = [
     ],
     useCases: [
       "Nested, collaboratively-edited state: document trees, project/site hierarchies, scene graphs",
-      "Studying hierarchical identity and server-ordered folder collaboration",
+      "Folder trees where two people may create, delete, or recreate the same path at once",
       "Anywhere a flat map's keys want structure (folders of readings, grouped settings)",
     ],
   },
@@ -289,7 +289,7 @@ const registers: Structure[] = [
     ],
     useCases: [
       "Offline settings where one deterministic winner is preferable to preserving every conflict",
-      "Small shared labels, modes, or status fields with trustworthy logical clocks",
+      "Small shared labels, modes, or status fields with trustworthy clocks",
       "Cases where arrival order must not decide the winner",
     ],
   },
@@ -353,7 +353,7 @@ const sequences: Structure[] = [
     how: [
       "A shared sequence holds an ordered list of JSON values. You address an edit by index (insert at 2, move 4 to 1), but the index only records intent. Underneath, every item has a stable identity, and the CRDT delta that ships is expressed against identities, not positions. Two replicas can therefore edit the same region concurrently and still converge: a move follows the item it named rather than whatever later occupies its slot, and two inserts at one position both survive in a deterministic order.",
       "The lattice merge is duplicate- and order-tolerant: a delta delivered twice, or after its neighbors, is absorbed without disturbing the list. Local edits apply optimistically and ride the sequenced stream as deltas; if the server rejects one, it rolls back and the remaining pending edits replay over the sequenced base.",
-      "Replace is composed rather than native: it deletes the visible item and inserts the replacement at the same position as one collaborative operation (one pending entry, one wire op, one event). The identity-CRDT design and wire format are watershed's own.",
+      "Replace is composed rather than native: it deletes the visible item and inserts the replacement at the same position as one collaborative operation (one pending entry, one wire op, one event). The identity-CRDT design and wire format are Watershed's own.",
     ],
     useCases: [
       "Shared itineraries, checklists, and ordered plans edited by many hands",
@@ -378,7 +378,7 @@ const sequences: Structure[] = [
       "A shared text holds an ordered run of graphemes (user-perceived characters). You address an edit by grapheme index (insert at 6, delete 3..7, replace 0..5), but the index only records intent against your current view. Underneath, every grapheme has a stable identity, and the CRDT delta that ships is expressed against those identities, not offsets. Two typists can therefore edit the same word concurrently and still converge: an insertion lands beside the grapheme it named, and two insertions at one gap both survive in a deterministic order.",
       "Indexing is by grapheme, never by UTF-16 code unit. An emoji like 👨‍👩‍👧 or a combining sequence like é (e + ◌́) is one grapheme, one index, one identity. A cursor never splits a family emoji or strands a combining mark. The demo computes each edit as a single minimal grapheme span using Intl.Segmenter, so a keystroke becomes one insert, delete, or replace rather than a churn of code-unit diffs.",
       "Local edits apply optimistically and ride the sequenced stream as deltas; the visible string updates the instant you type. If the server rejects one it rolls back, and the remaining pending edits replay over the sequenced base. Replace is one collaborative operation (delete the span, insert the replacement at the same place), so it is a single pending entry, one wire op, one event, even across a range.",
-      "Anchors are stable positions that survive concurrent edits: pin one to a grapheme's identity, keep editing around it, and resolve it back to a live index later. They are the basis for shared cursors and selections that don't drift when a neighbor inserts. The delta format is watershed's own, built on the same identity lattice as SharedSequence rather than Fluid's SharedString merge tree.",
+      "Anchors are stable positions that survive concurrent edits: pin one to a grapheme's identity, keep editing around it, and resolve it back to a live index later. They are the basis for shared cursors and selections that don't drift when a neighbor inserts. The delta format is Watershed's own, built on the same identity lattice as SharedSequence rather than Fluid's SharedString merge tree.",
     ],
     useCases: [
       "Collaborative notes, captions, and comment fields edited by many hands at once",
@@ -401,13 +401,13 @@ const transforms: Structure[] = [
     optimistic: "you edit instantly; your in-flight change is adjusted as other people's confirmed edits arrive",
     summary: "the document reloads to the same value everywhere, list positions and all",
     how: [
-      "watershed's json_ot kernel is a faithful port of the ottypes json0 algebra (the operational-transform model behind ShareDB). Instead of merging keys by rule, it edits one shared JSON document with a small algebra of operations addressed by a path into the tree: set a key, insert or delete a list item, splice a string.",
+      "Watershed's json_ot kernel is a faithful port of the ottypes json0 algebra (the operational-transform model behind ShareDB). Instead of merging keys by rule, it edits one shared JSON document with a small algebra of operations addressed by a path into the tree: set a key, insert or delete a list item, splice a string.",
       "It runs the single-op-in-flight client protocol: a client applies an edit optimistically and sends it, keeping at most one op in flight. A central server sequences every op, and concurrent ops are transformed past one another (a concurrent list insert has its index shifted), so all replicas reach identical state, indices and all. This is the other convergence family: transform rather than merge.",
     ],
     useCases: [
       "Collaboratively edited structured documents (JSON trees, outlines, form models changed by many clients at once)",
       "Cases where last-write-wins would clobber a concurrent edit but you want one shared document rather than per-key CRDTs",
-      "Studying the json0 algebra used by ottypes and ShareDB",
+      "Data already modeled as json0 operations, the algebra ShareDB uses",
     ],
   },
   {
@@ -423,7 +423,7 @@ const transforms: Structure[] = [
     summary: "the document reloads to the same text, formatting, and embeds everywhere",
     how: [
       "SharedRichText runs the same single-op-in-flight client-transform protocol as json_ot, over a different algebra: a faithful port of rich-text/quill-delta. Operations retain, insert, or delete spans of text, each optionally carrying an attribute patch (bold, color, …) or wrapping an embed (an image) instead of plain text. Positions are counted in UTF-16 code units (the same units Quill and JavaScript strings use), so the runtime and the editor never disagree about where an edit lands.",
-      "Each client keeps at most one op in flight; anything typed while it's outstanding composes into a single buffered op behind it. Remote deltas arrive already advanced into the client's optimistic view, and the runtime applies them incrementally to the editor rather than replacing the whole document. Cursor and selection positions are transformed through every local and remote edit the same way the text itself is. This is watershed's OT-backed rich text. SharedText is the CRDT-backed plain-text counterpart: it indexes graphemes by stable identity and converges by merge instead of transform.",
+      "Each client keeps at most one op in flight; anything typed while it's outstanding composes into a single buffered op behind it. Remote deltas arrive already advanced into the client's optimistic view, and the runtime applies them incrementally to the editor rather than replacing the whole document. Cursor and selection positions are transformed through every local and remote edit the same way the text itself is. This is Watershed's OT-backed rich text. SharedText is the CRDT-backed plain-text counterpart: it indexes graphemes by stable identity and converges by merge instead of transform.",
     ],
     useCases: [
       "Collaborative rich-text editors (Quill, and anything built on the quill-delta/rich-text algebra)",
@@ -446,12 +446,12 @@ const coordination: Structure[] = [
     summary: "who owns what reloads intact",
     how: [
       "A claims register assigns exclusive ownership of named slots. The first client whose claim is sequenced becomes the holder; every later claim is refused against the sequenced holder and its reference sequence number.",
-      "Reads are non-optimistic by design: a filed claim never shows as the holder until it wins, so the UI can never display a claim you might lose. Magenta annotates only the in-flight claim. There is no unclaim op; releasing means tearing off a fresh sheet.",
+      "Reads are non-optimistic by design: a filed claim never shows as the holder until it wins, so the UI can never display a claim you might lose. Magenta annotates only the in-flight claim. There is no unclaim op; to free the slots, start a fresh claims channel.",
     ],
     useCases: [
       "Exclusive resource ownership: locks, seat or room assignment, leader election",
       "Uniqueness constraints (one owner per key, arbitrated by the server)",
-      "‘First one wins, no takebacks' allocation",
+      "‘First one wins, no takebacks’ allocation",
     ],
   },
   {
@@ -506,7 +506,7 @@ const coordination: Structure[] = [
     optimistic: "a pending proposal blocks competing ones until it's accepted or dropped",
     summary: "accepted values and pending sign-offs save and restore together",
     how: [
-      "PactMap has watershed's strictest coordination rule: it reaches agreement before committing. Proposing a value and sequencing that set freezes the list of clients who must sign off, and each connected client auto-submits the accept ops it owes.",
+      "PactMap has Watershed's strictest coordination rule: it reaches agreement before committing. Proposing a value and sequencing that set freezes the list of clients who must sign off, and each connected client auto-submits the accept ops it owes.",
       "The value becomes accepted only once the signoff list drains. Concurrent proposals for the same pact resolve to the first sequenced one; the competitor is dropped. The design is modeled after Fluid's quorum-consensus primitive.",
     ],
     useCases: [
@@ -553,7 +553,7 @@ export const categories: Category[] = [
     name: "Maps",
     tagline: "Keyed state that picks a winner, keeps an edit, or grows into a tree.",
     lede: [
-      "Maps are where most collaborative apps keep their state, and where the choice of conflict model is most visible. watershed's maps span that choice.",
+      "Maps are where most collaborative apps keep their state, and where the choice of conflict model is most visible. Watershed's maps span that choice.",
       "SharedMap resolves JSON and encoded-handle values by server order, following the last-write-wins design used by Fluid Framework. LWWMap lets each string key's timestamp outrank a later server SN, and keeps removals as tombstones. OR-map keeps causal dots per entry so a concurrent write survives a delete. SharedDirectory makes SharedMap recursive, with hierarchical identity that survives concurrent creation and delete-then-recreate.",
     ],
     structures: maps,
@@ -573,7 +573,7 @@ export const categories: Category[] = [
     name: "Coordination",
     tagline: "Deciding who owns what, and agreeing before acting.",
     lede: [
-      "The last family arbitrates decisions rather than merging values: who holds a resource, who runs a task, what everyone has agreed to. Reads here are often non-optimistic, because showing an outcome you might lose is worse than showing nothing.",
+      "This family arbitrates decisions rather than merging values: who holds a resource, who runs a task, what everyone has agreed to. Reads here are often non-optimistic, because showing an outcome you might lose is worse than showing nothing.",
       "They ascend from first-writer-wins ownership through FIFO queues and task failover to a quorum-consensus map that won't commit a value until every required client signs off.",
     ],
     structures: coordination,
@@ -583,8 +583,8 @@ export const categories: Category[] = [
     name: "Transforms",
     tagline: "One shared document, kept in agreement as everyone edits.",
     lede: [
-      "The families above converge by merge rules: each replica applies the same commutative rule and lands the same state. This family converges the other way: operational transform, where concurrent ops are rewritten to account for one another.",
-      "watershed's json_ot kernel is a faithful port of the ottypes json0 algebra with the single-op-in-flight client protocol. Every client edits one shared JSON document optimistically, a central server sequences each op, and concurrent ops are transformed past one another so all replicas reach identical state, indices and all. SharedRichText runs that same protocol over quill-delta's rich-text algebra (retain/insert/delete spans, attribute patches, embeds) for collaborative Quill editors. Both are OT-backed. SharedText, in the Sequences family, covers collaborative plain text with identity-based CRDT merge.",
+      "The other families converge by rule: server order picks a winner, or a commutative merge makes order irrelevant. This family converges the other way: operational transform, where concurrent ops are rewritten to account for one another.",
+      "Watershed's json_ot kernel is a faithful port of the ottypes json0 algebra with the single-op-in-flight client protocol. Every client edits one shared JSON document optimistically, a central server sequences each op, and concurrent ops are transformed past one another so all replicas reach identical state, indices and all. SharedRichText runs that same protocol over quill-delta's rich-text algebra (retain/insert/delete spans, attribute patches, embeds) for collaborative Quill editors. Both are OT-backed. SharedText, in the Sequences family, covers collaborative plain text with identity-based CRDT merge.",
     ],
     structures: transforms,
   },

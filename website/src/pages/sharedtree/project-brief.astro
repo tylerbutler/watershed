@@ -9,8 +9,8 @@ const source =
 ---
 
 <Sheet
-  title="watershed — Compare live SharedTree project briefs"
-  description="Two people, one nested brief. Compare locally authored Fluid and watershed editors: object identity, live field edits, UUID-keyed milestones, and selection that isn't a lock."
+  title="Watershed — compare live SharedTree project briefs"
+  description="Two people, one nested brief. Compare locally authored Fluid and Watershed editors: object identity, live field edits, UUID-keyed milestones, and selection that isn't a lock."
 >
   <header class="comparison-hero">
     <div>
@@ -20,7 +20,7 @@ const source =
         Change the owner while someone else moves the target date. Add a
         milestone without taking their input away. These two runnable editors
         put the same nested form on native SharedTree—one in Fluid and React,
-        one in watershed and Lustre. Here's where their APIs meet, and where
+        one in Watershed and Lustre. Here's where their APIs meet, and where
         they don't.
       </p>
       <div class="source-links">
@@ -66,7 +66,7 @@ const source =
             {row.fluid.map(snippet => <SnippetBlock snippet={snippet} />)}
           </div>
           <div class="comparison-column" data-comparison-column="watershed">
-            <h3>watershed · Gleam</h3>
+            <h3>Watershed · Gleam</h3>
             {row.watershed.map(snippet => <SnippetBlock snippet={snippet} />)}
           </div>
         </div>
@@ -128,7 +128,7 @@ const source =
         authentication flow or put production secrets in browser code; issue
         production tokens on a backend. An uncertain creation isn't retried
         automatically. See the <a href={source}>README and complete sources</a>{" "}
-        for setup, error handling, cleanup, and the real two-client browser gate.
+        for setup, error handling, cleanup, and the two-client browser test.
         This is a comparison of these APIs, not a claim of full Fluid SDK parity.
       </p>
     </section>

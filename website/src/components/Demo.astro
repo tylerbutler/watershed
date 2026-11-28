@@ -125,7 +125,7 @@ const PICKER_CELLS = [
         On a photorevised survey sheet, magenta marks updates not yet
         field-checked. This demo borrows that color code: pending edits are drawn
         in <strong class="k-pending">magenta</strong> and sequenced state in
-        <strong class="k-seq">ink</strong>. All three clients run watershed's compiled
+        <strong class="k-seq">ink</strong>. All three clients run Watershed's compiled
         Gleam code in one ordered stream: map/LWW-map/LWW-register/G-counter/PN/OR-map/OR-set/G-set/2P-set/MV-register/claims/register
         kernels, TaskManager, plus the runtime counter channel.
       </p>
@@ -144,7 +144,7 @@ const PICKER_CELLS = [
     </div>
     <ol class="demo-legend annot" aria-label="How an edit converges" hidden={embedded}>
       <li><span class="k-pending">1 · local edit</span> prints in magenta</li>
-      <li><span class="k-flow">2 · the sequencer</span> stamps it with an SN</li>
+      <li><span class="k-flow">2 · the sequencer</span> stamps it with a sequence number</li>
       <li><span class="k-seq">3 · every client</span> lands the same ink state</li>
     </ol>
     </div>
@@ -181,8 +181,8 @@ const PICKER_CELLS = [
       {show("lww-map") && <span> Compare <a href="#lww-map">LWWMap</a>: its per-key timestamp can beat a later server SN.</span>}
     </p>
     <div class="merge-rule" data-merge-rule="lww-map" hidden={initial !== "lww-map"}>
-      <p><strong>Merge rule: timestamp wins per key.</strong> A later SN needn't
-        win: race A's newer “open” against B's later-sequenced “closed”.
+      <p><strong>Merge rule: timestamp wins per key.</strong> A later sequence
+        number needn't win: race A's newer “open” against B's later-sequenced “closed”.
         At equal time, B's writer ID makes “closed” beat A's “open”; a tombstone
         beats either. Unlike <a href="#map">SharedMap's server order</a>, arrival
         order doesn't choose the value. Both maps discard losing concurrent values.</p>
@@ -1089,7 +1089,7 @@ const PICKER_CELLS = [
     </button>
     <p class="status" data-status role="status">
       <span class="stamp booting">Loading</span>
-      booting watershed kernels…
+      booting Watershed kernels…
     </p>
   </div>
 
@@ -1125,7 +1125,7 @@ const PICKER_CELLS = [
 
   <noscript>
     <p class="demo-noscript">
-      The live demo needs JavaScript: it runs watershed's actual
+      The live demo needs JavaScript: it runs Watershed's actual
       <code>runtime_core</code> counter channel plus
       <code>map_kernel</code>, <code>lattice_counters/g_counter</code>,
       <code>pn_counter_kernel</code>,
@@ -1140,7 +1140,7 @@ const PICKER_CELLS = [
   </noscript>
 
   <p class="demo-noscript" data-demo-fallback hidden>
-    The live demo couldn't start: it runs watershed's runtime counter channel
+    The live demo couldn't start: it runs Watershed's runtime counter channel
     and kernels as compiled JavaScript modules, and this browser didn't load
     them. The rest of the page works fine without it.{" "}
     <a href="">Reload the page to retry.</a>

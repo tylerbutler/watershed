@@ -158,8 +158,8 @@ const preservationTest = sourceSnippet("foundations-workspaces-preservation-test
     <p>
       Watershed doesn't have channel garbage collection. The instance map
       stays attached and disappears only from workspace reachability. A caller
-      that retained its handle can still read it—the test pins that behavior
-      instead of calling the orphan “deleted.”
+      that retained its handle can still read it, and the test below holds
+      it to that instead of calling the orphan “deleted.”
     </p>
     <SnippetBlock snippet={preservationTest} />
   </div>
@@ -182,8 +182,9 @@ const preservationTest = sourceSnippet("foundations-workspaces-preservation-test
     <p>
       One child map owns the manifest, layout, and wiring. Raw collaborative
       data stays intact; the local catalog derives the view it can safely use.
-      From here, <a href="/guide">the survey procedure</a> returns to the
-      document runtime watershed ships end to end today.
+      That ends the component model. For an app whose screen you lay out
+      yourself, <a href="/guide">the survey procedure</a> builds one end to
+      end.
     </p>
   </div>
 </FoundationsLayout>

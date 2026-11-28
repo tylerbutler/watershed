@@ -8,12 +8,12 @@ const localSnippet = standaloneSnippets["optimistic-local"];
 
 <RuntimeLayout
   slug="optimistic"
-  description="How watershed renders a local edit instantly, reconciles it when the server sequences it, and unwinds it cleanly when a concurrent write wins: the pending-to-sequenced lifecycle, with no rollback code to write."
+  description="How Watershed renders a local edit instantly, reconciles it when the server sequences it, and unwinds it cleanly when a concurrent write wins: the pending-to-sequenced lifecycle, with no rollback code to write."
 >
   <div class="g-block">
     <h2>Every edit is a bet on the order</h2>
     <p>
-      When you <code>set</code> a value, watershed applies it to your local
+      When you <code>set</code> a value, Watershed applies it to your local
       replica immediately and shows it, before the server has acknowledged
       anything. On the survey sheet that value is drawn in
       <strong>magenta</strong>: a revision not yet field-checked. It is a
@@ -22,7 +22,7 @@ const localSnippet = standaloneSnippets["optimistic-local"];
     </p>
     <p>
       That is the whole appeal of optimism, and its whole risk: you are showing
-      state that the sequence has not confirmed. watershed's job is to make the
+      state that the sequence has not confirmed. Watershed's job is to make the
       confirmation, or the correction, automatic.
     </p>
   </div>

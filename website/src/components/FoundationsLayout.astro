@@ -28,17 +28,17 @@ const section = componentModel
   : {
       title: "Foundations",
       href: "/foundations",
-      scope: "Core · every watershed app",
+      scope: "Core · every Watershed app",
     };
 const { prev, next } = conceptNeighbours(slug);
 const docHref = (docSlug: string) => `${section.href}/${docSlug}`;
 ---
 
-<Sheet title={`watershed — ${doc.title.toLowerCase()}`} description={description}>
+<Sheet title={`Watershed — ${doc.title[0].toLowerCase()}${doc.title.slice(1)}`} description={description}>
   <header class="fd-hero">
     <div class="fd-hero-inner">
       <p class="fd-crumbs annot">
-        <a href="/">← watershed</a> · <a href={section.href}>{section.title}</a> / {doc.title}
+        <a href="/">← Watershed</a> · <a href={section.href}>{section.title}</a> / {doc.title}
       </p>
       <span class="fd-eyebrow annot" aria-hidden="true">{section.title}</span>
       <h1>{doc.title}</h1>

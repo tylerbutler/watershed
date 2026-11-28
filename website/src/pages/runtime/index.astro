@@ -5,20 +5,20 @@ import { runtimeDocs } from "../../data/runtime";
 ---
 
 <Sheet
-  title="watershed — runtime behavior"
-  description="How watershed behaves at runtime: optimistic edits and rollback, reconnect and resync from a summary, idempotent delta re-delivery, the ephemeral presence tier, and peer-to-peer documents that run over WebRTC with no sequencer at all. The field notes behind the convergence guarantee."
+  title="Watershed — runtime behavior"
+  description="How Watershed is built and how it behaves at runtime: one pure core under two runtimes, optimistic edits and rollback, reconnect and resync from a summary, idempotent delta re-delivery, the ephemeral presence tier, and peer-to-peer documents that run over WebRTC with no sequencer at all. The field notes behind the convergence guarantee."
 >
   <header class="rh-hero">
     <div class="rh-hero-inner">
       <p class="eyebrow annot">
-        <a href="/">← watershed</a> · Runtime
+        <a href="/">← Watershed</a> · Runtime
       </p>
       <h1>Runtime<br /><em>behavior.</em></h1>
       <p class="lede">
         The <a href="/structures">atlas</a> shows <em>what</em> each structure is
         and the <a href="/models">models</a> page shows <em>how</em> it converges.
-        These pages cover the runtime behavior shared by every structure:
-        optimism, reconnection, duplicate safety, the ephemeral tier that never
+        These pages cover how the runtime is built and the behavior shared by
+        every structure: optimism, reconnection, duplicate safety, the ephemeral tier that never
         touches converged state, and the mesh that lets a document run with no
         sequencer joined at all.
       </p>
@@ -28,7 +28,7 @@ import { runtimeDocs } from "../../data/runtime";
   <main class="rh-ledger" aria-labelledby="rh-ledger-title">
     <div class="rh-ledger-head">
       <h2 id="rh-ledger-title">Runtime behaviors</h2>
-      <p>Five sheets. Read in order, or choose the behavior you need to investigate.</p>
+      <p>Six sheets. Read in order, or choose the behavior you need to investigate.</p>
     </div>
     <ol class="rh-list">
       {

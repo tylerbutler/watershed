@@ -5,19 +5,19 @@ import { categories } from "../../data/structures";
 ---
 
 <Sheet
-  title="watershed — data structures"
-  description={`Field guide to watershed's collaborative data structures, grouped into families: ${categories
+  title="Watershed — data structures"
+  description={`Field guide to Watershed's collaborative data structures, grouped into families: ${categories
     .map((c) => c.name.toLowerCase())
     .join(", ")}. How each converges, and what it is best for.`}
 >
   <header class="hub-hero">
     <div class="hub-hero-inner">
       <p class="eyebrow annot">
-        <a href="/">← watershed</a> · Data structures
+        <a href="/">← Watershed</a> · Data structures
       </p>
       <h1>Every structure,<br /><em>by family.</em></h1>
       <p class="lede">
-        Every structure watershed ships rides one server-sequenced stream, but
+        Every structure Watershed ships rides one server-sequenced stream, but
         each one converges by its own rule. This is the field guide: pick a
         family to see how each structure works, what it can render
         optimistically, and what it is best for.
@@ -59,6 +59,25 @@ import { categories } from "../../data/structures";
       ))
     }
   </main>
+
+  <section class="kernels" id="kernels" aria-labelledby="kernels-title">
+    <h2 id="kernels-title">Under every structure, a kernel</h2>
+    <p>
+      Behind each structure's merge rule is a <strong>kernel</strong>: a pure
+      Gleam module that takes the current state and one operation and hands
+      back the new state, the change events, and anything that needs sending.
+      No process, no socket, no clock of its own. <code>map_kernel</code> is
+      SharedMap, <code>pn_counter_kernel</code> is the PN counter, and so on
+      through every family above.
+    </p>
+    <p>
+      Everything around the kernel belongs to the runtime: ordering ops,
+      matching acks to pending edits, resubmitting after a reconnect, loading
+      and saving summaries. Because the kernel knows none of that, the same
+      code compiles for the BEAM and the browser, and every demo in the atlas
+      runs the real kernel instead of an animation of what it would do.
+    </p>
+  </section>
 
   <Ecosystem />
 </Sheet>
@@ -133,6 +152,18 @@ import { categories } from "../../data/structures";
   .cta-quiet {
     font-weight: 500;
     color: var(--waterline);
+  }
+
+  .kernels {
+    max-width: 68rem;
+    margin-inline: auto;
+    padding: 0 var(--content-pad) var(--space-2xl);
+  }
+
+  .kernels p {
+    margin-top: var(--space-md);
+    max-width: 62ch;
+    line-height: 1.6;
   }
 
   .families {

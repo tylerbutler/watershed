@@ -98,24 +98,24 @@ const rows = [
 ---
 
 <Sheet
-  title="watershed — SharedTree and the schema layer"
-  description="Fluid Framework's SharedTree puts a stored schema inside the document and enforces it in each client. watershed's typed-map layer puts its schema in your build, as a decode boundary over a graph of channels. Six pairs of TypeScript and Gleam, the same board both ways, the typed-map layer's gaps, and the native facade's narrower overlap."
+  title="Watershed — SharedTree and the schema layer"
+  description="Fluid Framework's SharedTree puts a stored schema inside the document and enforces it in each client. Watershed's typed-map layer puts its schema in your build, as a decode boundary over a graph of channels. Six pairs of TypeScript and Gleam, the same board both ways, the typed-map layer's gaps, and the native facade's narrower overlap."
 >
   <header class="st-hero">
     <div class="st-hero-inner">
       <p class="eyebrow annot">
-        <a href="/">← watershed</a> · <a href="/models">Models</a> / SharedTree
+        <a href="/">← Watershed</a> · <a href="/models">Models</a> / SharedTree
       </p>
       <h1>Two places to put<br /><em>the guarantee.</em></h1>
       <p class="lede">
-        Fluid Framework's <code>SharedTree</code> and watershed's typed-map layer
+        Fluid Framework's <code>SharedTree</code> and Watershed's typed-map layer
         want the same thing: declare a document's shape once, get static types,
         get roots that are guaranteed to be there, get told when something
         changes. They disagree about where to put the guarantee, and almost
         everything else follows from that choice.
       </p>
       <p>
-        The Gleam on this page uses watershed's typed-map layer. Watershed also
+        The Gleam on this page uses Watershed's typed-map layer. Watershed also
         has a native SharedTree, which takes Fluid's side of this argument and
         keeps the schema in the document. It runs on JavaScript and the BEAM,
         and within a declared profile it supports object, map, and array edits,
@@ -151,11 +151,11 @@ const rows = [
         machinery.
       </p>
       <p>
-        watershed's typed-map layer makes the schema a{" "}
+        Watershed's typed-map layer makes the schema a{" "}
         <strong>decode boundary</strong> that exists only in your build. The
         tag scoping a set of fields is a phantom type, erased at compile time.
         Nothing about it reaches the wire, and any Fluid Framework-compatible
-        sequencer (floodgate included) stays content-agnostic by design. In
+        sequencer (Floodgate included) stays content-agnostic by design. In
         exchange the document is not one structure but a graph of independently
         converging channels, so the merge policy is named per slot rather than
         once for everything. Reads hand back a <code>Result</code>, because a
@@ -166,7 +166,7 @@ const rows = [
       <div class="g-note">
         <p>
           <strong>Both columns below model the same board.</strong> The Gleam
-          is compiled from real source: a fixture package and
+          is compiled from real source: a samples package built for this site and
           <code>sudoku_lustre</code>. The TypeScript uses only APIs the Fluid
           Framework documentation publishes.
         </p>
@@ -181,7 +181,7 @@ const rows = [
         the document, where <code>pub type Board</code> is a phantom tag that
         exists only to stop you reading a field against the wrong map. Note the
         counter too: SharedTree's <code>wipBreaches</code> is a number in the
-        tree; watershed's is a handle to a whole <code>SharedCounter</code>,
+        tree; Watershed's is a handle to a whole <code>SharedCounter</code>,
         with commutative increments of its own. <a href="/foundations/schema"
           >Foundations · schemas and fields</a
         > covers that phantom tag, and the three kinds of field, in full.
@@ -197,7 +197,7 @@ const rows = [
         <div class="st-col">
           <SnippetBlock snippet={gleamDeclare}>
             <figcaption slot="caption" class="annot"
-              >watershed · Gleam</figcaption
+              >Watershed · Gleam</figcaption
             >
           </SnippetBlock>
         </div>
@@ -231,7 +231,7 @@ const rows = [
         <div class="st-col">
           <SnippetBlock snippet={gleamRoot}>
             <figcaption slot="caption" class="annot"
-              >watershed · Gleam, in a Lustre effect</figcaption
+              >Watershed · Gleam, in a Lustre effect</figcaption
             >
           </SnippetBlock>
         </div>
@@ -269,7 +269,7 @@ const rows = [
         <div class="st-col">
           <SnippetBlock snippet={gleamReadWrite}>
             <figcaption slot="caption" class="annot"
-              >watershed · Gleam</figcaption
+              >Watershed · Gleam</figcaption
             >
           </SnippetBlock>
         </div>
@@ -306,7 +306,7 @@ const rows = [
         <div class="st-col">
           <SnippetBlock snippet={gleamRecord}>
             <figcaption slot="caption" class="annot"
-              >watershed · Gleam</figcaption
+              >Watershed · Gleam</figcaption
             >
           </SnippetBlock>
         </div>
@@ -354,7 +354,7 @@ const rows = [
         <div class="st-col">
           <SnippetBlock snippet={gleamNest}>
             <figcaption slot="caption" class="annot"
-              >watershed · Gleam</figcaption
+              >Watershed · Gleam</figcaption
             >
           </SnippetBlock>
         </div>
@@ -412,7 +412,7 @@ const rows = [
         <div class="st-col">
           <SnippetBlock snippet={gleamEvents}>
             <figcaption slot="caption" class="annot"
-              >watershed · Gleam</figcaption
+              >Watershed · Gleam</figcaption
             >
           </SnippetBlock>
         </div>
@@ -420,7 +420,7 @@ const rows = [
       <div class="st-solo">
         <SnippetBlock snippet={gleamPerKind}>
           <figcaption slot="caption" class="annot"
-            >watershed · Gleam, narrowed per-kind subscriptions</figcaption
+            >Watershed · Gleam, narrowed per-kind subscriptions</figcaption
           >
         </SnippetBlock>
       </div>
@@ -453,8 +453,8 @@ const rows = [
         <li>
           <strong>Transactions.</strong> The typed-map layer writes per-key
           ops, so peers can observe a partial record. Fixing it means a batched
-          multi-set map op: a wire-format change, deliberately deferred until a
-          real consumer hurts.
+          multi-set map op: a wire-format change Watershed
+          hasn't made.
         </li>
         <li>
           <strong>Undo and redo.</strong> Not offered. The kernels do have a
@@ -464,8 +464,7 @@ const rows = [
         <li>
           <strong>Schema upgrade.</strong> In the typed-map layer,{" "}
           <code>schema.versioned(n)</code> stamps a version and fails closed on
-          mismatch, which is a dead end rather than a path. Entries-level
-          migrations are designed and unshipped.
+          mismatch, which is a dead end rather than a path.
         </li>
         <li>
           <strong>Enforcement, node identity, cross-parent moves, branching.</strong>
@@ -478,7 +477,7 @@ const rows = [
         Framework's tree package (stored-versus-view schema system, forest,
         compositional changeset rebasing, undo/redo, ID compression) is
         <strong>77,804 lines</strong> — a multi-year project to reproduce in
-        any language. watershed's entire typed-map schema vocabulary is one{" "}
+        any language. Watershed's entire typed-map schema vocabulary is one{" "}
         <strong>roughly 700-line</strong> module:
         <code>src/watershed/schema.gleam</code>. That is the trade.
         The native SharedTree pays part of that cost. It reimplements a
@@ -510,7 +509,7 @@ const rows = [
               <th scope="col"><span class="th-kind">SharedTree</span></th>
               <th scope="col"
                 ><span class="th-kind" data-side="ws"
-                  >watershed typed-map layer</span
+                  >Watershed typed-map layer</span
                 ></th
               >
             </tr>

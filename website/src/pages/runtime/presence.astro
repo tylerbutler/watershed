@@ -25,13 +25,13 @@ let config =
     <p>
       Some signals are about <em>now</em>, not about state: which station a
       surveyor is looking at, a cursor position, a "re-check this" nudge, a
-      reaction. Put those in a channel and they get sequenced, summarised, and
+      reaction. Put those in a channel and they get sequenced, summarized, and
       replayed to whoever joins an hour later, long after they stopped meaning
       anything. A converged document is the wrong home for a signal whose whole
       value is that it is fleeting.
     </p>
     <p>
-      watershed keeps that traffic in a separate tier that rides the same
+      Watershed keeps that traffic in a separate tier that rides the same
       connection but obeys none of the convergence machinery. It is the
       deliberate escape hatch from "everything is durable, ordered state."
     </p>
@@ -85,13 +85,13 @@ let config =
     <p>
       <strong>Server presence</strong> is connection-backed. The server tracks
       each connection, so a client that joins late is handed the entire roster in
-      one snapshot, and a socket that drops takes its entry with it. No browser
-      involved, no waiting. There is no heartbeat at all: the connection
+      one snapshot, and a socket that drops takes its entry with it. No client
+      timers, no waiting. There is no heartbeat at all: the connection
       <em>is</em> the liveness signal.
     </p>
     <p>
       <strong>Ripple presence</strong> is soft presence, for servers that do not
-      offer the lane. Each client re-announces its metadata on a timer and expires
+      track presence themselves. Each client re-announces its metadata on a timer and expires
       peers it stops hearing from, by default beating every two seconds and
       expiring after six and a half, roughly three missed beats. It is honest but
       approximate: a late joiner waits for each peer's next beat, and a

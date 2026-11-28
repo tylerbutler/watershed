@@ -5,13 +5,13 @@ import Ecosystem from "../components/Ecosystem.astro";
 ---
 
 <Sheet
-  title="watershed — JSON operational transform demo"
-  description="Three browser clients edit one shared JSON document through watershed's compiled json_ot kernel: optimistic edits, single-op-in-flight client transform, server-sequenced convergence. Concurrent list inserts have their indices transformed so every replica converges identically."
+  title="Watershed — JSON operational transform demo"
+  description="Three browser clients edit one shared JSON document through Watershed's compiled json_ot kernel: optimistic edits, single-op-in-flight client transform, server-sequenced convergence. Concurrent list inserts have their indices transformed so every replica converges identically."
 >
   <header class="page-hero">
     <div class="page-hero-inner">
       <p class="eyebrow annot">
-        <a href="/">← watershed</a> · JSON operational transform
+        <a href="/">← Watershed</a> · JSON operational transform
       </p>
       <h1>One document.<br />Concurrent edits. <em>One order.</em></h1>
       <p class="lede">
@@ -19,7 +19,7 @@ import Ecosystem from "../components/Ecosystem.astro";
         operations, then the map resolves each key by that order. JSON OT also
         uses a sequencer, but concurrent document operations are
         <strong>transformed</strong> against one another instead of resolved
-        per key. watershed's
+        per key. Watershed's
         <code>json_ot</code> kernel is a faithful port of the ottypes
         <code>json0</code> algebra with the single-op-in-flight client protocol.
         Every client edits a shared JSON document optimistically, a central

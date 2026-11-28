@@ -5,8 +5,8 @@ import Ecosystem from "../components/Ecosystem.astro";
 ---
 
 <Sheet
-  title="watershed — SharedDirectory demo"
-  description="Three browser clients edit one shared folder tree through watershed's compiled directory_kernel, modeled after Fluid Framework's SharedDirectory design. Recursive key/value storage per folder, optimistic edits, server-sequenced convergence, and concurrent same-name folder creation that merges into one node instead of duplicating."
+  title="Watershed — SharedDirectory demo"
+  description="Three browser clients edit one shared folder tree through Watershed's compiled directory_kernel, modeled after Fluid Framework's SharedDirectory design. Recursive key/value storage per folder, optimistic edits, server-sequenced convergence, and concurrent same-name folder creation that merges into one node instead of duplicating."
 >
   <header class="page-hero">
     <div class="page-hero-inner">
@@ -21,7 +21,7 @@ import Ecosystem from "../components/Ecosystem.astro";
         design. The hard part is <em>hierarchical identity</em>, not storage.
         A folder can be created by two clients at once, deleted, and recreated
         under the same path, and every replica must still agree on which folder
-        is which. watershed's
+        is which. Watershed's
         <code>directory_kernel</code> models that identity explicitly and
         converges.
       </p>

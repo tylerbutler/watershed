@@ -1,0 +1,28 @@
+---
+import RuntimeLayout from "../../components/RuntimeLayout.astro";
+import ArchitectureStrata from "../../components/ArchitectureStrata.astro";
+---
+
+<RuntimeLayout
+  slug="architecture"
+  description="How Watershed is put together: a facade, a runtime, and a transport for each target, over one pure Gleam core of runtime_core, channel, wire, and the kernels, which compiles for both the BEAM and the browser."
+>
+  <div class="g-block">
+    <h2>Written once, run in two places</h2>
+    <p>
+      Most of Watershed is pure Gleam with no target in mind:{" "}
+      <code>runtime_core</code>, <code>channel</code>, <code>wire</code>, and
+      the <a href="/structures#kernels">kernels</a> compile for both the BEAM
+      and JavaScript. The two targets part ways only where the platform forces
+      it. An OTP process can block until a document catches up and a browser
+      tab can't, so each target gets its own facade and runtime. Each opens
+      sockets its own way, so each gets its own transport.
+    </p>
+    <p>
+      Read the cross-section from the top down: the API your app calls, the
+      runtime behind it, the pure core both runtimes share, and the transport
+      that carries frames to the server.
+    </p>
+    <ArchitectureStrata />
+  </div>
+</RuntimeLayout>

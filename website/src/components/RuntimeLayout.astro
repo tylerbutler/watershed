@@ -14,11 +14,11 @@ const doc = runtimeBySlug[slug];
 const { prev, next } = runtimeNeighbours(slug);
 ---
 
-<Sheet title={`watershed — ${doc.title.toLowerCase()}`} description={description}>
+<Sheet title={`Watershed — ${doc.title[0].toLowerCase()}${doc.title.slice(1)}`} description={description}>
   <header class="r-hero">
     <div class="r-hero-inner">
       <p class="r-crumbs annot">
-        <a href="/">← watershed</a> · <a href="/runtime">Runtime</a> / {doc.title}
+        <a href="/">← Watershed</a> · <a href="/runtime">Runtime</a> / {doc.title}
       </p>
       <span class="r-eyebrow annot" aria-hidden="true">Runtime behavior</span>
       <h1>{doc.title}</h1>

@@ -40,7 +40,7 @@ export const exampleGroups: {
     id: "specialized",
     title: "Specialized interaction",
     description:
-      "Editors and visual surfaces where the browser boundary is part of the engineering claim.",
+      "Editors and visual surfaces where the browser itself is part of the problem: drag order, carets, IME input, and pixels.",
   },
 ];
 
@@ -200,7 +200,7 @@ export const examples: Example[] = [
     name: "Pixel canvas",
     group: "specialized",
     summary:
-      "A 64×64 bitmap that makes high-volume offline OR-map convergence visible without reading an assertion.",
+      "A 64×64 bitmap that turns high-volume offline OR-map convergence into a picture you can check by eye.",
     structures: ["OrMap"],
     payoff:
       "Two disconnected painters rejoin and produce the same picture by joining sparse deltas.",

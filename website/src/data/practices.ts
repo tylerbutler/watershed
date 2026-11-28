@@ -94,9 +94,10 @@ export const practices: Practice[] = [
     step: "connect",
     theme: "architecture",
     example: "dice_cli",
+    related: ["/runtime/architecture"],
     rule: "Keep the shared core portable by connecting to the same document from the BEAM and the browser.",
     body: [
-      "dice_cli and dice_lustre edit the same floodgate document. They share the kernel, wire format, and runtime core; only the outer program changes. The browser uses an MVU update function, while the BEAM client uses a receive loop.",
+      "dice_cli and dice_lustre edit the same Floodgate document. They share the kernel, wire format, and runtime core; only the outer program changes. The browser uses an MVU update function, while the BEAM client uses a receive loop.",
       "The CLI connects to 127.0.0.1 instead of localhost. Erlang's resolver stalls about eight seconds on the AAAA lookup, long enough for the server to drop the connection.",
     ],
     snippet: practiceSnippets["shared-core-two-runtimes"],
@@ -152,7 +153,7 @@ export const practices: Practice[] = [
     rule: "Declare one presence effect, use one typed payload, and remove the local session before the roster enters your model.",
     body: [
       "The tutorial retro board shows the smallest complete presence setup. One effect starts the driver with an encoder and decoder. A helper removes the local session from the roster before the app stores it.",
-      "watershed includes the local session on purpose; each app decides whether to show it. The richer cursors and avatar lists in other examples use the same setup with more data.",
+      "Watershed includes the local session on purpose; each app decides whether to show it. The richer cursors and avatar lists in other examples use the same setup with more data.",
     ],
     snippet: practiceSnippets["presence-idiom"],
   },
@@ -183,7 +184,7 @@ export const practices: Practice[] = [
     ],
     snippet: practiceSnippets["pure-modules"],
     testNote:
-      "Six test files (protocol, scenario state, guards, actions) run pure, alongside one sluice convergence file and the smoke tier.",
+      "Six test files (protocol, scenario state, guards, actions) run pure, alongside one sluice convergence file and the live smoke tests.",
   },
   {
     id: "ffi-surface",
@@ -307,7 +308,7 @@ export const practices: Practice[] = [
     rule: "Test a client dying mid-job with an in-process disconnect that produces the same leave event as the server.",
     body: [
       "The work queue promises to recover when a client disappears. If a worker dies, the job returns to the queue. If the dispatcher dies, the next client takes over. An automated test needs to prove both transitions.",
-      "sluice_js.disconnect produces the same leave event that the server would, so the test runs in process and on demand. A live smoke test covers the remaining boundary: whether floodgate notices a vanished socket and sends that event.",
+      "sluice_js.disconnect produces the same leave event that the server would, so the test runs in process and on demand. A live smoke test covers the remaining boundary: whether Floodgate notices a vanished socket and sends that event.",
     ],
     snippet: practiceSnippets["deterministic-death"],
     testNote:

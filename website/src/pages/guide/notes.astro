@@ -15,7 +15,7 @@ const addClickedSnippet = sourceSnippet("guide-notes-add-clicked");
 
 <GuideLayout
   slug="notes"
-  description="Step two of the watershed build guide: add a note to the board, keyed by its own id in a register OR-map, stored as one JSON value, and read back through a decoder that shows a broken note instead of crashing the board."
+  description="Step two of the Watershed build guide: add a note to the board, keyed by its own id in a register OR-map, stored as one JSON value, and read back through a decoder that shows a broken note instead of crashing the board."
 >
   <div class="g-block">
     <h2>Each note gets its own id</h2>
@@ -42,7 +42,7 @@ const addClickedSnippet = sourceSnippet("guide-notes-add-clicked");
       so if two people move the same note at the same moment, the register keeps
       the write with the later clock value and the other disappears. The
       tutorial doesn't offer moves at all. The{" "}
-      <a href="/examples#retro_board_lustre">advanced retro board</a> keeps the
+      <a href="/examples#retro_board_lustre">full retro board</a> keeps the
       column on the note and adds a sequence per column, then treats the note's
       column register as authoritative when it reconciles the two.
     </p>
@@ -115,7 +115,7 @@ const addClickedSnippet = sourceSnippet("guide-notes-add-clicked");
   </div>
 
   <div class="g-block">
-    <h3>Deepening: the column you don't recognise</h3>
+    <h3>Deepening: the column you don't recognize</h3>
     <p>
       Three columns are hardcoded, so what happens when a note arrives filed
       under <code>parking_lot</code> — a column a newer build added, or a
@@ -127,7 +127,7 @@ const addClickedSnippet = sourceSnippet("guide-notes-add-clicked");
     <p>
       Unknown columns land in <code>unfiled</code> and render in their own
       section. It costs one small function and it is the difference between a
-      forward compatible board and a lossy one.
+      forward-compatible board and a lossy one.
     </p>
   </div>
 

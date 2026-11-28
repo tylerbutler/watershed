@@ -75,12 +75,12 @@ pnpm serve      # http://localhost:8080`,
 
 <GuideLayout
   slug="connect"
-  description="Step one of the watershed build guide: connect the tutorial retro board to a live document, wait for it to finish catching up before you build on it, and set up its two maps with ensure_or_map before the first render."
+  description="Step one of the Watershed build guide: connect the tutorial retro board to a live document, wait for it to finish catching up before you build on it, and set up its two maps with ensure_or_map before the first render."
 >
   <div class="g-block">
     <h2>Connect to a live document</h2>
     <p>
-      A watershed <strong>document</strong> is a collection of data stored in
+      A Watershed <strong>document</strong> is a collection of data stored in
       collaborative structures. Watershed defines how those structures sync;
       your application decides what their data means. In this tutorial, each
       document is one retro board.
@@ -112,7 +112,7 @@ pnpm serve      # http://localhost:8080`,
   <div class="g-block">
     <h2>Connecting is a declared effect, not a callback</h2>
     <p>
-      The browser side of watershed talks in callbacks: <code>on_ready</code>,
+      The browser side of Watershed talks in callbacks: <code>on_ready</code>,
       subscription handlers, presence events. If you wired those into Lustre by
       hand, each one would need to fire off a message on its own, and firing a
       message from inside <code>update</code>, while <code>update</code> is
@@ -129,7 +129,7 @@ pnpm serve      # http://localhost:8080`,
         <strong>Development and production put token signing on opposite sides
         of the browser boundary.</strong> <code>connect_dev</code> keeps this
         tutorial self-contained by signing an HS256 token in the browser with
-        the tenant secret expected by <code>just integration-up</code>. A
+        the development tenant secret the local Floodgate server expects. A
         production browser cannot hold that secret: anyone who extracts it
         could mint tokens for the tenant. Your backend must authenticate the
         user, sign the token, and send only that token to the browser, which
@@ -232,7 +232,7 @@ pnpm serve      # http://localhost:8080`,
   <div class="g-block">
     <h3>Deepening: the same thing on the BEAM</h3>
     <p>
-      watershed is built BEAM-first (the BEAM is the Erlang virtual machine
+      Watershed is built BEAM-first (the BEAM is the Erlang virtual machine
       that Gleam also targets on the server), and the same core logic compiles
       to the browser too. The map operations are identical either way; only the
       connecting and subscribing look different, because the two runtimes work
@@ -259,22 +259,22 @@ pnpm serve      # http://localhost:8080`,
     <h2>Run it</h2>
     <p>
       Here is the project's source and test layout, so you know where each later
-      sheet puts its file. The board and note modules arrive in step 02; the
-      app shell already imports them, so use the complete example and read the
-      guide forward.
+      sheet puts its file. The board and note modules arrive in step 02, but
+      the app shell already imports them, so build from the complete example
+      instead of typing along one step at a time.
     </p>
     <SnippetBlock snippet={layoutSnippet} />
     <p>
-      watershed is not published to Hex yet, so the two <code>path</code>
+      Watershed is not published to Hex yet, so the two <code>path</code>
       dependencies resolve because this example is in <code>examples/</code>
-      inside a watershed checkout. In your own project take both as git
+      inside a Watershed checkout. In your own project take both as git
       dependencies pinned to a commit; the{" "}
       <a href="https://github.com/tylerbutler/watershed#install">README</a> gives
       the exact lines.
     </p>
     <SnippetBlock snippet={gleamTomlSnippet} />
     <p>
-      Start a floodgate development server on port <code>4000</code> with{" "}
+      Start a Floodgate development server on port <code>4000</code> with{" "}
       <code>just integration-up</code>, then:
     </p>
     <SnippetBlock snippet={runSnippet} />

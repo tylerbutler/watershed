@@ -14,11 +14,11 @@ const step = stepBySlug[slug];
 const { prev, next } = neighbours(slug);
 ---
 
-<Sheet title={`watershed — ${step.title.toLowerCase()}`} description={description}>
+<Sheet title={`Watershed — ${step.title[0].toLowerCase()}${step.title.slice(1)}`} description={description}>
   <header class="g-hero">
     <div class="g-hero-inner">
       <p class="g-crumbs annot">
-        <a href="/">← watershed</a> · <a href="/guide">Build guide</a> / Step {step.n}
+        <a href="/">← Watershed</a> · <a href="/guide">Build guide</a> / Step {step.n}
       </p>
       <span class="g-num annot" aria-hidden="true">{step.n}</span>
       <h1>{step.title}</h1>
@@ -62,7 +62,7 @@ const { prev, next } = neighbours(slug);
           href="/examples#retro_board_lustre"
         >
           <span class="annot">Next build →</span>
-          <span class="g-step-title">The advanced retro board</span>
+          <span class="g-step-title">The full retro board</span>
         </a>
       )
     }

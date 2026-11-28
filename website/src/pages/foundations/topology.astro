@@ -30,12 +30,12 @@ player map
 
 <FoundationsLayout
   slug="topology"
-  description="What a watershed document actually is underneath its schema: a root map plus whatever channels its handles point to, each one independently addressed, attached on creation, and resolved through a handle rather than nested by containment — with the limits that layout implies."
+  description="What a Watershed document actually is underneath its schema: a root map plus whatever channels its handles point to, each one independently addressed, attached on creation, and resolved through a handle rather than nested by containment — with the limits that layout implies."
 >
   <div class="g-block">
     <h2>Your app decides what a document means</h2>
     <p>
-      <strong>Document</strong> is watershed's generic term for a collection
+      <strong>Document</strong> is Watershed's generic term for a collection
       of shared state. Your app gives it a meaning: a saved game, a Kanban
       board, a project. It doesn't have to look like a page of text, and
       your users don't have to call it a document.
@@ -132,7 +132,7 @@ player map
   <div class="g-block">
     <h2>Independently addressed pieces, not one atomic tree</h2>
     <p>
-      A watershed document collects data in a set of channels, each with its
+      A Watershed document collects data in a set of channels, each with its
       own address, each syncing on its own terms, tied together only by handles
       stored as ordinary values. The dice-scoreboard example makes each
       document a scoreboard. Its roster of players, keyed by id, looks like
@@ -176,7 +176,7 @@ player map
         <strong>That retry isn't an edge case to special-case away.</strong> Every
         client that creates a channel and immediately hands its handle to a
         peer has to expect this. <a href="/foundations/lifecycle">The next
-        sheet</a> covers the pattern watershed uses to wait it out cleanly at
+        sheet</a> covers the pattern Watershed uses to wait it out cleanly at
         startup, and <a href="/runtime/reconnect">runtime · reconnect</a>{" "}
         covers what a dropped connection does to an already-resolved handle.
       </p>
@@ -186,7 +186,7 @@ player map
   <div class="g-out">
     <span class="annot">In short</span>
     <p>
-      A watershed document is a root map plus whatever channels its handles
+      A Watershed document is a root map plus whatever channels its handles
       reach — attached on creation, resolved through the handle rather than
       nested by containment, with no cross-channel transaction and a short
       resolve window right after creation. Next: <a

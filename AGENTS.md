@@ -92,6 +92,13 @@ Branding, not prose. Do not "clarify" these into generic nouns:
 `the survey procedure` (the guide steps) · `field index` · `sluice` · `ripple` ·
 `gauge` · `floodgate` · `watershed`
 
+Capitalize the product names in prose: **Watershed**, **Floodgate**,
+**Levee**, **Aquamarine**, and **Roost**, in headings, sentences, tab titles,
+breadcrumbs, and assistive text. Three things stay lowercase: the site logo
+(the `watershed` wordmark in `SheetNavigation.astro`), code and package or
+module names (`watershed`, `watershed_lustre`, `aquamarine`,
+`watershed/schema`), and URLs.
+
 If one is ever renamed, rename its component file in the same change. A
 half-applied rename is worse than either state.
 

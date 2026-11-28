@@ -23,7 +23,7 @@ const panes = [
       other pane's cursor goes back in as data.
     </p>
     <p class="demo-hint">
-      The component owns what the naïve bridge gets wrong: each keystroke is
+      The component handles what a hand-rolled textarea bridge gets wrong: each keystroke is
       diffed into one minimal grapheme op, a peer's edit can't teleport your
       caret, and an IME composition survives remote
       keystrokes. <strong>Select a few words in one pane</strong> and a named
@@ -58,7 +58,7 @@ const panes = [
 
   <noscript>
     <p class="demo-noscript">
-      The live demo needs JavaScript: it runs the production watershed runtime and
+      The live demo needs JavaScript: it runs the production Watershed runtime and
       the compiled editor component in your browser. The rest of the page works
       fine without it.
     </p>

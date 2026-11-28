@@ -40,7 +40,7 @@ const executableFn = sourceSnippet("foundations-components-executable-descriptor
       document, draws its own view, and knows nothing about what else is on
       screen. The same kind can appear many times with different settings —
       one counter that steps by 5, another that steps by 1 — and every copy
-      of the board converges the same way the rest of watershed does.
+      of the board converges the same way the rest of Watershed does.
     </p>
     <p>
       A part like that cannot be a function the author calls. The arrangement
@@ -51,7 +51,7 @@ const executableFn = sourceSnippet("foundations-components-executable-descriptor
     <p>
       A <strong>descriptor</strong> is that recipe: everything needed to turn
       stored JSON into one running part, and back. Package a component once,
-      and the rest of watershed can:
+      and the rest of Watershed can:
     </p>
     <ul>
       <li>
@@ -72,7 +72,7 @@ const executableFn = sourceSnippet("foundations-components-executable-descriptor
     </ul>
     <p>
       One word runs through this sheet and the two after it: the{" "}
-      <em>host</em>. The host is the program that embeds watershed and puts
+      <em>host</em>. The host is the program that embeds Watershed and puts
       the components on screen, meaning your application shell, not a server.
       It owns the set of component kinds it can build, decides which versions it
       accepts, mounts the views, and supplies whatever context every component
@@ -225,15 +225,15 @@ const executableFn = sourceSnippet("foundations-components-executable-descriptor
     <SnippetBlock snippet={notesDefinition} />
     <p>
       The two <code>String</code> parameters in the return type are the host
-      contract in this test. A string context goes in and a string running
+      contract in this example. A string context goes in and a string running
       value comes back. The counter descriptor hides a different config type
       behind the same two parameters.
     </p>
   </div>
   <div class="g-block">
-    <h3>The workspace preserves the definitions</h3>
+    <h3>Where this module stops</h3>
     <p>
-      Use this module to define descriptors, build catalogs, validate config,
+      Use the <code>component</code> module to define descriptors, build catalogs, validate config,
       look up versions, start and stop instances, and execute typed handlers.{" "}
       <a href="/component-model/workspaces">The workspace layer</a> persists
       instances and assigns their child maps. The JavaScript component runtime

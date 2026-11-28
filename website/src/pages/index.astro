@@ -11,7 +11,7 @@ import Ecosystem from "../components/Ecosystem.astro";
 ---
 
 <Sheet
-  title="watershed — collaborative data structures for Gleam"
+  title="Watershed — collaborative data structures for Gleam"
   description="A Gleam DDS client toolkit for optimistic local edits, server-sequenced convergence, reconnect safety, CRDTs, and operational transform. Its pure core runs on the BEAM and in the browser."
 >
   <Hero />
@@ -22,10 +22,10 @@ import Ecosystem from "../components/Ecosystem.astro";
           On a photorevised survey sheet, magenta marks updates not yet
           field-checked. This demo borrows that color code: edits that aren't
           confirmed yet are drawn in <strong class="k-pending">magenta</strong>,
-          confirmed state in <strong class="k-seq">ink</strong>. All three
-          clients run watershed's compiled <code>map_kernel</code> Gleam code
-          and share one ordered list of changes. That is a shared map, the
-          structure most collaborative apps start with.
+          confirmed state in <strong class="k-seq">ink</strong>. The structure
+          on screen is a shared map, the one most collaborative apps start
+          with. All three clients run its compiled Gleam code,
+          <code>map_kernel</code>, and share one ordered list of changes.
         </p>
         <p class="demo-hint">
           Nudge a gauge, have two clients write at once, stretch the network
@@ -49,7 +49,7 @@ import Ecosystem from "../components/Ecosystem.astro";
             distributed-systems bug — and the reason the counter is its own
             structure.
           </p>
-          <a href="/counter-bug">Watch a boat vanish, live →</a>
+          <a href="/counter-bug">Watch an increment vanish, live →</a>
         </aside>
         <p class="demo-hint demo-outro-hint">
           Every other structure runs the same way on its own page. Start with the{" "}

@@ -5,8 +5,8 @@ import Ecosystem from "../components/Ecosystem.astro";
 ---
 
 <Sheet
-  title="watershed — SharedMap Sudoku demo"
-  description="Three browser clients edit one Sudoku-flavored board through watershed's compiled map_kernel: JSON cell values, optimistic local writes, server-sequenced last-write-wins convergence, and a same-cell race over an in-page sequencer."
+  title="Watershed — SharedMap Sudoku demo"
+  description="Three browser clients edit one Sudoku-flavored board through Watershed's compiled map_kernel: JSON cell values, optimistic local writes, server-sequenced last-write-wins convergence, and a same-cell race over an in-page sequencer."
 >
   <header class="page-hero">
     <div class="page-hero-inner">
@@ -16,8 +16,8 @@ import Ecosystem from "../components/Ecosystem.astro";
       <h1>One board.<br />Three clients. <em>One cell value.</em></h1>
       <p class="lede">
         The full <a href="https://github.com/tylerbutler/watershed/tree/main/examples/sudoku_lustre">Sudoku example</a>{" "}
-        layers <strong>SharedMap</strong> cell values with SharedOrSet pencil
-        notes, SharedClaims givens, SharedCounter mistakes, and ephemeral signals
+        layers <strong>SharedMap</strong> cell values with OrSet pencil
+        marks, Claims givens, SharedCounter mistakes, and ephemeral signals
         for presence. This page isolates the cell layer: keys like
         <code>r0c0</code> hold JSON digits, clears delete the key, and
         server-sequenced last-write-wins order makes concurrent edits converge.

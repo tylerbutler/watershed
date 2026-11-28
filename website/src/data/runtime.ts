@@ -20,6 +20,13 @@ export interface RuntimeDoc {
 
 export const runtimeDocs: RuntimeDoc[] = [
   {
+    slug: "architecture",
+    title: "One pure core, two runtimes",
+    gloss:
+      "How the pieces stack: a facade, a runtime, and a transport for each target, over one pure Gleam core that compiles for both the BEAM and the browser.",
+    concept: "watershed_beam / watershed · runtime_core · channel · wire · kernels",
+  },
+  {
     slug: "optimistic",
     title: "Optimistic edits",
     gloss:

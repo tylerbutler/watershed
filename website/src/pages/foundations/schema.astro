@@ -17,12 +17,12 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
 
 <FoundationsLayout
   slug="schema"
-  description="How a watershed schema works: Field, ChildField, and ChannelField are three kinds of typed key, each scoped to a document by a phantom tag the compiler checks and the runtime never sees. Reads are a decode boundary, not an enforced contract, and a separate, optional Schema layer covers whole records, versions, and stamps."
+  description="How a Watershed schema works: Field, ChildField, and ChannelField are three kinds of typed key, each scoped to a document by a phantom tag the compiler checks and the runtime never sees. Reads are a decode boundary, not an enforced contract, and a separate, optional Schema layer covers whole records, versions, and stamps."
 >
   <div class="g-block">
     <h2>Three kinds of key, one tag</h2>
     <p>
-      Everything a watershed map can hold falls into three shapes. A{" "}
+      Everything a Watershed map can hold falls into three shapes. A{" "}
       <code>Field(tag, value)</code> is a plain JSON value: a string, a number,
       a bool, whatever you tell it to decode as. A{" "}
       <code>ChildField(tag, child)</code> is a handle to another typed map
@@ -102,9 +102,9 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
     <SnippetBlock snippet={channelFieldTypeSnippet} />
     <SnippetBlock snippet={sudokuFieldsSnippet} />
     <p>
-      Each of those four fields answers "what happens when two players touch
+      Each of those four Sudoku fields answers "what happens when two players touch
       this at once" on its own terms. <a href="/structures">The field
-      atlas</a> covers that answer for every structure watershed ships.
+      atlas</a> covers that answer for every structure Watershed ships.
     </p>
   </div>
 
@@ -114,8 +114,8 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
       None of this is enforced anywhere but your own build. A peer running an
       older version of your app, a stale summary, or a bug can write any JSON
       to any key, and the server won't stop it:{" "}
-      <a href="https://floodgate.tylerbutler.com">floodgate</a>, the relay
-      watershed talks to, never looks inside the values it relays. So a typed
+      <a href="https://floodgate.tylerbutler.com">Floodgate</a>, the relay
+      Watershed talks to, never looks inside the values it relays. So a typed
       read always has to consider that the value on the wire might not match
       what you expect, and it hands you a <code>Result</code> instead of the
       bare value.
@@ -124,7 +124,7 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
     <SnippetBlock snippet={getFieldSnippet} />
     <div class="g-note">
       <p>
-        <strong>The error is the interesting case, not the exception.</strong>{" "}
+        <strong>An error here is routine, not exceptional.</strong>{" "}
         <code>Ok(None)</code> means the key just isn't set yet — completely
         normal for a field nobody's written to. <code>Error(Invalid)</code>{" "}
         means somebody wrote a value that doesn't decode as your type. Handle

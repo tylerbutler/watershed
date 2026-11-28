@@ -8,12 +8,12 @@ const cfgSnippet = standaloneSnippets["p2p-config"];
 
 <RuntimeLayout
   slug="p2p"
-  description="How a watershed CRDT document runs on a WebRTC mesh with no sequencer joined at all: signaling only introduces peers, eligible structures converge by merge instead of server order, and an optional relay attaches later for durability without changing the document's state or public handles."
+  description="How a Watershed CRDT document runs on a WebRTC mesh with no sequencer joined at all: signaling only introduces peers, eligible structures converge by merge instead of server order, and an optional relay attaches later for durability without changing the document's state or public handles."
 >
   <div class="g-block">
     <h2>A document that doesn't need a sequencer</h2>
     <p>
-      Every other sheet on this page assumes a server assigns the order that
+      Every other sheet in this section assumes a server assigns the order that
       resolves concurrent writes. A <strong>CRDT document</strong> drops that
       assumption: browsers discover one another over WebRTC, edit while
       disconnected, reconnect in any order, and converge once they exchange
@@ -38,11 +38,11 @@ const cfgSnippet = standaloneSnippets["p2p-config"];
       other; it does not touch a document already converged.
     </p>
     <p>
-      The first topology is a small full mesh: every peer opens one data
+      The topology is a small full mesh: every peer opens one data
       channel to every other peer, capped at eight, and the ninth arrival is
       refused with <code>RoomFull</code> rather than degrading the mesh
       underneath everyone already in it. Applications supply their own STUN
-      and TURN servers (watershed ships neither); host candidates alone only
+      and TURN servers (Watershed ships neither); host candidates alone only
       connect peers with no NAT between them.
     </p>
   </div>

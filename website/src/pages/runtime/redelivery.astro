@@ -4,7 +4,7 @@ import RuntimeLayout from "../../components/RuntimeLayout.astro";
 
 <RuntimeLayout
   slug="redelivery"
-  description="How watershed survives duplicate delivery: the runtime drops already-seen sequence numbers before any structure is touched, and CRDT merges are idempotent besides, so a re-delivered delta is a non-event at either layer."
+  description="How Watershed survives duplicate delivery: the runtime drops already-seen sequence numbers before any structure is touched, and CRDT merges are idempotent besides, so a re-delivered delta is a non-event at either layer."
 >
   <div class="g-block">
     <h2>At-least-once is the honest assumption</h2>
@@ -15,7 +15,7 @@ import RuntimeLayout from "../../components/RuntimeLayout.astro";
       update arrives twice, and the system has to make that a non-event.
     </p>
     <p>
-      watershed's first line of defense is the runtime itself. Every sequenced
+      Watershed's first line of defense is the runtime itself. Every sequenced
       message carries a sequence number, and each client tracks the last one it
       has applied; anything at or below that mark is dropped before any
       structure sees it. That check protects every kind, including the
@@ -28,7 +28,7 @@ import RuntimeLayout from "../../components/RuntimeLayout.astro";
   <div class="g-block">
     <h2>Merge, don't apply</h2>
     <p>
-      watershed's lattice counters go one layer deeper. A{" "}
+      Watershed's lattice counters go one layer deeper. A{" "}
       <a href="/models">CRDT</a> is built so its merge is
       <strong>idempotent</strong>: merging the same value a second time changes
       nothing. A <a href="/structures/counters#pn">PN counter</a> does not ship
@@ -51,7 +51,8 @@ import RuntimeLayout from "../../components/RuntimeLayout.astro";
   <div class="g-block">
     <h2>Watch it absorb, live</h2>
     <p>
-      The demo makes this witnessable. In PN-counter mode a
+      The <a href="/structures/counters#pn">counters demo</a> lets you watch
+      it happen. In PN-counter mode a
       <strong>Re-deliver last delta</strong> button re-sends the last sequenced
       delta with <em>no new sequence number</em>, and hands it straight to each
       replica's kernel, deliberately skipping the runtime's sequence-number
