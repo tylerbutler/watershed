@@ -40,7 +40,7 @@ const rows = [
     ws: "reaches the document, and surfaces as Error(Invalid(_)) on your read",
   },
   {
-    axis: "Shape of the data",
+    axis: "Data model",
     tree: "one tree, one changeset algebra over the whole document",
     ws: "a graph of independently addressed channels, joined by handles stored as map values",
   },
@@ -109,7 +109,7 @@ const rows = [
       <h1>Two places to put<br /><em>the guarantee.</em></h1>
       <p class="lede">
         Fluid Framework's <code>SharedTree</code> and Watershed's typed-map layer
-        want the same thing: declare a document's shape once, get static types,
+        want the same thing: declare a document's structure once, get static types,
         get roots that are guaranteed to be there, get told when something
         changes. They disagree about where to put the guarantee, and almost
         everything else follows from that choice.
@@ -145,7 +145,7 @@ const rows = [
         <code>SchemaFactory</code> id you pick is written into the container as
         the <strong>stored schema</strong>, and from then on every client's
         SharedTree enforces it. A client whose view schema disagrees cannot
-        silently write the wrong shape. Because there is one tree under one rebasable
+        silently write data the schema forbids. Because there is one tree under one rebasable
         changeset algebra, transactions, undo/redo, node identity, cross-parent
         moves, and a real schema-upgrade path all fall out of the same
         machinery.
@@ -174,7 +174,7 @@ const rows = [
     </div>
 
     <div class="g-block">
-      <h2>1 · Declaring the shape</h2>
+      <h2>1 · Declaring the schema</h2>
       <p>
         Both declare once and derive the types. The difference is what the
         declaration <em>is</em>: a <code>SchemaFactory</code> id becomes part of
@@ -209,8 +209,8 @@ const rows = [
       <p>
         <code>initialize</code> is a once-only act against an empty document; it
         writes the stored schema and every later client reads it back.
-        <code>ensure_*</code> is the opposite shape: idempotent, and run by
-        every client on every boot. Two clients opening a fresh document both
+        <code>ensure_*</code> works the other way: it's idempotent, and every
+        client runs it on every boot. Two clients opening a fresh document both
         seed a candidate channel; each one waits for its own write to sync,
         then adopts whichever handle the field shows at that moment — a
         concurrent write from the other client can still land after and

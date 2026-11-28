@@ -102,7 +102,7 @@
         cell. Give each replica its own key and sum them, and the two writes
         never contend. The <em>same</em> race now converges on the right total,
         through the <em>same</em> <code>map_kernel</code>. This layout (one
-        positive-only column per replica) is the shape of a G-counter. A true
+        positive-only column per replica) is how a G-counter is laid out. A true
         G-counter also merges those columns by pairwise maximum, so duplicate
         delivery is idempotent.
       </p>

@@ -222,7 +222,7 @@ const flowDiagramSnippet = snippetFromLiteral(
       name the same <code>watershed/task-id@1</code> schema. The compiler
       rejects a direct connection to <code>Input(Int)</code>.{" "}
       <code>port.connect</code> then checks the schema IDs. That catches two
-      string-shaped payloads that mean different things, such as a task ID and
+      <code>String</code> payloads that mean different things, such as a task ID and
       a line of activity text.
     </p>
     <SnippetBlock snippet={connectFn} />

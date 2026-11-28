@@ -33,7 +33,7 @@ const cfgSnippet = standaloneSnippets["p2p-config"];
       browsers can open a direct connection (and admits a room, if it chooses
       to authenticate). It never assigns operation order, never stores
       document state, and cannot see a delta once the data channel is open:
-      by protocol shape, an opaque envelope is the only thing that ever
+      by design, an opaque envelope is the only thing that ever
       crosses it. A signaling outage blocks new peers from finding each
       other; it does not touch a document already converged.
     </p>

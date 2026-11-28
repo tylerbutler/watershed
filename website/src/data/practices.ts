@@ -312,7 +312,7 @@ export const practices: Practice[] = [
     ],
     snippet: practiceSnippets["deterministic-death"],
     testNote:
-      "The same harness asserts a dispatcher promotion arrives as a queue event, not an assignment, pinning the event shape of recovery rather than just its outcome.",
+      "The same harness asserts that a dispatcher promotion arrives as a queue event, not an assignment, so it checks how recovery is reported, not just that it happens.",
   },
 ];
 

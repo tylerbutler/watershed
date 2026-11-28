@@ -21,7 +21,7 @@ export const foundationsDocs: FoundationDoc[] = [
     slug: "schema",
     title: "Schemas and fields",
     gloss:
-      "Declare the shape of a map once, at compile time, with a phantom tag the runtime never sees: a plain field, a handle to a nested map, or a handle to another channel entirely.",
+      "Declare a map's fields once, at compile time, with a phantom tag the runtime never sees: a plain field, a handle to a nested map, or a handle to another channel entirely.",
     concept: "Field · ChildField · ChannelField · FieldError",
   },
   {
