@@ -90,7 +90,7 @@ export const practices: Practice[] = [
   },
   {
     id: "shared-core-two-runtimes",
-    title: "One shared core, two runtimes",
+    title: "Open one document from the BEAM and the browser",
     step: "connect",
     theme: "architecture",
     example: "dice_cli",

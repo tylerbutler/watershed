@@ -240,7 +240,7 @@ const maps: Structure[] = [
       "Switch the demo to string sets and each document gets a checklist. A adds draft while B adds reviewed: both members survive. Put those edits in SharedMap as separate JSON arrays instead and, in the same server order, only B's later whole array remains. A channel has one fixed, homogeneous mode: tallies, LWW registers, MV registers, or sets of strings. Switching between tallies and sets starts fresh OR-map replicas.",
       "In set mode, removing a member clears its observed add tags; removing a key also clears its observed members. An unseen concurrent addition survives. Removing the last member keeps a present empty set, while removing an absent member creates nothing. Add a removed key again and only its new members appear, even after an old delta is replayed. Causal metadata stays behind to enforce those removals; this is different from the tally mode's retained ledger.",
       "The demo runs the MV-register view as a separate instance of this structure from the ledger and string-set views, so switching to MV registers keeps the ledger or checklist you've been editing.",
-      "In MV-register mode, race two revisions under gate-mode and you'll see both answers. The OR-map keeps the key alive through remove/write concurrency; the MV register keeps alternatives inside that key. Resolve observed combines the selected client's alternatives in an ordinary write. It replaces only those observed revisions, so an unseen offline writer can still bring another answer.",
+      "In MV-register mode, race two revisions under gate-mode and you'll see both revisions. The OR-map keeps the key alive through remove/write concurrency; the MV register keeps alternatives inside that key. Resolve observed combines the selected client's alternatives in an ordinary write. It replaces only those observed revisions, so an unseen offline writer can still add another revision.",
     ],
     useCases: [
       "Keyed ledgers edited offline or concurrently (stockpiles, inventories, per-key counters)",
@@ -299,7 +299,7 @@ const registers: Structure[] = [
     module: "mv_register_kernel",
     kind: "CRDT",
     onHomepage: true,
-    tagline: "One cell, several answers: concurrent revisions stay until someone resolves them.",
+    tagline: "Concurrent revisions stay side by side until someone resolves them.",
     rule: "keep concurrent writes; a new write replaces only the history its author has seen",
     optimistic: "your revision appears in magenta while the confirmed alternatives stay in ink",
     summary: "tagged alternatives and the full causal clock survive reload, including retired history",
@@ -309,7 +309,7 @@ const registers: Structure[] = [
     ],
     useCases: [
       "Offline settings where silently dropping a revision would be a mistake",
-      "Review workflows that ask a person to combine concurrent answers",
+      "Review workflows that ask a person to combine concurrent revisions",
       "One shared string with an explicit conflict-resolution step",
     ],
   },
@@ -417,7 +417,7 @@ const transforms: Structure[] = [
     kind: "OT",
     onHomepage: false,
     demoHref: "/rich-text",
-    tagline: "The json_ot protocol turned on rich text: three Quill editors, one document, real concurrent formatting.",
+    tagline: "The json_ot protocol turned on rich text, with real concurrent formatting across Quill editors.",
     rule: "one shared rich-text document; concurrent typing, formatting, and deletes are transformed to fit around each other",
     optimistic: "you edit instantly in Quill; your in-flight delta is adjusted as other people's confirmed edits arrive",
     summary: "the document reloads to the same text, formatting, and embeds everywhere",
@@ -541,10 +541,10 @@ export const categories: Category[] = [
   {
     slug: "registers",
     name: "Registers",
-    tagline: "One shared value, and three different answers to a race.",
+    tagline: "One shared value that several writers race to set.",
     lede: [
       "A register is the smallest place collaboration can still go wrong: one cell, two writers, and no neutral meaning of “last.” The interesting part isn't storage. It's the rule that decides what survives.",
-      "LWWRegister trusts timestamp and replica identity to select one winner without caring about delivery order. MvRegister refuses the forced choice and keeps concurrent answers until a writer who has seen them resolves them. RegisterCollection keeps every server-sequenced version so each read can choose the first uncontested write or the latest one.",
+      "LWWRegister trusts timestamp and replica identity to select one winner without caring about delivery order. MvRegister refuses the forced choice and keeps concurrent values until a writer who has seen them resolves them. RegisterCollection keeps every server-sequenced version so each read can choose the first uncontested write or the latest one.",
     ],
     structures: registers,
   },

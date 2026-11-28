@@ -20,7 +20,7 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
   description="How a Watershed schema works: Field, ChildField, and ChannelField are three kinds of typed key, each scoped to a document by a phantom tag the compiler checks and the runtime never sees. Reads are a decode boundary, not an enforced contract, and a separate, optional Schema layer covers whole records, versions, and stamps."
 >
   <div class="g-block">
-    <h2>Three kinds of key, one tag</h2>
+    <h2>Every key is a value or a handle</h2>
     <p>
       Everything a Watershed map can hold falls into three kinds. A{" "}
       <code>Field(tag, value)</code> is a plain JSON value: a string, a number,
@@ -103,9 +103,9 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
     <SnippetBlock snippet={channelFieldTypeSnippet} />
     <SnippetBlock snippet={sudokuFieldsSnippet} />
     <p>
-      Each of those four Sudoku fields answers "what happens when two players touch
-      this at once" on its own terms. <a href="/structures">The field
-      atlas</a> covers that answer for every structure Watershed ships.
+      Each of those four Sudoku fields has its own rule for two players
+      touching it at once. <a href="/structures">The field atlas</a> covers
+      that rule for every structure Watershed ships.
     </p>
   </div>
 

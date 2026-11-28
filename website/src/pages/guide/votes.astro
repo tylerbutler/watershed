@@ -76,7 +76,7 @@ watershed.set(board, id, json.int(current + 1))`,
   </div>
 
   <div class="g-block">
-    <h2>Two channels, one board</h2>
+    <h2>Votes join notes by id</h2>
     <p>
       Notes and votes are separate channels, keyed the same way, by note id.
       Reading the votes map mirrors reading the notes map: every value comes
@@ -92,7 +92,7 @@ watershed.set(board, id, json.int(current + 1))`,
     <SnippetBlock snippet={attachSnippet} />
     <div class="g-note">
       <p>
-        <strong>Two channels, one order.</strong> Both maps belong to the same
+        <strong>Ordered, but not joined.</strong> Both maps belong to the same
         document, so every tab applies their operations in the order the
         sequencer picked. A vote cannot overtake the note it belongs to. The
         read still cannot assume that every tally has a note: a note that never
@@ -112,8 +112,8 @@ watershed.set(board, id, json.int(current + 1))`,
     <h3>Deepening: what a tally deliberately can't do</h3>
     <p>
       A tally settles on the same total everywhere, no matter what order the
-      votes arrive in — and it manages that by refusing to answer questions
-      about <em>who</em>. It has no per-voter record, so it can't enforce one
+      votes arrive in — and it manages that by ignoring <em>who</em>
+      voted. It has no per-voter record, so it can't enforce one
       vote per person, can't give you a vote budget, and can't tell you whether
       a total of <code>2</code> means two people voted or one person clicked
       twice.

@@ -11,7 +11,7 @@ import { standaloneSnippets } from "../data/standalone-snippets.ts";
 >
   <header class="mv-hero">
     <p class="annot"><a href="/structures/registers">Registers</a> / Revision slate</p>
-    <h1>Converged.<br />Still <em>two answers.</em></h1>
+    <h1>Converged.<br />Still <em>two revisions.</em></h1>
     <p>
       A last-write-wins cell would discard one revision. This one keeps the
       disagreement. Race "raise crest" against "arm pump": all three clients
@@ -24,13 +24,13 @@ import { standaloneSnippets } from "../data/standalone-snippets.ts";
     </p>
   </header>
   <main>
-    <Demo views={["mv-register"]} showPicker={false} heading="One slate, three field crews">
+    <Demo views={["mv-register"]} showPicker={false} heading="Every crew sees both revisions">
       <div slot="intro">
         <p>
           Confirmed alternatives stay in ink; your pending revision appears
           in magenta. Cut Client B's link, write on both sides, then restore it.
           Agreement means every crew sees the same alternatives, not necessarily
-          a single answer.
+          a single value.
         </p>
         <p>
           Re-deliver replays an earlier delta, even after you've resolved. The

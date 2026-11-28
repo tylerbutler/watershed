@@ -16,7 +16,7 @@ const ensuredArmsSnippet = sourceSnippet("foundations-lifecycle-ensured-arms");
   description="What happens between calling connect and having a document worth rendering: got_document arrives with a handle before the catch-up finishes, connected arrives once history has replayed, ensure_* idempotently creates or adopts every channel a schema needs, and a client only assembles its first render once every channel has reported back."
 >
   <div class="g-block">
-    <h2>Two callbacks, two different guarantees</h2>
+    <h2>A handle isn't a caught-up document</h2>
     <p>
       Connecting fires two separate messages, and conflating them is the most
       common first bug. <code>got_document</code> runs the instant you have a{" "}

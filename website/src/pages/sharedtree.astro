@@ -318,7 +318,7 @@ const rows = [
           moment keeps their edit: the record view is never a clobbering blob.
           It is also why a peer can read the record <em>mid-write</em> and see
           three of four keys updated. <code>Tree.runTransaction</code> would
-          prevent that; the typed-map layer has no answer for it yet. See{" "}
+          prevent that; the typed-map layer has nothing like it. See{" "}
           <a href="#gaps">below</a>.
         </p>
       </div>
@@ -337,8 +337,7 @@ const rows = [
         A typed-map document is not one structure. Each slot on the root holds
         a handle to a channel that converges on its own terms, and the field
         declaration names which terms. The Sudoku example is the clearest
-        case: four slots, four different answers to “what happens when two
-        clients touch this at once”. <a href="/foundations/topology"
+        case: four slots, each with its own merge rule. <a href="/foundations/topology"
           >Foundations · documents and handles</a
         > lays out that layout on its own terms, without the SharedTree
         comparison.
@@ -492,7 +491,7 @@ const rows = [
     <div class="st-table-inner">
       <h2 id="st-table-title">The typed-map layer, side by side</h2>
       <p class="st-table-intro">
-        The same axes, two answers. Read the bottom four rows together with the
+        Read the bottom four rows together with the
         top one: they are the same decision, seen from either end. The native
         facade is not a third column here.
       </p>

@@ -28,7 +28,7 @@ const focusNamesSnippet = sourceSnippet("guide-presence-focus-names");
       next Tuesday — long after it stopped being true.
     </p>
     <p>
-      Watershed's answer is a second system that runs alongside your channels,
+      For those, Watershed has a second system that runs alongside your channels,
       built for facts that shouldn't stick around.
       <strong>Ripples</strong> are the raw form: a message broadcast to every
       other client connected to this document right now, with no ordering
@@ -70,7 +70,7 @@ const focusNamesSnippet = sourceSnippet("guide-presence-focus-names");
     <SnippetBlock snippet={presenceEffectSnippet} />
     <div class="g-note">
       <p>
-        <strong>Two implementations, one API.</strong> Where the server can
+        <strong>Server presence when it can, heartbeats when it can't.</strong> Where the server can
         track each connection directly, it does: a late joiner gets the whole
         roster at once, and closing a tab removes that entry immediately.
         Where it can't, presence falls back to sending its own heartbeat over
@@ -127,7 +127,7 @@ const focusNamesSnippet = sourceSnippet("guide-presence-focus-names");
   </div>
 
   <div class="g-block">
-    <h3>Deepening: one highlight, built from two systems</h3>
+    <h3>Deepening: where permanent and temporary state meet</h3>
     <p>
       The highlight you see on a card is where the two systems meet. The
       note's id comes from the permanent channel: the document. Who's looking
