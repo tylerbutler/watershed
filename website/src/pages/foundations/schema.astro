@@ -83,8 +83,7 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
     <SnippetBlock snippet={textChildSnippet} />
     <p>
       <a href="/foundations/topology">The next sheet</a> covers what "handle"
-      really means here — the child map is a separate channel, not a branch of
-      one big tree.
+      really means here — the child map is a channel of its own.
     </p>
   </div>
 
@@ -125,7 +124,7 @@ const stampFnSnippet = sourceSnippet("foundations-schema-stamp");
     <SnippetBlock snippet={getFieldSnippet} />
     <div class="g-note">
       <p>
-        <strong>An error here is routine, not exceptional.</strong>{" "}
+        <strong>Errors here are routine.</strong>{" "}
         <code>Ok(None)</code> means the key just isn't set yet — completely
         normal for a field nobody's written to. <code>Error(Invalid)</code>{" "}
         means somebody wrote a value that doesn't decode as your type. Handle

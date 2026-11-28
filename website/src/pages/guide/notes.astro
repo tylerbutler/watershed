@@ -72,8 +72,8 @@ const addClickedSnippet = sourceSnippet("guide-notes-add-clicked");
     </p>
     <SnippetBlock snippet={addNoteSnippet} />
     <p>
-      <code>board</code> keeps the UI and the tests on the exact same write
-      function, not two separate copies of the same logic.
+      <code>board</code> gives the UI and the tests one shared write
+      function.
       If a test reimplemented the write instead of calling it, all that would
       prove is that the reimplementation agrees with itself. Step 06 depends on
       this.

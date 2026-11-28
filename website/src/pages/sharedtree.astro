@@ -161,7 +161,7 @@ const rows = [
         once for everything. Reads hand back a <code>Result</code>, because a
         peer really can write anything. What this layer does not get is
         atomicity, undo, or a schema upgrade. Those are listed{" "}
-        <a href="#gaps">further down</a>, not buried.
+        <a href="#gaps">further down</a>.
       </p>
       <div class="g-note">
         <p>
@@ -373,7 +373,7 @@ const rows = [
       </p>
       <div class="g-note">
         <p>
-          <strong>Nesting is indirection, not containment.</strong> A nested
+          <strong>A nested map is only a handle.</strong> A nested
           typed map, <code>schema.child_field("players")</code>, stores a
           handle, and the child is a peer channel, not a subtree of its parent.
           There is no cross-parent move, no operation that spans two channels,

@@ -272,7 +272,7 @@ export const practices: Practice[] = [
   },
   {
     id: "anchors-not-offsets",
-    title: "Anchors, not offsets",
+    title: "Track positions with anchors",
     step: "notes",
     theme: "conflicts",
     related: ["/structures/sequences"],
@@ -312,7 +312,7 @@ export const practices: Practice[] = [
     ],
     snippet: practiceSnippets["deterministic-death"],
     testNote:
-      "The same harness asserts that a dispatcher promotion arrives as a queue event, not an assignment, so it checks how recovery is reported, not just that it happens.",
+      "The same harness asserts that a dispatcher promotion arrives as a queue event, not an assignment, so it checks how recovery is reported, too.",
   },
 ];
 

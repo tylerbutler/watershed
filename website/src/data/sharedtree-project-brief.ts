@@ -16,9 +16,9 @@ function localSnippet(snippet: Snippet): Snippet {
 export const projectBriefRows: readonly ProjectBriefComparisonRow[] = [
   {
     id: "schema",
-    title: "A brief is an object, not a bag of fields.",
+    title: "A brief is a tree of objects.",
     explanation:
-      "Owner and schedule are nested objects; review is optional, and schedule.milestones is the only array. Fluid declares live node classes with SchemaFactory. Watershed declares typed properties and a Root(ProjectBrief); its constructors decode immutable Gleam values. The excerpts show the root, optional review, and nested schedule—the linked modules contain the remaining property declarations. This is native SharedTree, not a SharedSequence pretending to enforce the same nested schema.",
+      "Owner and schedule are nested objects; review is optional, and schedule.milestones is the only array. Fluid declares live node classes with SchemaFactory. Watershed declares typed properties and a Root(ProjectBrief); its constructors decode immutable Gleam values. The excerpts show the root, optional review, and nested schedule—the linked modules contain the remaining property declarations. This is native SharedTree, so the document itself enforces the nested schema.",
     fluid: [localSnippet(sourceSnippet("project-brief-fluid-schema"))],
     watershed: [localSnippet(sourceSnippet("project-brief-watershed-schema"))],
   },
