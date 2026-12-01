@@ -15,7 +15,7 @@
 #   docker run --rm -p 4500:4500 -v relay-data:/data/relay watershed-p2p-services \
 #     node tools/relay/server.mjs --port 4500 --host 0.0.0.0 --data /data/relay
 
-FROM ghcr.io/gleam-lang/gleam:v1.18.0-erlang-alpine AS build
+FROM ghcr.io/gleam-lang/gleam:v1.19.2-erlang-alpine AS build
 WORKDIR /app
 # `signet`, `spillway`, and `aquamarine` in gleam.toml are git dependencies
 # (see the comment there), so `gleam deps download` needs `git` on PATH —

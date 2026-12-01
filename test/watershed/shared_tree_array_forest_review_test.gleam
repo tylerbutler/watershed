@@ -2,7 +2,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import startest/expect
+import test_support/expect
 import watershed/canonical_json
 import watershed/tree/array_fixture
 import watershed/tree/array_forest_fixture

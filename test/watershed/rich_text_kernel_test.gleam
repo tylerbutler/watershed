@@ -1,5 +1,5 @@
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 import watershed/ot_client
 import watershed/rich_text
 import watershed/rich_text_kernel.{RichTextChanged, RichTextWireOperation} as kernel

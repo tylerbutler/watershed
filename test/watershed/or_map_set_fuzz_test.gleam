@@ -9,7 +9,7 @@ import lattice_maps/crdt
 import lattice_maps/or_map
 import lattice_sets/or_set
 import qcheck
-import startest/expect
+import test_support/expect
 import watershed/fuzz/kernel_fuzz.{
   type Command, type KernelModel, AddClient, Capabilities, ClientOperation,
   Deliver, Disconnect, KernelModel, OperationEntry, Reconnect, RollbackOperation,

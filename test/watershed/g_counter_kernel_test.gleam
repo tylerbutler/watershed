@@ -1,7 +1,7 @@
 import gleam/json
 import lattice_core/replica_id
 import lattice_counters/g_counter
-import startest/expect
+import test_support/expect
 import watershed/g_counter_kernel as kernel
 
 fn replica(name: String) -> replica_id.ReplicaId {

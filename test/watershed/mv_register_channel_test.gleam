@@ -9,7 +9,7 @@ import lattice_registers/mv_register
 import signet/types as token
 import spillway/message
 import spillway/types
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/handle
 import watershed/mv_register_kernel as mv

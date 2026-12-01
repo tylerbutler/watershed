@@ -4,7 +4,7 @@
 //// case is ported here as the TP1 acceptance oracle.
 
 import gleam/list as _
-import startest/expect
+import test_support/expect
 import watershed/json_ot.{
   type Component, type JsonValue, type Operation, Index, Key, Lft, NInt, Rgt,
   VArray, VNull, VNumber, VObject, VString,

@@ -2,28 +2,30 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import penlight/testing
 import simplifile
-import startest
-import startest/expect
-import startest/test_tree.{type TestTree}
+import test_support/expect
 import watershed/json_ot.{type JsonValue, VObject}
 import watershed/rich_text
 import watershed/rich_text/utf16
 
 const fixture_directory = "test/fixtures/shared_rich_text"
 
-pub fn rich_text_fixture_tests() -> TestTree {
+pub fn rich_text_fixture_test() -> Nil {
   let assert Ok(files) = simplifile.read_directory(fixture_directory)
   let files =
     files
     |> list.filter(string.ends_with(_, ".json"))
     |> list.sort(string.compare)
-  startest.describe(
-    "shared rich text oracle",
-    list.map(files, fn(file) {
-      startest.it(file, fn() { replay_fixture(file) })
-    }),
-  )
+  assert files != [] as "No rich text fixtures found"
+  let failures =
+    list.filter_map(files, fn(file) {
+      case testing.capture(fn() { replay_fixture(file) }) {
+        Ok(Nil) -> Error(Nil)
+        Error(message) -> Ok(#(file, message))
+      }
+    })
+  assert failures == []
 }
 
 pub fn normalization_and_malformed_input_test() -> Nil {

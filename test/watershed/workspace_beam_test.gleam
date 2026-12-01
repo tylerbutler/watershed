@@ -7,7 +7,7 @@ import gleam/list
 @target(erlang)
 import gleam/option.{Some}
 @target(erlang)
-import startest/expect
+import test_support/expect
 @target(erlang)
 import watershed/component
 @target(erlang)

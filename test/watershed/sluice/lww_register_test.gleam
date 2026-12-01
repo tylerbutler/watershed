@@ -7,7 +7,7 @@ import gleam/option.{None, Some}
 @target(erlang)
 import gleam/result
 @target(erlang)
-import startest/expect
+import test_support/expect
 @target(erlang)
 import watershed/lww_register_kernel as lww
 @target(erlang)

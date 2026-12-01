@@ -8,7 +8,7 @@ import lattice_core/replica_id
 import lattice_maps/crdt
 import lattice_maps/or_map
 import lattice_sets/or_set
-import startest/expect
+import test_support/expect
 import watershed/or_map_kernel as kernel
 
 fn fresh(name: String) -> kernel.OrMapState {

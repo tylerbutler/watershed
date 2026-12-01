@@ -107,8 +107,8 @@ function compileMarkdownSection(path, heading, fixture) {
 
 test("native gate selects both complete file suites and HTTP smokes", () => {
   assert.deepEqual(recipeCommands("shared-tree-test"), [
-    "gleam test --target erlang -- shared_tree git_storage facade_parity",
-    "gleam test --target javascript -- shared_tree git_storage facade_parity",
+    'for filter in shared_tree git_storage facade_parity; do gleam test --target erlang -- --filter "$filter" || exit; done',
+    'for filter in shared_tree git_storage facade_parity; do gleam test --target javascript -- --filter "$filter" || exit; done',
     "node smoke/shared_tree_storage.mjs",
     "node smoke/shared_tree_bootstrap.mjs",
     "node smoke/shared_tree_creation.mjs",
@@ -138,8 +138,8 @@ test("lifecycle acceptance runs the complete owned-service profile", () => {
 
 test("compression acceptance runs both native targets, corpus check, and live gate", () => {
   assert.deepEqual(recipeCommands("shared-tree-compression-interop"), [
-    "gleam test --target erlang -- shared_tree_compression shared_tree_runtime shared_tree_document_summary shared_tree_document_recovery",
-    "gleam test --target javascript -- shared_tree_compression shared_tree_runtime shared_tree_document_summary shared_tree_document_recovery",
+    'for filter in shared_tree_compression shared_tree_runtime shared_tree_document_summary shared_tree_document_recovery; do gleam test --target erlang -- --filter "$filter" || exit; done',
+    'for filter in shared_tree_compression shared_tree_runtime shared_tree_document_summary shared_tree_document_recovery; do gleam test --target javascript -- --filter "$filter" || exit; done',
     "node tools/shared-tree-oracle/compression.mjs check",
     "node tools/shared-tree-oracle/compression-interop.mjs interop --local-floodgate",
   ]);
@@ -179,8 +179,8 @@ test("manual compression gate captures its source before checking the corpus", (
 
 test("layout acceptance checks native creation before the owned-service matrix", () => {
   assert.deepEqual(recipeCommands("shared-tree-layout-interop"), [
-    "gleam test --target erlang -- shared_tree_creation git_storage facade_parity",
-    "gleam test --target javascript -- shared_tree_creation git_storage facade_parity",
+    'for filter in shared_tree_creation git_storage facade_parity; do gleam test --target erlang -- --filter "$filter" || exit; done',
+    'for filter in shared_tree_creation git_storage facade_parity; do gleam test --target javascript -- --filter "$filter" || exit; done',
     "node smoke/shared_tree_creation.mjs",
     "node tools/shared-tree-oracle/layout-interop.mjs",
   ]);
@@ -305,8 +305,8 @@ test("deep acceptance uses the same coordinator with 7500 schedules", () => {
 
 test("creation acceptance retains native checks and pinned-service proof", () => {
   assert.deepEqual(recipeCommands("shared-tree-create-interop"), [
-    "gleam test --target erlang -- shared_tree_creation git_storage facade_parity",
-    "gleam test --target javascript -- shared_tree_creation git_storage facade_parity",
+    'for filter in shared_tree_creation git_storage facade_parity; do gleam test --target erlang -- --filter "$filter" || exit; done',
+    'for filter in shared_tree_creation git_storage facade_parity; do gleam test --target javascript -- --filter "$filter" || exit; done',
     "node smoke/shared_tree_creation.mjs",
     "node tools/shared-tree-oracle/creation.mjs interop --local-floodgate",
   ]);

@@ -1,5 +1,5 @@
 import gleam/json
-import startest/expect
+import test_support/expect
 import watershed/two_p_set_kernel.{ElementAdded, ElementRemoved}
 
 fn expect_coherent(state: two_p_set_kernel.TwoPSetState) -> Nil {

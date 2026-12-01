@@ -5,7 +5,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import lattice_sets/g_set.{type GSet}
-import startest/expect
+import test_support/expect
 import watershed/tree/checked_test as checked
 
 import watershed/channel

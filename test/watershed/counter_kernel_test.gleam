@@ -1,4 +1,4 @@
-import startest/expect
+import test_support/expect
 import watershed/counter_kernel.{Increment, Incremented, PendingIncrement}
 
 fn ack(

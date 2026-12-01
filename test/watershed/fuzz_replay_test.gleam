@@ -23,7 +23,7 @@ import lattice_core/replica_id
 import lattice_registers/lww_register
 import qcheck
 import simplifile
-import startest/expect
+import test_support/expect
 import watershed/fuzz/claims_model
 import watershed/fuzz/counter_model
 import watershed/fuzz/directory_model

@@ -21,7 +21,7 @@ import spillway/message
 @target(erlang)
 import spillway/types
 @target(erlang)
-import startest/expect
+import test_support/expect
 @target(erlang)
 import watershed/channel
 @target(erlang)

@@ -8,7 +8,7 @@ import lattice_core/version_vector
 import lattice_maps/crdt
 import lattice_maps/or_map
 import lattice_sets/or_set
-import startest/expect
+import test_support/expect
 import watershed/or_map_set_leaf as leaf_adapter
 
 fn new_map(author: String) -> or_map.ORMap(String) {

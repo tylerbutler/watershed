@@ -3,7 +3,7 @@
 
 import gleam/json.{type Json}
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 import watershed/pact_map_kernel.{
   type PactMapState, Accept, Accepted, NoReaction, OweAccept, Pact, Pending, Set,
   UnexpectedAccept, WentAccepted, WentPending,

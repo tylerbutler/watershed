@@ -1,6 +1,6 @@
 import gleam/json
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 import watershed/component
 import watershed/component_runtime
 import watershed/dispatch

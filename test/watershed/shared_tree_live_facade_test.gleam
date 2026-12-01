@@ -2,7 +2,7 @@ import gleam/dict.{type Dict}
 @target(erlang)
 import gleam/erlang/process
 import gleam/option.{type Option, None, Some}
-import startest/expect
+import test_support/expect
 @target(javascript)
 import watershed as facade
 import watershed/tree as live

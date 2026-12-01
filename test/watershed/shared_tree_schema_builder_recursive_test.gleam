@@ -3,7 +3,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import simplifile
-import startest/expect
+import test_support/expect
 import watershed/json_ot
 import watershed/tree/schema
 import watershed/tree/schema_builder as builder

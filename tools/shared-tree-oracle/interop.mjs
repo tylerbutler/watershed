@@ -464,6 +464,14 @@ async function prepareAcceptance(runDirectory, log) {
 
 export function parseTestCount(output, target) {
   const plain = stripVTControlCharacters(output);
+  const penlight = [...plain.matchAll(
+    /^\s*(\d+) passed · (\d+) failed · \d+ ms · (?:coverage disabled|[\d.]+% coverage)\s*$/gm,
+  )].at(-1);
+  if (penlight) {
+    assert.equal(Number(penlight[2]), 0, `${target} corpus reported failures`);
+    assert(Number(penlight[1]) > 0, `${target} corpus executed zero tests`);
+    return Number(penlight[1]);
+  }
   const legacy = [...plain.matchAll(/(\d+)\s+tests?,\s+(\d+)\s+failures?/gi)].at(-1);
   if (legacy) {
     assert.equal(Number(legacy[2]), 0, `${target} corpus reported failures`);
@@ -479,7 +487,7 @@ export function parseTestCount(output, target) {
 
 export function corpusCommand(target) {
   assert(nativeTargets.includes(target), `Unknown native corpus target: ${target}`);
-  return ["test", "--target", target, "--", "shared_tree"];
+  return ["test", "--target", target, "--", "--filter", "shared_tree"];
 }
 
 export function failureDiagnostic(error) {

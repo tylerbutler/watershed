@@ -15,7 +15,7 @@ import lattice_maps/or_map
 import lattice_registers/lww_register
 import lattice_registers/mv_register
 import lattice_sets/or_set
-import startest/expect
+import test_support/expect
 import watershed/fuzz/kernel_fuzz.{
   type LogEntry, AddClient, Capabilities, ClientOperation, Deliver, Disconnect,
   KernelModel, OperationEntry, Reconnect, RollbackOperation, Sequence,

@@ -4,7 +4,7 @@
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 import watershed/fuzz/kernel_fuzz.{
   ClientOperation, Deliver, Disconnect, Sequence, Synchronize,
 }

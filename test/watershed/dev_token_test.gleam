@@ -6,7 +6,7 @@
 @target(erlang)
 import gleam/string
 @target(erlang)
-import startest/expect
+import test_support/expect
 
 @target(erlang)
 import watershed_beam

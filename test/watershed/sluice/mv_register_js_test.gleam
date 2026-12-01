@@ -5,7 +5,7 @@ import gleam/option.{Some}
 @target(javascript)
 import gleam/result
 @target(javascript)
-import startest/expect
+import test_support/expect
 @target(javascript)
 import watershed
 @target(javascript)

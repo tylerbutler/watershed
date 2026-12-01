@@ -1,7 +1,7 @@
 import gleam/json
 import gleam/list
 import gleam/string
-import startest/expect
+import test_support/expect
 import watershed/json_ot.{VArray, VObject, VString}
 import watershed/tree/codec_fixture
 import watershed/tree/fixtures

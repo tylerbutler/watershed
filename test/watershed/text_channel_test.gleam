@@ -2,7 +2,7 @@ import gleam/json
 import gleam/option.{None, Some}
 import lattice_core/replica_id
 import lattice_text/text.{type Text}
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/counter_kernel
 import watershed/text_kernel

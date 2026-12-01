@@ -1,7 +1,7 @@
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/crdt_core as core
 import watershed/crdt_sim as sim

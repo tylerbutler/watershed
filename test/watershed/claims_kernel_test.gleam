@@ -7,7 +7,7 @@
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{Some}
-import startest/expect
+import test_support/expect
 import watershed/claims_kernel.{
   type ClaimEvent, type ClaimOperation, type ClaimOutcome, type ClaimsState,
   type KernelError, type SubmitResult, Aborted, Accepted, AlreadyClaimed,
@@ -16,8 +16,7 @@ import watershed/claims_kernel.{
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Case-based helpers (startest's rescue wraps `let assert` in Ok(), which
-// breaks error-variant destructuring — see map_kernel_test).
+// Helpers for claim submission outcomes.
 // ─────────────────────────────────────────────────────────────────────────────
 
 fn submitted(

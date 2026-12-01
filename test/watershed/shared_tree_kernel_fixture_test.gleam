@@ -1,6 +1,6 @@
 import gleam/json
 import gleam/list
-import startest/expect
+import test_support/expect
 import watershed/json_ot.{
   type JsonValue, NInt, VArray, VNumber, VObject, VString,
 }

@@ -17,7 +17,7 @@ import gleam/json
 @target(javascript)
 import gleam/list
 @target(javascript)
-import startest/expect
+import test_support/expect
 
 @target(javascript)
 import watershed/channel

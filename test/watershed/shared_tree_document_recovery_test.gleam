@@ -13,7 +13,7 @@ import signet/types as token
 import simplifile
 import spillway/message
 import spillway/types
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/fluid_ids
 import watershed/id

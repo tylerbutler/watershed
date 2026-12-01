@@ -3,7 +3,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/crdt_core
 import watershed/fluid_ids

@@ -5,7 +5,7 @@ import gleam/option.{Some}
 @target(erlang)
 import gleam/result
 @target(erlang)
-import startest/expect
+import test_support/expect
 @target(erlang)
 import watershed/mv_register_kernel as mv
 @target(erlang)

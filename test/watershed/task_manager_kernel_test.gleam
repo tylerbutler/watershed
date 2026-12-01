@@ -2,7 +2,7 @@
 //// semantics from Fluid TaskManager.
 
 import gleam/option.{type Option, None, Some}
-import startest/expect
+import test_support/expect
 import watershed/task_manager_kernel.{
   type PendingOperation, type TaskManagerError, type TaskManagerEvent,
   type TaskManagerOperation, Abandon, Abandoned, Assigned, AssignedNow, Complete,

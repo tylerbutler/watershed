@@ -18,11 +18,9 @@
 //// 6. the channel really is reliable and unordered, and signaling carried
 ////    no document delta.
 ////
-//// This is not a `gleam test` case. startest's test body is `fn() -> Nil`
-//// with nowhere to return a promise, and every step here waits on the
-//// browser; a runner would score the assertions the moment the first
-//// `await` suspended. So it is a `run` that resolves to a report string,
-//// driven from outside the page. The deterministic fake-browser tests in
+//// This scenario requires a browser, not the Node test runtime. Its `run`
+//// resolves to a report string and is driven from outside the page.
+//// The deterministic fake-browser tests in
 //// `p2p_transport_js_test.gleam` are the ones in the normal suite.
 
 @target(javascript)

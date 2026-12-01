@@ -4,7 +4,7 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
-import startest/expect
+import test_support/expect
 import watershed/tree/checked_test as checked
 
 import lattice_core/replica_id

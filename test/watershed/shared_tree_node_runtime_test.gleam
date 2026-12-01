@@ -3,7 +3,7 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None, Some}
 import spillway/types
-import startest/expect
+import test_support/expect
 import watershed/fluid_ids
 import watershed/runtime_core
 import watershed/tree/identifier_fixture

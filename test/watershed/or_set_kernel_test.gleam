@@ -1,6 +1,6 @@
 import gleam/json
 import lattice_core/replica_id
-import startest/expect
+import test_support/expect
 import watershed/or_set_kernel.{ElementAdded, ElementRemoved}
 
 fn replica(name: String) -> replica_id.ReplicaId {
