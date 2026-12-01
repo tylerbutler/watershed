@@ -702,7 +702,11 @@ async function lwwMapLifecycle() {
       "LWWMap: late readiness succeeds on the relay alone");
     is(harness.lww_map_peer_count(late), 0, "LWWMap: the late client has no mesh peers");
     deep(entries(late), { independent: "kept" }, "LWWMap: removed keys stay absent on import");
-    deep(metadata(late), metadata(alpha), "LWWMap: imported timestamps and tombstones match");
+    const { replica_id: lateReplica, ...lateState } = metadata(late);
+    const { replica_id: alphaReplica, ...alphaState } = metadata(alpha);
+    is(typeof lateReplica, "string", "LWWMap: imported state retains a replica id");
+    is(lateReplica !== alphaReplica, true, "LWWMap: the late client retains its own replica id");
+    deep(lateState, alphaState, "LWWMap: imported timestamps and tombstones match");
     const oldTime = metadata(late).entries.find((entry) => entry.key === "absent").timestamp;
     is(harness.lww_map_set(late, "absent", "restored"), "",
       "LWWMap: the late client can restore a removed key");

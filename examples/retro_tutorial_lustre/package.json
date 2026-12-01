@@ -9,8 +9,8 @@
     "serve": "python3 -m http.server 8080"
   },
   "dependencies": {
-    "esbuild": "^0.28.1",
-    "phoenix": "^1.8.8"
+    "esbuild": "^0.28.2",
+    "phoenix": "^1.8.17"
   },
   "packageManager": "pnpm@11.13.1"
 }

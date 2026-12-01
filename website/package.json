@@ -42,18 +42,18 @@
     "test:snippet-config": "node scripts/snippet-config.test.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^5.2.8",
+    "@fontsource-variable/archivo": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
-    "astro": "^7.1.0",
+    "astro": "^7.4.13",
     "astro-tinylytics": "^0.1.0",
     "quill": "2.0.3",
-    "quill-cursors": "4.0.4",
+    "quill-cursors": "4.3.0",
     "rough-notation": "^0.5.1"
   },
   "devDependencies": {
-    "@types/node": "^24.13.3",
-    "puppeteer-core": "^25.3.0",
+    "@types/node": "^24.19.2",
+    "puppeteer-core": "^25.18.1",
     "typescript": "^7.0.2",
-    "wrangler": "^4.149.0"
+    "wrangler": "^4.168.0"
   }
 }
