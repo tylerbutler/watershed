@@ -9,7 +9,7 @@
 // never raw UTF-16 offsets.
 import { watershed } from "./demo/generated-runtime.ts";
 import { runtime } from "./demo/generated-runtime.ts";
-// The anchor bias enum lives in the sequence lattice SharedText is built on.
+// The anchor bias enum is defined in the sequence lattice SharedText is built on.
 import { bias } from "./demo/generated-runtime.ts";
 import { createSluiceRig, type RigClient } from "./demo/sluice-rig.ts";
 import {

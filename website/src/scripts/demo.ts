@@ -2000,7 +2000,7 @@ export function initDemo(): void {
   }
 
   // ── op flow animation ─────────────────────────────────────────────────────
-  // (Flow-dot rendering lives in the shared `flow` layer created above.)
+  // (Flow-dot rendering is in the shared `flow` layer created above.)
 
   // ── protocol: client → sequencer → broadcast ──────────────────────────────
 

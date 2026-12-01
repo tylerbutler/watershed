@@ -25,7 +25,7 @@ surveyor's ledger).
 | `--waterline` | `oklch(37% 0.095 240)` | blue ink: links, water linework, "converged" (10.2:1) |
 | `--hairline` / `--hairline-faint` | ink at 22% / 11% | rules, strata boundaries |
 
-Strategy: **Committed** — magenta carries the brand; white text on magenta
+Strategy: **Committed** — magenta is the brand color; white text on magenta
 fills; no other hues. Semantics are strict: magenta = pending/unverified,
 ink = sequenced/confirmed, waterline = linework and links.
 
