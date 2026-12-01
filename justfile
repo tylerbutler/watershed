@@ -440,11 +440,16 @@ clean:
     trellis run clean
 
 # Full validation workflow
-ci: format lint test build
+ci: lint test build
 
 alias pr := ci
 
 # === DEPENDENCIES ===
+
+# Check both release products against the root licence and vulnerability policy.
+audit-check:
+    licence_audit check --vulns=true --config=gleam.toml --manifest=manifest.toml
+    licence_audit check --vulns=true --config=gleam.toml --manifest=watershed_lustre/manifest.toml
 
 # Install dependencies
 deps: _deps-gleam _deps-live-js _deps-bundles

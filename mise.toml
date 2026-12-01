@@ -1,8 +1,8 @@
 [tools]
-erlang = "latest"
+erlang = "29.1.2"
 gleam = "1.18"
 rebar = "3.27.1"
 "github:tylerbutler/trellis" = "1.0.0"
 "github:tylerbutler/code-map" = "0.0.2"
-"github:tylerbutler/license_audit" = "latest"
-just = "latest"
+"github:tylerbutler/licence_audit" = "v0.11.1"
+just = "1.59.0"

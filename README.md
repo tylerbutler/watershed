@@ -632,3 +632,42 @@ For source navigation, `code-map --root . overview` lists repository areas,
 current source; they do not require an application or website build.
 
 To build or deploy the website, see [`website/README.md`](website/README.md).
+
+### CI and releases
+
+Pull requests and pushes to `main` run workspace formatting and invariant
+checks, target-aware builds and tests, compile-fail fixtures, example bundles,
+and dependency audits. `just lint` checks formatting without rewriting files;
+`just audit-check` checks the two release products' locked Hex dependencies
+against the root licence policy and high-or-critical vulnerability findings.
+It does not audit the separate npm/example/oracle dependency trees.
+
+The existing SharedTree source/profile checks and required-browser website
+checks run alongside general CI. The website gate builds the site and checks
+its generated snippets. Live service interoperability, restart scenarios,
+WebRTC smokes, and deep fuzz runs remain separate, explicitly invoked gates;
+general CI does not replace them.
+
+When unreleased fragments reach `main`, the release workflow creates or
+updates `release/pending`. Trellis prepares the versions and changelogs for
+review. Merging that PR reruns general CI, SharedTree acceptance, and website
+checks on the exact merge commit. Only after they pass does the publishing
+job create package tags and GitHub Releases. Releases remain **git-only**:
+Watershed and `watershed_lustre` are never published to Hex, and examples and
+tooling remain excluded from releases. No release is created on an ordinary
+push or on closing an unmerged PR.
+
+To enable release PR creation, install a GitHub App on this repository with
+**Contents: Read and write** and **Pull requests: Read and write** permissions,
+then configure repository secrets `RELEASE_APP_ID` and
+`RELEASE_APP_PRIVATE_KEY`. The App must be allowed to update `release/pending`;
+it does not need to bypass `main` protections. Its token is scoped to this
+repository and the release PR job, so App-created PRs receive normal CI events.
+Publishing uses the job's `GITHUB_TOKEN` with Contents write access, not an
+App token or Hex credentials.
+
+Without fragments, the release workflow does nothing. With fragments but
+missing App credentials, it fails with a setup error. Validation failures
+block publishing rather than being skipped. Rerun a failed publishing workflow
+after resolving its cause; Trellis reuses existing tags/releases and rejects
+conflicting immutable tags.

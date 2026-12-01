@@ -6,18 +6,24 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: shared-tree-interop
+  cancel-in-progress: false
+
 jobs:
   interoperability:
     name: SharedTree interoperability
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v3
-      - uses: extractions/setup-just@v3
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # jdx/mise-action@v3
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: "11.13.1"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
           cache: npm
@@ -49,7 +55,7 @@ jobs:
         run: just shared-tree-alias-interop
       - name: Preserve interoperability evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: shared-tree-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           include-hidden-files: true
