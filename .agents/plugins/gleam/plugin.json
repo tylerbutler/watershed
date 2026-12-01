@@ -1,0 +1,17 @@
+{
+  "name": "gleam",
+  "description": "Gleam development skills: code review against the official conventions guide, and generated reference docs",
+  "version": "0.1.0",
+  "author": {
+    "name": "Tyler Butler"
+  },
+  "keywords": [
+    "gleam",
+    "review",
+    "docs",
+    "conventions",
+    "beam",
+    "erlang"
+  ],
+  "skills": "skills/"
+}

@@ -1,0 +1,16 @@
+{
+  "extraKnownMarketplaces": {
+    "apm-p-a17ce704": {
+      "source": {
+        "source": "directory",
+        "path": "./.agents/plugins"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "fp@apm-p-a17ce704": true,
+    "gleam@apm-p-a17ce704": true,
+    "ponytail@apm-p-a17ce704": true,
+    "superpowers@apm-p-a17ce704": true
+  }
+}

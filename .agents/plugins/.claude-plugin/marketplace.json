@@ -1,0 +1,24 @@
+{
+  "name": "apm-p-a17ce704",
+  "owner": {
+    "name": "APM"
+  },
+  "plugins": [
+    {
+      "name": "fp",
+      "source": "./fp"
+    },
+    {
+      "name": "gleam",
+      "source": "./gleam"
+    },
+    {
+      "name": "ponytail",
+      "source": "./ponytail"
+    },
+    {
+      "name": "superpowers",
+      "source": "./superpowers"
+    }
+  ]
+}
