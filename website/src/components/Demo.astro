@@ -2488,7 +2488,10 @@ const PICKER_CELLS = [
     max-width: 62ch;
   }
 
+  /* The tooltip anchors to the whole toggle, which starts at the content edge,
+     so its width can be bounded by the viewport and stay on screen. */
   .field-notes-toggle {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-sm);
@@ -2503,7 +2506,6 @@ const PICKER_CELLS = [
   }
 
   .field-note-tip {
-    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 0.55rem;
@@ -2525,7 +2527,7 @@ const PICKER_CELLS = [
     z-index: var(--z-toast);
     left: 0;
     bottom: calc(100% + 0.65rem);
-    width: min(18rem, calc(100vw - 2rem));
+    width: min(18rem, calc(100vw - 2 * var(--content-pad)));
     padding: 0.7rem 0.85rem;
     border: 1px solid var(--ink);
     background: var(--bg);

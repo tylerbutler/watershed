@@ -304,6 +304,7 @@ export function initSequenceDemo() {
         routeEl.append(st);
       }
       st.style.transform = `translate(${xAt(i) - 8}px, ${yAt(i) - 8}px)`;
+      st.style.maxWidth = `calc(100% - ${xAt(i) - 8}px)`;
       const no = st.querySelector("[data-station-no]");
       if (no) no.textContent = String(i + 1);
       st.classList.toggle("pending", client.pending.includes("st:" + name));

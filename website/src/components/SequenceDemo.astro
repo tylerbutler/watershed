@@ -315,7 +315,11 @@ const actions = [
     top: 0;
     left: 0;
     display: flex;
-    align-items: center;
+    /* Baseline, not center: when a long name wraps on a narrow card, the dot
+       and number stay on its first line, on the river. The script caps each
+       station's width by its own offset, so the name wraps instead of
+       widening the page. */
+    align-items: baseline;
     gap: 0.45rem;
     transition: transform 450ms var(--ease-out-quart);
     will-change: transform;
@@ -351,7 +355,7 @@ const actions = [
     font-size: 0.85rem;
     color: var(--waterline);
     font-weight: 600;
-    white-space: nowrap;
+    text-align: start;
     cursor: pointer;
   }
 

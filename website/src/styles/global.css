@@ -122,6 +122,9 @@ samp {
   font-family: var(--font-mono);
   font-variant-ligatures: contextual;
   font-feature-settings: "calt" 1;
+  /* Long identifiers and paths break before they push a phone screen wide.
+     Preformatted blocks keep scrolling: `white-space: pre` never wraps. */
+  overflow-wrap: anywhere;
 }
 
 ::selection {
@@ -249,12 +252,19 @@ samp {
   color: var(--muted);
 }
 
-/* file chip: where the code goes */
+/* file chip: where the code goes. SnippetBlock renders it in reading columns,
+   on the landing page, and on demo pages, so the chip itself is not scoped to
+   .doc-body; only its reading-column spacing is. */
 .doc-body .g-file {
+  margin: var(--space-lg) 0 calc(-1 * var(--space-xs));
+}
+
+.g-file {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  margin: var(--space-lg) 0 calc(-1 * var(--space-xs));
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0.28rem 0.6rem;
   border: 1px solid var(--hairline);
   background: var(--surface);
@@ -263,24 +273,24 @@ samp {
   color: var(--ink);
 }
 
-.doc-body a.g-file {
+a.g-file {
   text-decoration: none;
   transition:
     color var(--dur-feedback) var(--ease-out-quart),
     border-color var(--dur-feedback) var(--ease-out-quart);
 }
 
-.doc-body a.g-file:hover {
+a.g-file:hover {
   color: var(--overprint-deep);
   border-color: var(--overprint);
 }
 
-.doc-body a.g-file:focus-visible {
+a.g-file:focus-visible {
   outline: 2px solid var(--overprint);
   outline-offset: 2px;
 }
 
-.doc-body .g-file::before {
+.g-file::before {
   content: "▸";
   color: var(--overprint);
 }

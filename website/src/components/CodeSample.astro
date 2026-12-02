@@ -103,23 +103,9 @@ const sample = standaloneSnippets["homepage-beam"];
     min-width: 0;
   }
 
+  /* The chip itself is styled globally; here it only needs its spacing. */
   .code-figure :global(.g-file) {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
     margin-bottom: var(--space-sm);
-    padding: 0.28rem 0.6rem;
-    border: 1px solid var(--hairline);
-    background: var(--surface);
-    font-family: var(--font-mono);
-    font-size: var(--text-annot);
-    color: var(--ink);
-    text-decoration: none;
-  }
-
-  .code-figure :global(.g-file::before) {
-    content: "▸";
-    color: var(--overprint);
   }
 
   .code-figure :global(.g-code) {
