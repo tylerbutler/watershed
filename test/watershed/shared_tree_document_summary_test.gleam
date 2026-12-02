@@ -8,7 +8,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import spillway/types as spillway_types
-import startest/expect
+import test_support/expect
 import watershed/canonical_json
 import watershed/channel
 import watershed/fluid_ids

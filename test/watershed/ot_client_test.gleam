@@ -5,7 +5,7 @@
 //// guarantees.
 
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 import watershed/ot_client.{Idle, InFlight, InFlightAndBuffered, LogEntry}
 
 // ─────────────────────────────────────────────────────────────────────────────

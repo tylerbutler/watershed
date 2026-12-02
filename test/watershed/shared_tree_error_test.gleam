@@ -1,5 +1,5 @@
 import gleam/option.{Some}
-import startest/expect
+import test_support/expect
 @target(javascript)
 import watershed as facade
 import watershed/runtime_core as core

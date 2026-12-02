@@ -1,5 +1,5 @@
 import gleam/option.{Some}
-import startest/expect
+import test_support/expect
 
 import watershed/tree/compression_fixture
 

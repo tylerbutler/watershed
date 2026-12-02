@@ -1,7 +1,7 @@
 import gleam/float
 import gleam/json
 import gleam/order
-import startest/expect
+import test_support/expect
 
 import watershed/canonical_json
 import watershed/json_ot.{

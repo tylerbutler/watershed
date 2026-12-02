@@ -12,12 +12,9 @@
 //// just integration-run-js
 //// ```
 ////
-//// **Why this is not a `gleam test` case.** startest's `TestBody` is
-//// `fn() -> Nil` (`startest/test_case`), with nowhere to return a promise, so a
-//// runner would report a pass the moment the first `await` suspended — every
-//// assertion here would be scored before it ran. So the suite is a `main` that
-//// exits 0 or 1, driven by `smoke/run.mjs`, which is also where the `WebSocket`
-//// global the Phoenix client needs comes from.
+//// This suite requires a live server and a WebSocket global. It runs as a
+//// separate `main` that exits 0 or 1, driven by `smoke/run.mjs`. That harness
+//// supplies the WebSocket global that the Phoenix client needs.
 ////
 //// Every scenario builds a **fresh document with fresh clients**. A wedged
 //// client stays wedged, so sharing one across scenarios would make everything

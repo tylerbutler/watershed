@@ -11,7 +11,7 @@ import lattice_registers/lww_register
 import signet/types as token
 import spillway/message
 import spillway/types
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/fluid_ids
 import watershed/handle

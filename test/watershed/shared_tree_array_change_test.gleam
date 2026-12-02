@@ -2,7 +2,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import startest/expect
+import test_support/expect
 import watershed/fluid_ids
 import watershed/tree/array_change_fixture
 import watershed/tree/array_fixture

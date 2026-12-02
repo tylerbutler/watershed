@@ -2,7 +2,7 @@ import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import lattice_core/replica_id
-import startest/expect
+import test_support/expect
 import watershed/pn_counter_kernel.{Update, Updated}
 
 fn replica(name: String) -> replica_id.ReplicaId {

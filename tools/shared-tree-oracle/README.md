@@ -471,6 +471,10 @@ source, runs `just shared-tree-test`, then selects `source.test.mjs`,
 `generate.test.mjs`, and `gates.test.mjs`. This named validator boundary does
 not claim that the complete Node service inventory runs in native CI.
 
+The native gate runs the full Erlang suite in one Penlight invocation to avoid
+repeating project preparation. JavaScript keeps the focused `shared_tree`,
+`git_storage`, and `facade_parity` selections.
+
 `.github/workflows/shared-tree-interop.yml` runs only by manual dispatch. Its
 `SharedTree interoperability` job prepares and verifies source, builds both
 native targets, creates the genuine `.output/source/source-smoke.json` capture,
@@ -488,7 +492,7 @@ check.
 
 | Local command | Scope |
 | --- | --- |
-| `just shared-tree-test` | Native suites and HTTP smokes on both targets. |
+| `just shared-tree-test` | Full Erlang suite, focused JavaScript suites, and HTTP smokes on both targets. |
 | `npm --prefix tools/shared-tree-oracle test` | Oracle/report/recipe tests. |
 | `just shared-tree-oracle-check` | Regenerate from the pinned source and compare committed fixtures. |
 | `just shared-tree-compression-interop` | Focused native suites on both targets, extension-corpus check, and twelve default-setting live cells. |
@@ -1012,8 +1016,8 @@ After installing and preparing the pinned source:
 ```sh
 just shared-tree-oracle
 just shared-tree-oracle-check
-gleam test --target erlang -- --test-name-filter=shared_tree
-gleam test --target javascript -- --test-name-filter=shared_tree
+gleam test --target erlang -- --filter shared_tree
+gleam test --target javascript -- --filter shared_tree
 ```
 
 `generate` produces all 46 named cases under `test/fixtures/shared_tree/cases/`
@@ -1649,8 +1653,8 @@ two-way compatibility, and normalized persisted schemas.
 npm --prefix tools/shared-tree-oracle run source:verify
 node --input-type=module -e 'import { runSource } from "./tools/shared-tree-oracle/source.mjs"; await runSource("tools/shared-tree-oracle/.output/schema-authoring", { corpus: true });'
 cp tools/shared-tree-oracle/.output/schema-authoring/schema-authoring.json test/fixtures/shared_tree/schema-authoring.json
-gleam test --target erlang -- shared_tree_schema_builder
-gleam test --target javascript -- shared_tree_schema_builder
+gleam test --target erlang -- --filter shared_tree_schema_builder
+gleam test --target javascript -- --filter shared_tree_schema_builder
 ```
 
 Repeat the capture and compare it with the committed fixture:

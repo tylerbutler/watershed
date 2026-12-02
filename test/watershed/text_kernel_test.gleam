@@ -3,7 +3,7 @@ import gleam/json
 import gleam/option.{None, Some}
 import lattice_core/replica_id
 import lattice_sequence/sequence.{After, Before}
-import startest/expect
+import test_support/expect
 import watershed/text_kernel
 
 fn new_a() -> text_kernel.TextState {

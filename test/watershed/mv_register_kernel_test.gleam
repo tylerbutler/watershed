@@ -3,7 +3,7 @@ import gleam/list
 import gleam/result
 import lattice_core/replica_id
 import lattice_registers/mv_register
-import startest/expect
+import test_support/expect
 import watershed/mv_register_kernel as mv
 
 // docs:snippet-start mv-register-concurrent-resolution

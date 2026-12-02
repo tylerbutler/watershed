@@ -5,7 +5,7 @@ import lattice_core/replica_id
 import lattice_maps/crdt
 import lattice_maps/lww_map
 import lattice_registers/lww_register
-import startest/expect
+import test_support/expect
 import watershed/lww_clock
 import watershed/lww_map_kernel as kernel
 

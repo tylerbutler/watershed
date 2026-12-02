@@ -2,7 +2,7 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import startest/expect
+import test_support/expect
 
 import watershed/channel
 import watershed/or_map_kernel

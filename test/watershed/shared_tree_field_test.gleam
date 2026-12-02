@@ -1,6 +1,6 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import startest/expect
+import test_support/expect
 import watershed/fluid_ids
 import watershed/tree/forest
 import watershed/tree/optional_field

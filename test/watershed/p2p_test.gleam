@@ -1,5 +1,5 @@
 import gleam/list
-import startest/expect
+import test_support/expect
 
 import watershed/channel
 import watershed/or_map_kernel

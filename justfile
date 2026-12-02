@@ -34,8 +34,7 @@ test: _test-gleam _test-js _test-compile-fail _test-website-snippets
 
 # Every member with a `test/` directory, each on the target its own gleam.toml
 # pins. This covers the Lustre bindings package (grapheme diff, UTF-16 offset
-# conversion — gleeunit, because startest pins gleam_stdlib < 1.0 while lustre
-# is on 1.x) and the app-level example suites, which are gleeunit on the JS
+# conversion) and the app-level example suites, which are gleeunit on the JS
 # target driven by the in-memory sluice, so they need no server and no browser.
 # Suite-less packages are excluded in gleam.toml; everything else is automatic.
 _test-gleam:
@@ -178,13 +177,12 @@ alias website-snippets := snippets
 # default (see test/watershed/fuzz/README.md). Set FUZZ_SEED to pin a
 # specific seed for a reproducible deep run.
 fuzz:
-    FUZZ_ITERATIONS=5000 gleam test
+    FUZZ_ITERATIONS=5000 gleam test -- --timeout 3600000
 
 # Real-browser WebRTC smoke: two `crdt_core` peers connect over an actual
 # `RTCPeerConnection` data channel through an in-memory signaling adapter and
 # converge, with no server of any kind. Not part of `just test`: it needs a
-# browser, and it is a promise-driven scenario with nowhere to return from a
-# startest case (same reason as the live JS suite). The deterministic
+# browser and its browser-specific harness. The deterministic
 # fake-RTCPeerConnection tests that *are* in the suite cover the same
 # transport; this proves the FFI against a real one. `gleam test` here is the
 # build step for the harness module. Skips with an explicit message, and exit
@@ -263,8 +261,8 @@ shared-tree-codec-interop:
 
 # Native corpus, facade/storage coverage, and owned HTTP smokes; no live service.
 shared-tree-test:
-    gleam test --target erlang -- shared_tree git_storage facade_parity
-    gleam test --target javascript -- shared_tree git_storage facade_parity
+    gleam test --target erlang
+    for filter in shared_tree git_storage facade_parity; do gleam test --target javascript -- --filter "$filter" || exit; done
     node smoke/shared_tree_storage.mjs
     node smoke/shared_tree_bootstrap.mjs
     node smoke/shared_tree_creation.mjs
@@ -275,8 +273,8 @@ shared-tree-interop:
 
 # Inbound runtime compression, chunking, persistence, and live collaboration.
 shared-tree-compression-interop:
-    gleam test --target erlang -- shared_tree_compression shared_tree_runtime shared_tree_document_summary shared_tree_document_recovery
-    gleam test --target javascript -- shared_tree_compression shared_tree_runtime shared_tree_document_summary shared_tree_document_recovery
+    for filter in shared_tree_compression shared_tree_runtime shared_tree_document_summary shared_tree_document_recovery; do gleam test --target erlang -- --filter "$filter" || exit; done
+    for filter in shared_tree_compression shared_tree_runtime shared_tree_document_summary shared_tree_document_recovery; do gleam test --target javascript -- --filter "$filter" || exit; done
     node tools/shared-tree-oracle/compression.mjs check
     node tools/shared-tree-oracle/compression-interop.mjs interop --local-floodgate
 
@@ -286,8 +284,8 @@ shared-tree-interop-deep:
 
 # Both native creators and HTTP failure cases; no upstream SDK or live service.
 shared-tree-create-test:
-    gleam test --target erlang -- shared_tree_creation git_storage facade_parity
-    gleam test --target javascript -- shared_tree_creation git_storage facade_parity
+    for filter in shared_tree_creation git_storage facade_parity; do gleam test --target erlang -- --filter "$filter" || exit; done
+    for filter in shared_tree_creation git_storage facade_parity; do gleam test --target javascript -- --filter "$filter" || exit; done
     node smoke/shared_tree_creation.mjs
 
 # Native-created documents, fresh JS/BEAM/upstream readers, and continuation.
@@ -304,14 +302,14 @@ shared-tree-lifecycle-interop:
 
 # Kill native writers, restore disk checkpoints on either target, and continue.
 shared-tree-recovery-interop:
-    gleam test --target erlang -- shared_tree_document_recovery shared_tree_recovery
-    gleam test --target javascript -- shared_tree_document_recovery shared_tree_recovery
+    for filter in shared_tree_document_recovery shared_tree_recovery; do gleam test --target erlang -- --filter "$filter" || exit; done
+    for filter in shared_tree_document_recovery shared_tree_recovery; do gleam test --target javascript -- --filter "$filter" || exit; done
     node tools/shared-tree-oracle/recovery-interop.mjs
 
 # Publish aliases, race upstream claims, reconnect, and reload native summaries.
 shared-tree-alias-interop:
-    gleam test --target erlang -- shared_tree_runtime shared_tree_client facade_parity
-    gleam test --target javascript -- shared_tree_runtime shared_tree_client facade_parity
+    for filter in shared_tree_runtime shared_tree_client facade_parity; do gleam test --target erlang -- --filter "$filter" || exit; done
+    for filter in shared_tree_runtime shared_tree_client facade_parity; do gleam test --target javascript -- --filter "$filter" || exit; done
     node smoke/shared_tree_bootstrap.mjs
     node tools/shared-tree-oracle/alias-interop.mjs
 

@@ -5,7 +5,7 @@ import gleam/json
 @target(erlang)
 import gleam/option.{None, Some}
 @target(erlang)
-import startest/expect
+import test_support/expect
 @target(erlang)
 import watershed/or_map_kernel as kernel
 @target(erlang)

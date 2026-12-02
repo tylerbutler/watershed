@@ -2,7 +2,7 @@ import gleam/dynamic/decode
 import gleam/json
 import lattice_core/replica_id
 import lattice_sequence/sequence
-import startest/expect
+import test_support/expect
 import watershed/sequence_kernel
 
 fn new_a() -> sequence_kernel.SequenceState {

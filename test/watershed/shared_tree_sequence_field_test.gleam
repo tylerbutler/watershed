@@ -5,7 +5,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/result
 import gleam/string
-import startest/expect
+import test_support/expect
 import watershed/fluid_ids
 import watershed/json_ot
 import watershed/tree/array_fixture

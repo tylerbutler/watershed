@@ -4,7 +4,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import lattice_core/replica_id
-import startest/expect
+import test_support/expect
 import watershed/fuzz/kernel_fuzz.{
   type Command, type KernelModel, AddClient, Capabilities, ClientOperation,
   Deliver, Disconnect, KernelModel, LeaveEntry, OperationEntry, Reconnect,

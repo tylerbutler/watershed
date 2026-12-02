@@ -1,5 +1,5 @@
-import startest
+import penlight
 
 pub fn main() -> Nil {
-  startest.run(startest.default_config())
+  penlight.main()
 }

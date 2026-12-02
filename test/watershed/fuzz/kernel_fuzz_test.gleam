@@ -9,7 +9,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import qcheck
 import simplifile
-import startest/expect
+import test_support/expect
 import watershed/fuzz/kernel_fuzz.{
   type KernelModel, Capabilities, ClientOperation, Deliver, Disconnect,
   KernelModel, Reconnect, Sequence, Synchronize,

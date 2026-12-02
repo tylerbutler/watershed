@@ -15,7 +15,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import startest/expect
+import test_support/expect
 
 import signet/types as token
 import spillway/message

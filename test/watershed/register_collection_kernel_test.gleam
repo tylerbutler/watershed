@@ -2,7 +2,7 @@
 //// ConsensusRegisterCollection behaviors into explicit pure-kernel steps.
 
 import gleam/json.{type Json}
-import startest/expect
+import test_support/expect
 import watershed/register_collection_kernel.{
   type Register, type RegisterEvent, type RegisterState, type WriteOperation,
   Atomic, AtomicChanged, Lww, Register, VersionChanged, VersionedValue, Write,

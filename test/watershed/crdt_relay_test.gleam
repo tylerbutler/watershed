@@ -21,7 +21,7 @@ import watershed/tree/checked_test as checked
 import gleam/int
 import gleam/list
 import gleam/string
-import startest/expect
+import test_support/expect
 
 import watershed/channel
 import watershed/crdt_core

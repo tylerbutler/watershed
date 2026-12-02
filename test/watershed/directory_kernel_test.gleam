@@ -1,7 +1,7 @@
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 import watershed/directory_kernel.{
   type DirectoryEvent, type DirectoryOperation, type DirectoryState,
   type SequencedMeta, Cleared, CreateSubDirectory, Delete, DeleteSubDirectory,
@@ -11,8 +11,7 @@ import watershed/directory_kernel.{
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
-// Case-based helpers instead of `let assert`: startest's rescue mechanism
-// wraps `let assert` values in `Ok()`, breaking error-variant destructuring.
+// Helpers report the expected kernel outcome when an operation fails.
 
 fn local(
   r: Result(

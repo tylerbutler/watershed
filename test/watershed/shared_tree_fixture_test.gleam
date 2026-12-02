@@ -3,7 +3,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/json_ot.{
   type JsonValue, NInt, VArray, VBool, VNumber, VObject, VString,

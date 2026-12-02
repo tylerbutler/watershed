@@ -30,10 +30,7 @@ lattice_text = ">= 2.0.0 and < 3.0.0"
 # Pinned to commits, not `main`. A branch ref is not a pin: every package that
 # resolves fresh (each example carries its own manifest) picked up whatever
 # `main` was that day, which is how the examples drifted onto incompatible
-# revisions of these packages and stopped building. `aquamarine` in particular
-# cannot move past this commit while `startest` is a dev-dependency — newer
-# aquamarine pulls `collie >= 3.0`, which needs `gleam_stdlib >= 1.0`, and
-# `startest` -> `bigben` caps stdlib below 1.0. Bump these deliberately.
+# revisions of these packages and stopped building. Bump these deliberately.
 # Keep Signet aligned with Spillway's pinned dependency.
 signet = { git = "https://github.com/tylerbutler/signet", ref = "367643f8e95c0756dbb3605cfbec44f1090f25bc" }
 spillway = { git = "https://github.com/tylerbutler/spillway", ref = "49549eb65f67460d10d3bad2f8a35c3d3aafb050" }
@@ -41,7 +38,7 @@ aquamarine = { git = "https://github.com/tylerbutler/aquamarine", ref = "45451e8
 gluegun = { git = "https://github.com/tylerbutler/gluegun.git", ref = "532af1ac0308ff93c8a957467dbb638859593c93" }
 
 [dev-dependencies]
-startest = ">= 0.8.0 and < 1.0.0"
+penlight = ">= 0.3.0 and < 0.4.0"
 qcheck = ">= 1.0.0 and < 2.0.0"
 simplifile = ">= 2.5.0 and < 3.0.0"
 envoy = ">= 1.0.0 and < 2.0.0"

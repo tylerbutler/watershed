@@ -29,7 +29,7 @@ import gleam/list
 import gleam/set.{type Set}
 import gleam/string
 import simplifile
-import startest/expect
+import test_support/expect
 
 /// One channel kind and the names each facade must expose for it.
 type Kind {
