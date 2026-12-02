@@ -89,6 +89,15 @@ sections themselves get plain headings — no per-section eyebrows.
   The dashed pending contour fades in instead (its dash pattern replaces the
   draw-in dasharray). Under reduced motion the hero zeroes its delays so the
   whole field lands at once.
+- **Live sequencing** (`hero-sequence.js`): while the hero is in view, the
+  pending contour gets sequenced on a loop: after ~3.6s its dashes close and
+  it turns terrain brown with the next SN (`SN 1141`, then `1142`, …), holds
+  ~2.6s, settles into the field as a regular contour, and a new dashed
+  pending edit fades in. Timers count only active time (in view, tab shown,
+  not paused). A **Pause motion** control (`.field-pause`, lower-right of the
+  hero) stops both the sequencing and the drift, since endless motion beside
+  text needs a stop (WCAG 2.2.2). It stays hidden without JS and under
+  reduced motion, where the pending line is static.
 - After draw-in the contour field keeps flexing slowly (`hero-drift.js`):
   path geometry is re-derived from the shared generator
   (`contour-field.js`) with a two-frequency ~5px vertical drift, amplitude

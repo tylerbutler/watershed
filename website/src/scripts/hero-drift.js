@@ -33,6 +33,7 @@ export function initHeroDrift() {
     const dt = now - last;
     if (dt < FRAME_MS) return;
     last = now;
+    if (field.dataset.paused === "true") return; // Pause motion holds the field
     t += Math.min(dt, 100) / 1000;
     const amp = Math.min(t / RAMP_S, 1);
     for (let i = 0; i < paths.length; i++) {
