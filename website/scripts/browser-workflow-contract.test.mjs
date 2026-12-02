@@ -12,7 +12,7 @@ const mise = readFileSync(
 );
 
 test("website browser workflow provides Chrome and runs the required gate", () => {
-  assert.match(mise, /^gleam = "1\.18"$/m);
+  assert.match(mise, /^gleam = "1\.19"$/m);
   assert.match(workflow, /jdx\/mise-action@v3/);
   assert.doesNotMatch(workflow, /gleam-lang\/setup-gleam/);
   assert.doesNotMatch(workflow, /^\s*install_args:/m);

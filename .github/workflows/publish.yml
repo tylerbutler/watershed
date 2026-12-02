@@ -1,0 +1,116 @@
+name: Publish git-only release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Verify merged release
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'release/pending'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      # Squash merges do not retain the PR head in main's ancestry.
+      - name: Fetch release PR history
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+      - name: Verify release revision and metadata
+        shell: python
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+          import tomllib
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          def manifest(revision, path):
+              return tomllib.loads(git("show", f"{revision}:{path}"))
+
+          def version(package):
+              value = package["version"]
+              if re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", value) is None:
+                  raise ValueError(f"Expected a stable version, got {value!r}")
+              return tuple(map(int, value.split(".")))
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as source:
+              pr = json.load(source)["pull_request"]
+          revision = os.environ["GITHUB_SHA"]
+          if git("rev-parse", "HEAD") != revision or pr["merge_commit_sha"] != revision:
+              raise ValueError("Checkout is not the release PR merge commit")
+          base = git("merge-base", pr["base"]["sha"], pr["head"]["sha"])
+          config = manifest("HEAD", "gleam.toml")
+          if config["tools"]["trellis"]["publish"]["lifecycle"]["default"] != "git_only":
+              raise ValueError("Releases must remain git-only")
+          bumped = set()
+          for name, path in (("watershed", "gleam.toml"), ("watershed_lustre", "watershed_lustre/gleam.toml")):
+              before = manifest(base, path)
+              after = manifest("HEAD", path)
+              if after["name"] != name or after["version"] != manifest(pr["head"]["sha"], path)["version"]:
+                  raise ValueError(f"Unexpected merged release manifest: {path}")
+              if version(after) < version(before):
+                  raise ValueError(f"Release would downgrade {name}")
+              if version(after) > version(before):
+                  bumped.add(name)
+          deleted = git("diff", "--name-only", "--diff-filter=D", base, "HEAD", "--", ".changes/unreleased/*.toml").splitlines()
+          packages = {tomllib.loads(git("show", f"{base}:{path}"))["package"] for path in deleted}
+          if not bumped or not bumped.intersection(packages):
+              raise ValueError("Release must bump a product and consume its fragments")
+          print(f"Verified release revision {revision}: {', '.join(sorted(bumped))}")
+
+  ci:
+    name: Release CI
+    needs: release
+    uses: ./.github/workflows/ci.yml
+
+  shared-tree:
+    name: Release SharedTree
+    needs: release
+    uses: ./.github/workflows/shared-tree.yml
+
+  website:
+    name: Release website
+    needs: release
+    uses: ./.github/workflows/website-browser.yml
+
+  publish:
+    name: Create tags and GitHub Releases
+    needs: [release, ci, shared-tree, website]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: git-only-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # ratchet:jdx/mise-action@v5.5.0
+      - name: Create git-only release records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          trellis doctor
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          trellis tag create --dry-run
+          trellis tag create --push --github-release

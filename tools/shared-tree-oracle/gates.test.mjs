@@ -325,7 +325,7 @@ test("hosted erlang gates install the configured rebar tool", () => {
 
   assert.match(mise, /^rebar = "3\.27\.1"$/m);
   assert.equal(
-    [...nativeWorkflow.matchAll(/uses: jdx\/mise-action@v3/g)].length,
+    [...nativeWorkflow.matchAll(/^\s*- uses: jdx\/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # jdx\/mise-action@v3$/gm)].length,
     1,
   );
   assert.doesNotMatch(nativeWorkflow, /^\s*install_args:/m);
@@ -343,7 +343,7 @@ test("hosted erlang gates install the configured rebar tool", () => {
   const interopWorkflow = readFileSync(interopWorkflowPath, "utf8");
   assert.match(interopWorkflow, /^on:\n  workflow_dispatch:\n/m);
   assert.doesNotMatch(interopWorkflow, /^\s{2}(?:pull_request|push):/m);
-  assert.match(interopWorkflow, /uses: jdx\/mise-action@v3/);
+  assert.match(interopWorkflow, /^\s*- uses: jdx\/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # jdx\/mise-action@v3$/m);
   assert.doesNotMatch(interopWorkflow, /^\s*install_args:/m);
   assert.match(interopWorkflow, /run: just shared-tree-interop/);
   assert.match(interopWorkflow, /run: just shared-tree-create-interop/);
@@ -370,7 +370,7 @@ test("hosted erlang gates install the configured rebar tool", () => {
     readFileSync(resolve(repository, "tools/shared-tree-oracle/package.json"), "utf8"),
     /"test": "node --test --test-concurrency=1 \*\.test\.mjs"/,
   );
-  assert.match(interopWorkflow, /uses: actions\/upload-artifact@v4/);
+  assert.match(interopWorkflow, /^\s*uses: actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4$/m);
   assert.match(interopWorkflow, /tools\/shared-tree-oracle\/\.output\/lifecycle\//);
   assert.match(interopWorkflow, /tools\/shared-tree-oracle\/\.output\/compression\//);
 });
