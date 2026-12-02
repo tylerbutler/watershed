@@ -642,9 +642,12 @@ and dependency audits. `just lint` checks formatting without rewriting files;
 against the root licence policy and high-or-critical vulnerability findings.
 It does not audit the separate npm/example/oracle dependency trees.
 
-The existing SharedTree source/profile checks and required-browser website
-checks run alongside general CI. The website gate builds the site and checks
-its generated snippets. Live service interoperability, restart scenarios,
+The dedicated SharedTree native and source/profile checks run only on `main`,
+including validation after a release PR merges; they do not run on unmerged
+PRs. Manual SharedTree workflows also require `main`. General workspace tests
+and required-browser website checks remain enabled for PRs. The website gate
+builds the site and checks its generated snippets. Live service
+interoperability, restart scenarios,
 WebRTC smokes, and deep fuzz runs remain separate, explicitly invoked gates;
 general CI does not replace them.
 

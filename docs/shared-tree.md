@@ -736,9 +736,12 @@ checkpoints cover the pending-tree boundary described above.
 
 ## SharedTree checks
 
-The `SharedTree native` CI job runs on pull requests and pushes to `main`. The
-long-running `SharedTree interoperability` workflow runs only by manual
-dispatch. The native job prepares and verifies the pinned source, builds and
+The `SharedTree native` CI job runs on pushes to `main`, manual dispatches on
+`main`, and release validation after a release PR merges into `main`. It does
+not run on unmerged PRs or other branches. General workspace PR tests remain
+unchanged. The long-running `SharedTree interoperability` workflow runs only
+by manual dispatch on `main`. The native job prepares and verifies the pinned
+source, builds and
 tests both native targets, then runs the source/generator/gate validator
 selection. It does not run the live service suite. The manual workflow performs
 the same source and native preparation, captures the genuine pinned source

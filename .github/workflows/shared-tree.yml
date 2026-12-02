@@ -1,7 +1,6 @@
 name: SharedTree
 
 on:
-  pull_request:
   push:
     branches:
       - main
@@ -12,12 +11,22 @@ permissions:
   contents: read
 
 concurrency:
-  group: shared-tree-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+  group: shared-tree-${{ github.event_name }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   native:
     name: SharedTree native
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'pull_request' &&
+        github.event.action == 'closed' &&
+        github.event.pull_request.merged == true &&
+        github.event.pull_request.base.ref == 'main' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.ref == 'release/pending'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

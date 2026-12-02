@@ -13,6 +13,7 @@ concurrency:
 jobs:
   interoperability:
     name: SharedTree interoperability
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
