@@ -12,17 +12,17 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       esbuild:
-        specifier: ^0.28.1
+        specifier: ^0.28.2
         version: 0.28.2
       nostr-tools:
-        specifier: ^2.24.3
-        version: 2.24.3
+        specifier: ^2.26.1
+        version: 2.26.1(nostr-wasm@0.1.0)
       phoenix:
-        specifier: ^1.8.8
-        version: 1.8.10
+        specifier: ^1.8.17
+        version: 1.8.17
       ws:
-        specifier: ^8.21.0
-        version: 8.21.3
+        specifier: ^8.23.0
+        version: 8.23.0
 
 packages:
 
@@ -211,22 +211,25 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  nostr-tools@2.24.3:
-    resolution: {integrity: sha512-8vPgdWuje+H0v2bnxo1/hZOi8VLLMqGjfO+Oxqkx+J22r76rIt/iICKZKBoTXWAP2qTYKCQv89M4A3PRc48JYw==}
+  nostr-tools@2.26.1:
+    resolution: {integrity: sha512-PMsQ80lMeLhb9t6GiCWG0YkwaOy0GiLZI7Ag1BalG0SqU9g/sqxwvBrnZZpnCEVK7WDcc6rVYV5GmPDeg+g8yA==}
     peerDependencies:
+      nostr-wasm: 0.1.0
       typescript: '>=5.0.0'
     peerDependenciesMeta:
+      nostr-wasm:
+        optional: true
       typescript:
         optional: true
 
   nostr-wasm@0.1.0:
     resolution: {integrity: sha512-78BTryCLcLYv96ONU8Ws3Q1JzjlAt+43pWQhIl86xZmWeegYCNLPml7yQ+gG3vR6V5h4XGj+TxO+SS5dsThQIA==}
 
-  phoenix@1.8.10:
-    resolution: {integrity: sha512-4TV3amlof206BU++CMeqcG4+UnTCOzdkUcxuseGkG6/TRIEHSijvPpCT4/Pf7nAPlL3BBFdUbqrN2maCVZLLGA==}
+  phoenix@1.8.17:
+    resolution: {integrity: sha512-lu+Cnz+o6QGG3rmTg4rAJbnBLSEjKDTtkD3PeTC3DLBP0zjBfEmQ7yOZniMTRpmMowlrUVRfoC693xxv+Yqa4Q==}
 
-  ws@8.21.3:
-    resolution: {integrity: sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw==}
+  ws@8.23.0:
+    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -369,7 +372,7 @@ snapshots:
       '@esbuild/win32-ia32': 0.28.2
       '@esbuild/win32-x64': 0.28.2
 
-  nostr-tools@2.24.3:
+  nostr-tools@2.26.1(nostr-wasm@0.1.0):
     dependencies:
       '@noble/ciphers': 2.1.1
       '@noble/curves': 2.0.1
@@ -377,10 +380,12 @@ snapshots:
       '@scure/base': 2.0.0
       '@scure/bip32': 2.0.1
       '@scure/bip39': 2.0.1
+    optionalDependencies:
       nostr-wasm: 0.1.0
 
-  nostr-wasm@0.1.0: {}
+  nostr-wasm@0.1.0:
+    optional: true
 
-  phoenix@1.8.10: {}
+  phoenix@1.8.17: {}
 
-  ws@8.21.3: {}
+  ws@8.23.0: {}

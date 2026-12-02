@@ -8,8 +8,8 @@
     "live-js": "gleam test --target javascript && node smoke/run.mjs"
   },
   "dependencies": {
-    "nostr-tools": "^2.24.3",
-    "phoenix": "^1.8.8",
-    "ws": "^8.21.0"
+    "nostr-tools": "^2.26.1",
+    "phoenix": "^1.8.17",
+    "ws": "^8.23.0"
   }
 }
