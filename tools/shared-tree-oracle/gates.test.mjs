@@ -453,11 +453,11 @@ test("application facades expose one typed SharedTree surface", () => {
     const source = readFileSync(resolve(repository, path), "utf8");
     assert.match(
       source,
-      /pub fn create_tree\(\s*document: Document\(root\),\s*compiled: tree_builder\.Compiled\(a\),\s*initial: a,\s*\) -> Result\(tree_live\.Tree\(a\), tree_error\.Error\)/s,
+      /pub fn create_tree\(\s*document: Document\(root\),\s*declaration: tree_builder\.Root\(a\),\s*initial: a,\s*\) -> Result\(tree_live\.Tree\(a\), tree_error\.Error\)/s,
     );
     assert.match(
       source,
-      /pub fn open_tree\(\s*document: Document\(root\),\s*compiled: tree_builder\.Compiled\(a\),\s*\) -> Result\(tree_live\.Tree\(a\), tree_error\.Error\)/s,
+      /pub fn open_tree\(\s*document: Document\(root\),\s*declaration: tree_builder\.Root\(a\),\s*\) -> Result\(tree_live\.Tree\(a\), tree_error\.Error\)/s,
     );
     assert.doesNotMatch(source, /pub (?:opaque )?type (?:SharedTree|TypedTree|TreeNode|TreeArray|TreeMap)\b/);
     assert.doesNotMatch(source, /pub fn (?:tree_|subscribe_tree)/);
