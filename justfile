@@ -261,7 +261,7 @@ shared-tree-codec-interop:
 
 # Native corpus, facade/storage coverage, and owned HTTP smokes; no live service.
 shared-tree-test:
-    for filter in shared_tree git_storage facade_parity; do gleam test --target erlang -- --filter "$filter" || exit; done
+    gleam test --target erlang
     for filter in shared_tree git_storage facade_parity; do gleam test --target javascript -- --filter "$filter" || exit; done
     node smoke/shared_tree_storage.mjs
     node smoke/shared_tree_bootstrap.mjs

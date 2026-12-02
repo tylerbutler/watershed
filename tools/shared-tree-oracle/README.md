@@ -471,6 +471,10 @@ source, runs `just shared-tree-test`, then selects `source.test.mjs`,
 `generate.test.mjs`, and `gates.test.mjs`. This named validator boundary does
 not claim that the complete Node service inventory runs in native CI.
 
+The native gate runs the full Erlang suite in one Penlight invocation to avoid
+repeating project preparation. JavaScript keeps the focused `shared_tree`,
+`git_storage`, and `facade_parity` selections.
+
 `.github/workflows/shared-tree-interop.yml` runs only by manual dispatch. Its
 `SharedTree interoperability` job prepares and verifies source, builds both
 native targets, creates the genuine `.output/source/source-smoke.json` capture,
@@ -488,7 +492,7 @@ check.
 
 | Local command | Scope |
 | --- | --- |
-| `just shared-tree-test` | Native suites and HTTP smokes on both targets. |
+| `just shared-tree-test` | Full Erlang suite, focused JavaScript suites, and HTTP smokes on both targets. |
 | `npm --prefix tools/shared-tree-oracle test` | Oracle/report/recipe tests. |
 | `just shared-tree-oracle-check` | Regenerate from the pinned source and compare committed fixtures. |
 | `just shared-tree-compression-interop` | Focused native suites on both targets, extension-corpus check, and twelve default-setting live cells. |

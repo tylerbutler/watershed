@@ -105,9 +105,9 @@ function compileMarkdownSection(path, heading, fixture) {
   }
 }
 
-test("native gate selects both complete file suites and HTTP smokes", () => {
+test("native gate selects full Erlang and focused JavaScript suites plus HTTP smokes", () => {
   assert.deepEqual(recipeCommands("shared-tree-test"), [
-    'for filter in shared_tree git_storage facade_parity; do gleam test --target erlang -- --filter "$filter" || exit; done',
+    "gleam test --target erlang",
     'for filter in shared_tree git_storage facade_parity; do gleam test --target javascript -- --filter "$filter" || exit; done',
     "node smoke/shared_tree_storage.mjs",
     "node smoke/shared_tree_bootstrap.mjs",
