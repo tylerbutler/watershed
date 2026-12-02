@@ -26,8 +26,20 @@ surveyor's ledger).
 | `--hairline` / `--hairline-faint` | ink at 22% / 11% | rules, strata boundaries |
 
 Strategy: **Committed** — magenta is the brand color; white text on magenta
-fills; no other hues. Semantics are strict: magenta = pending/unverified,
-ink = sequenced/confirmed, waterline = linework and links.
+fills; no other hues. Magenta has exactly two jobs:
+
+- **Brand:** primary-action fills (`.cta-primary`), the focus ring, text
+  selection, the hero's index contours, and the frame legend.
+- **Pending:** unsequenced or unverified state (demo values, deltas, the
+  cut-link state, the "not yet" rows of the proof ledger).
+
+Everything else stays off magenta, so the demo's "magenta = not yet
+confirmed" lesson is never contradicted. Ink = sequenced/confirmed, labels,
+inline code, current-page marks, and button hovers. Waterline = links, link
+hovers in navigation, and headline emphasis ("downstream." reads as
+converged). Body links rest in waterline and hover to ink. Syntax: keywords
+muted bold, types waterline bold, numbers waterline, parameters ink. Kind
+tags: DDS ink, CRDT waterline, OT muted (the tag text carries the kind).
 
 ## Typography
 
@@ -92,11 +104,17 @@ sections themselves get plain headings — no per-section eyebrows.
   ops headed for B are held at the sequencer; B's sends park locally. Restore
   replays catch-up first, then resubmits — the reconnect story witnessed live.
   While cut, B's card border goes dashed magenta and the status stamp reads
-  `Link cut`.
+  `Link cut`. B's card always carries a two-line note under its header:
+  idle it says what Cut link does (muted); cut it reports parked ops (magenta
+  italic). The reserved lines keep the rig from moving when the link toggles.
+  The map badge counts pending *keys* (`1 key pending`) while the status
+  counts held *writes* (`2 writes to resubmit`). A map write that replaces
+  another client's write its author never saw logs `· overwrites #NN`.
 - **Gauge strip** (`.gauge-strip`, homepage demo): below 1080px the stacked
   rig can't show action and evidence together, so a recorder strip pins to the
   viewport bottom while the section is in view — per-client mono gauge values
-  (magenta italic while pending) plus a race button proxy. It mirrors the map
+  (magenta italic while pending) under a one-line key naming the gauges in
+  column order, plus a race button proxy. It mirrors the map
   replicas' DOM via MutationObserver; map view only.
 - The field-notes toggle lives with the merge-rule copy above the rig, next to
   where its panel appears (`rig.before`), not down in the control bar. A small
@@ -188,3 +206,22 @@ sections themselves get plain headings — no per-section eyebrows.
   client owes. Its race files two concurrent proposals for the same pact; the
   first sequenced set freezes the signoff list and the competing set is dropped
   while the accepted value converges after both accepts.
+
+## Site-wide conventions
+
+- One name per section: the structure catalog is the **Field atlas** in the
+  top nav, breadcrumbs, and footer. Dedicated demo pages light Field atlas in
+  the nav (`alsoMatch` in `src/data/navigation.ts`); `/sharedtree` lights
+  Models and `/patterns` lights Guide.
+- A **Skip to content** link precedes the sheet index on every page.
+- Code figures and the install line get a **Copy** button
+  (`src/scripts/copy-code.ts`).
+- **Search** (`/search`) uses Pagefind, indexed by `postbuild`. Only the
+  sheet body is indexed (`data-pagefind-body`); breadcrumbs and the Ecosystem
+  footer are ignored. The dev server has no index.
+- The install line pins the commit the site was built from
+  (`src/data/pin.ts`: `WORKERS_CI_COMMIT_SHA`, else `git rev-parse HEAD`).
+- Annotations that list Gleam identifiers use `.annot--code`, which keeps
+  their real case.
+- Hero SN labels hide below 73rem, where they would run under the headline
+  and lede.

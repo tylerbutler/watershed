@@ -12,12 +12,13 @@ import { categories } from "../data/structures";
         Every structure, <br /><em>mapped by family.</em>
       </h2>
       <p class="atlas-lede">
-        You have seen one structure run live and a few more on paper. The
-        atlas is the whole field guide:
-        every structure Watershed ships, grouped by how it converges, each with
-        its own live demo and merge rule.
+        Watershed has no catch-all merge. Each structure states its own rule:
+        what shows up instantly, what waits for the server to confirm it, and
+        what gets saved so a client can reload. The atlas groups every
+        structure by how it converges, each with its own live demo.
       </p>
       <a class="cta-primary" href="/structures">Open the field atlas →</a>
+      <a class="atlas-models" href="/models">Compare DDS, CRDT, and OT →</a>
     </div>
 
     <div class="atlas-grid">
@@ -85,7 +86,7 @@ import { categories } from "../data/structures";
 
   h2 em {
     font-style: normal;
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .atlas-lede {
@@ -113,6 +114,14 @@ import { categories } from "../data/structures";
 
   .cta-primary:hover {
     background: var(--overprint-deep);
+  }
+
+  .atlas-models {
+    display: block;
+    width: fit-content;
+    margin-top: var(--space-md);
+    font-size: var(--text-sm);
+    font-weight: 600;
   }
 
   .cta-primary:active {
@@ -191,7 +200,7 @@ import { categories } from "../data/structures";
   }
 
   .atlas-kind[data-kind="OT"] {
-    color: var(--overprint-deep);
+    color: var(--muted);
   }
 
   .atlas-family-go {
@@ -199,7 +208,7 @@ import { categories } from "../data/structures";
   }
 
   .atlas-family:hover .atlas-family-go {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   @media (max-width: 860px) {

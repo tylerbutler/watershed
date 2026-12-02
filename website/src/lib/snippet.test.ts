@@ -204,9 +204,16 @@ test("rejects a file origin that also names markers", () => {
 test("sourceSnippet returns the generated entry for a known id", () => {
   const snippet = sourceSnippet("homepage-beam");
   assert.match(snippet.code, /watershed_beam\.connect/);
+  assert.match(snippet.code, /watershed_beam\.root/);
+  assert.match(snippet.code, /watershed_beam\.subscribe/);
+  // The homepage shows the opening move only: connect, root, subscribe.
+  assert.ok(snippet.code.split("\n").length <= 22, "homepage sample stays short");
   assert.equal(snippet.language, "gleam");
   assert.equal(snippet.sourcePath, "examples/dice_cli/src/dice_cli.gleam");
-  assert.deepEqual(snippet.origin, { kind: "source", markers: ["homepage-beam"] });
+  assert.deepEqual(snippet.origin, {
+    kind: "source",
+    markers: ["homepage-beam-connect", "homepage-beam-run"],
+  });
   assert.equal(snippet.sourceUrl, undefined);
 });
 

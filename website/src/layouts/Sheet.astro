@@ -43,9 +43,10 @@ const path = Astro.url.pathname;
     <Script embedCode="uhk_zvSq2fBb_T2hTaLx" min hits events beacon />
   </head>
   <body>
+    <a class="skip-link" href="#content">Skip to content</a>
     <SheetNavigation path={path} />
 
-    <div class="sheet">
+    <div class="sheet" id="content" tabindex="-1" data-pagefind-body>
       <span class="reg reg-tl" aria-hidden="true"></span>
       <span class="reg reg-tr" aria-hidden="true"></span>
       <span class="reg reg-bl" aria-hidden="true"></span>
@@ -58,6 +59,10 @@ const path = Astro.url.pathname;
       <span class="margin-mid">Convergence by server sequencing — assumptions on the models sheet</span>
       <span>tylerbutler.com</span>
     </div>
+    <script>
+      import { initCopyButtons } from "../scripts/copy-code";
+      initCopyButtons();
+    </script>
   </body>
 </html>
 

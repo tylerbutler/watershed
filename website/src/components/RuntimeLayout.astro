@@ -17,13 +17,12 @@ const { prev, next } = runtimeNeighbours(slug);
 <Sheet title={`Watershed — ${doc.title[0].toLowerCase()}${doc.title.slice(1)}`} description={description}>
   <header class="r-hero">
     <div class="r-hero-inner">
-      <p class="r-crumbs annot">
+      <p class="r-crumbs annot" data-pagefind-ignore>
         <a href="/">← Watershed</a> · <a href="/runtime">Runtime</a> / {doc.title}
       </p>
-      <span class="r-eyebrow annot" aria-hidden="true">Runtime behavior</span>
       <h1>{doc.title}</h1>
       <p class="r-gloss">{doc.gloss}</p>
-      <p class="r-concept annot"><span>Traces</span> {doc.concept}</p>
+      <p class="r-concept annot annot--code"><span class="annot">Traces</span> {doc.concept}</p>
     </div>
   </header>
 
@@ -88,14 +87,9 @@ const { prev, next } = runtimeNeighbours(slug);
   }
 
   .r-crumbs a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
-  .r-eyebrow {
-    display: block;
-    color: var(--overprint);
-    margin-bottom: var(--space-xs);
-  }
 
   h1 {
     font-size: var(--text-display);
@@ -166,7 +160,7 @@ const { prev, next } = runtimeNeighbours(slug);
   }
 
   .r-pager-cell:hover .annot {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .r-pager-gloss {

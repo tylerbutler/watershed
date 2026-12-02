@@ -1,5 +1,13 @@
 ---
 import AdjoiningSheets from "./AdjoiningSheets.astro";
+import Install from "./Install.astro";
+
+interface Props {
+  /** The homepage shows the install line after its proof section instead. */
+  install?: boolean;
+}
+
+const { install = true } = Astro.props;
 
 const flows = [
   {
@@ -70,7 +78,7 @@ const flows = [
 
 <AdjoiningSheets />
 
-<footer class="eco" aria-labelledby="eco-title">
+<footer class="eco" aria-labelledby="eco-title" data-pagefind-ignore="all">
   <div class="eco-inner">
     <h2 id="eco-title">Packages and protocol boundaries</h2>
     <p>
@@ -112,11 +120,12 @@ const flows = [
         ))
       }
     </ol>
-    <div class="eco-take">
-      <p class="annot eco-take-label">Take it into a project · Gleam ≥ 1.7</p>
-      <pre class="dep-line"><code>[dependencies]
-watershed = &lbrace; git = "https://github.com/tylerbutler/watershed", ref = "&lt;commit-sha&gt;" &rbrace;</code></pre>
-    </div>
+    {install && (
+      <div class="eco-take">
+        <p class="annot eco-take-label">Take it into a project · Gleam ≥ 1.7</p>
+        <Install />
+      </div>
+    )}
     <div class="eco-close">
       <a class="cta-primary" href="https://github.com/tylerbutler/watershed">
         Read the source
@@ -176,7 +185,7 @@ watershed = &lbrace; git = "https://github.com/tylerbutler/watershed", ref = "&l
   }
 
   .flow-label {
-    color: var(--overprint-deep);
+    color: var(--ink);
     padding-top: 0.08rem;
   }
 
@@ -218,16 +227,6 @@ watershed = &lbrace; git = "https://github.com/tylerbutler/watershed", ref = "&l
     color: var(--muted);
   }
 
-  .dep-line {
-    margin: var(--space-sm) 0 0;
-    padding: var(--space-md) var(--space-lg);
-    border: 1px solid var(--ink);
-    background: var(--bg);
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
-    line-height: 1.7;
-    overflow-x: auto;
-  }
 
   .eco-star {
     font-weight: 600;
@@ -237,8 +236,8 @@ watershed = &lbrace; git = "https://github.com/tylerbutler/watershed", ref = "&l
   }
 
   .eco-star:hover {
-    color: var(--overprint-deep);
-    border-bottom-color: var(--overprint-deep);
+    color: var(--waterline);
+    border-bottom-color: var(--waterline);
   }
 
   .eco-close {

@@ -11,6 +11,7 @@
     "dev": "astro dev",
     "prebuild": "pnpm check:types",
     "build": "astro build",
+    "postbuild": "pagefind --site dist",
     "build:cloudflare": "./scripts/cloudflare-build.sh",
     "deploy": "wrangler deploy",
     "deploy:preview": "wrangler preview",
@@ -52,6 +53,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "pagefind": "^1.6.0",
     "puppeteer-core": "^25.18.1",
     "typescript": "^7.0.2",
     "wrangler": "^4.168.0"

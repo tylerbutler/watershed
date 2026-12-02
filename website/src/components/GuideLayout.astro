@@ -17,13 +17,13 @@ const { prev, next } = neighbours(slug);
 <Sheet title={`Watershed — ${step.title[0].toLowerCase()}${step.title.slice(1)}`} description={description}>
   <header class="g-hero">
     <div class="g-hero-inner">
-      <p class="g-crumbs annot">
+      <p class="g-crumbs annot" data-pagefind-ignore>
         <a href="/">← Watershed</a> · <a href="/guide">Build guide</a> / Step {step.n}
       </p>
       <span class="g-num annot" aria-hidden="true">{step.n}</span>
       <h1>{step.title}</h1>
       <p class="g-goal">{step.goal}</p>
-      <p class="g-surface annot"><span>Surface</span> {step.surface}</p>
+      <p class="g-surface annot annot--code"><span class="annot">Surface</span> {step.surface}</p>
     </div>
   </header>
 
@@ -94,13 +94,13 @@ const { prev, next } = neighbours(slug);
   }
 
   .g-crumbs a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .g-num {
     display: block;
     font-size: 0.9rem;
-    color: var(--overprint);
+    color: var(--muted);
     letter-spacing: 0.14em;
     margin-bottom: var(--space-xs);
   }
@@ -172,7 +172,7 @@ const { prev, next } = neighbours(slug);
   }
 
   .g-step-cell:hover .g-step-title {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .g-step-cell .annot {

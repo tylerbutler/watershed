@@ -189,7 +189,7 @@ test("ORMap mode epochs discard held, delayed and replayed packets without reset
   await edit(page, "a", "inspection-brief", "reviewed");
   await page.waitForFunction(() =>
     document.querySelector('[data-client="a"] [data-ormap-set-row="inspection-brief"] [data-ormap-confirmed]').textContent === '["reviewed"]');
-  assert.match(await page.$eval("[data-status]", (el) => el.textContent), /1 to resubmit/);
+  assert.match(await page.$eval("[data-status]", (el) => el.textContent), /1 write to resubmit/);
   await page.click("[data-cut-link]");
   await settle(page, "inspection-brief", '["draft","reviewed"]');
   await page.click("#map [data-structure-toggle]");

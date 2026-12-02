@@ -55,7 +55,6 @@ type DiceDocument
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
-// docs:snippet-start homepage-beam
 pub fn main() -> Nil {
   let token =
     watershed_beam.dev_token(
@@ -67,6 +66,7 @@ pub fn main() -> Nil {
 
   io.println("Connecting to " <> host <> ":" <> int.to_string(port) <> "…")
 
+  // docs:snippet-start homepage-beam-connect
   case
     watershed_beam.connect(
       host: host,
@@ -82,12 +82,15 @@ pub fn main() -> Nil {
     }
     Ok(document) -> run(document)
   }
+  // docs:snippet-end homepage-beam-connect
 }
 
 fn run(document: watershed_beam.Document(DiceDocument)) -> Nil {
   io.println("Connected. Subscribing to events…")
+  // docs:snippet-start homepage-beam-run
   let map = watershed_beam.root(document)
   let events = watershed_beam.subscribe(map)
+  // docs:snippet-end homepage-beam-run
 
   // Print current state
   let current = watershed_beam.entries(map)
@@ -117,8 +120,6 @@ fn run(document: watershed_beam.Document(DiceDocument)) -> Nil {
   schedule_roll(roll_due, first_roll_delay_milliseconds)
   event_loop(map, selector, roll_due)
 }
-
-// docs:snippet-end homepage-beam
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

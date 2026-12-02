@@ -19,7 +19,6 @@ const idx = categories.findIndex((c) => c.slug === slug);
 const prev = idx > 0 ? categories[idx - 1] : categories[categories.length - 1];
 const next =
   idx < categories.length - 1 ? categories[idx + 1] : categories[0];
-const familyOrdinal = `Family ${String(idx + 1).padStart(2, "0")}`;
 
 // One rig moves between the family's plates so switching descriptions does
 // not reset the kernels. Dedicated demos keep their separate-page links.
@@ -36,13 +35,12 @@ const familyViews = category.structures
 >
   <header class="cat-hero">
     <div class="cat-hero-inner">
-      <p class="eyebrow annot">
-        <a href="/">← Watershed</a> · <a href="/structures">Data structures</a> /
+      <p class="eyebrow annot" data-pagefind-ignore>
+        <a href="/">← Watershed</a> · <a href="/structures">Field atlas</a> /
         {category.name}
       </p>
       <div class="cat-title">
         <h1>{category.name}</h1>
-        <span class="cat-index annot" aria-hidden="true">{familyOrdinal}</span>
       </div>
       <p class="cat-tagline">{category.tagline}</p>
       {category.lede.map((para) => <p class="lede">{para}</p>)}
@@ -323,7 +321,7 @@ const familyViews = category.structures
   }
 
   .eyebrow a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .cat-title {
@@ -351,10 +349,6 @@ const familyViews = category.structures
     }
   }
 
-  .cat-index {
-    color: var(--overprint-deep);
-    white-space: nowrap;
-  }
 
   .cat-tagline {
     margin-top: var(--space-md);
@@ -489,13 +483,13 @@ const familyViews = category.structures
   }
 
   .stamp[data-kind="OT"] {
-    color: var(--overprint-deep);
+    color: var(--muted);
   }
 
   .plate-module {
     display: inline-block;
     margin-top: var(--space-sm);
-    color: var(--overprint-deep);
+    color: var(--ink);
     font-size: 0.85rem;
   }
 
@@ -515,7 +509,7 @@ const familyViews = category.structures
   }
 
   .plate-demo:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .plate-viewbar {
@@ -651,7 +645,7 @@ const familyViews = category.structures
 
   .uses-title {
     margin: var(--space-xl) 0 var(--space-sm);
-    color: var(--overprint-deep);
+    color: var(--ink);
   }
 
   .uses {
@@ -748,7 +742,7 @@ const familyViews = category.structures
   }
 
   .cat-nav-side:hover strong {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .cat-nav-next {

@@ -103,7 +103,7 @@ a {
 }
 
 a:hover {
-  color: var(--overprint-deep);
+  color: var(--ink);
 }
 
 :focus-visible {
@@ -141,6 +141,13 @@ samp {
   color: var(--muted);
 }
 
+/* An annotation that lists code identifiers keeps their real case, so
+   RegisterMode and or_map_set_json read and copy as written. */
+.annot--code {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -172,7 +179,7 @@ samp {
   max-width: 62ch;
   margin: var(--space-lg) 0 0;
   margin-inline-start: max(0px, (100% - 68rem) / 2);
-  color: var(--overprint-deep);
+  color: var(--ink);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -223,7 +230,7 @@ samp {
 .doc-body p code,
 .doc-body li code {
   font-size: 0.85em;
-  color: var(--overprint-deep);
+  color: var(--ink);
 }
 
 .doc-body a {
@@ -232,7 +239,7 @@ samp {
 }
 
 .doc-body a:hover {
-  color: var(--overprint-deep);
+  color: var(--ink);
 }
 
 .doc-body ul,
@@ -249,7 +256,7 @@ samp {
 }
 
 .doc-body li::marker {
-  color: var(--overprint);
+  color: var(--muted);
 }
 
 /* code figures — the CodeSample survey-sheet theme, shared. */
@@ -302,8 +309,8 @@ a.g-file {
 }
 
 a.g-file:hover {
-  color: var(--overprint-deep);
-  border-color: var(--overprint);
+  color: var(--waterline);
+  border-color: var(--waterline);
 }
 
 a.g-file:focus-visible {
@@ -313,14 +320,14 @@ a.g-file:focus-visible {
 
 .g-file::before {
   content: "▸";
-  color: var(--overprint);
+  color: var(--ink);
 }
 
 /* aside note: a gotcha / pending caveat, in the sheet's magenta cue */
 .doc-body .g-note {
   margin-top: var(--space-lg);
   padding: var(--space-md) var(--space-lg);
-  border: 1px solid var(--overprint);
+  border: 1px solid var(--ink);
   background: var(--surface);
   max-width: 64ch;
 }
@@ -336,7 +343,7 @@ a.g-file:focus-visible {
 }
 
 .doc-body .g-note strong {
-  color: var(--overprint-deep);
+  color: var(--ink);
 }
 
 /* outcome: the "you can now" close of a sheet */
@@ -348,11 +355,78 @@ a.g-file:focus-visible {
 }
 
 .doc-body .g-out .annot {
-  color: var(--overprint);
+  color: var(--muted);
   display: block;
   margin-bottom: var(--space-xs);
 }
 
 .doc-body .g-out p {
   margin-top: 0;
+}
+
+/* Page skip link: hidden until focused, then a plain ink tab over the frame. */
+.skip-link {
+  position: absolute;
+  top: var(--space-sm);
+  left: var(--space-sm);
+  z-index: 20;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--ink);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  clip-path: inset(50%);
+}
+
+.skip-link:focus-visible {
+  clip-path: none;
+}
+
+.sheet:focus {
+  outline: none;
+}
+
+/* Copy button on code figures and the install line (src/scripts/copy-code.ts) */
+.copy-wrap {
+  position: relative;
+}
+
+.copy-btn {
+  position: absolute;
+  top: var(--space-xs);
+  right: var(--space-xs);
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-feedback) var(--ease-out-quart),
+    border-color var(--dur-feedback) var(--ease-out-quart);
+}
+
+.copy-btn:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+@media (pointer: coarse) {
+  .copy-btn {
+    min-block-size: 2.75rem;
+  }
+}
+
+/* Screen-reader-only text */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

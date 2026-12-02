@@ -31,7 +31,7 @@ const {
 <Sheet title={`Watershed — ${section.toLowerCase()}`} description={description}>
   <header class="fh-hero">
     <div class="fh-hero-inner">
-      <p class="eyebrow annot">
+      <p class="eyebrow annot" data-pagefind-ignore>
         <a href="/">← Watershed</a> · {section}
       </p>
       <h1>{heading}<br /><em>{emphasis}</em></h1>
@@ -100,7 +100,7 @@ const {
   }
 
   .eyebrow a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   h1 {
@@ -113,7 +113,7 @@ const {
 
   h1 em {
     font-style: normal;
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   :global(.fh-hero .lede) {
@@ -151,8 +151,8 @@ const {
   }
 
   .fh-scope-optional {
-    border-color: var(--overprint);
-    color: var(--overprint-deep);
+    border-color: var(--ink);
+    color: var(--ink);
   }
 
   .fh-ledger-head p {
@@ -203,7 +203,7 @@ const {
 
   .fh-n {
     font-size: 1.1rem;
-    color: var(--overprint);
+    color: var(--muted);
     letter-spacing: 0.08em;
   }
 
@@ -222,7 +222,7 @@ const {
   }
 
   .fh-item a:hover .fh-title {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .fh-gloss {
@@ -244,7 +244,7 @@ const {
   }
 
   .fh-item a:hover .fh-go {
-    color: var(--overprint);
+    color: var(--waterline);
   }
 
   .fh-aside {
