@@ -6,7 +6,13 @@ import { W, H, ROWS, contourPath } from "../scripts/contour-field.js";
 
 const contours = Array.from({ length: ROWS }, (_, i) => ({
   d: contourPath(i),
-  index: i % 4 === 1, // every 4th is an index contour
+  // The newest line upstream has no SN yet: an edit the server has not
+  // sequenced, drawn the way the demo draws pending state. The field is
+  // cropped top and bottom on wide screens (xMaxYMid slice), so it sits on
+  // row 3, the highest row that stays in view up to 2560px-wide windows, and
+  // no SN-labelled index contour (every 4th row) sits above it.
+  pending: i === 3,
+  index: i % 4 === 1 && i > 2,
   sn: 1240 - i * 20,
 }));
 ---
@@ -24,14 +30,14 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
         <>
           <path
             id={`contour-${i}`}
-            class:list={["contour", { index: c.index }]}
+            class:list={["contour", { index: c.index, pending: c.pending }]}
             d={c.d}
             style={`--i: ${i}`}
           />
-          {c.index && (
-            <text class="contour-label" dy="-4">
-              <textPath href={`#contour-${i}`} startOffset={`${64 + i * 2}%`}>
-                SN {c.sn}
+          {(c.index || c.pending) && (
+            <text class:list={["contour-label", { pending: c.pending }]} dy="-4">
+              <textPath href={`#contour-${i}`} startOffset={c.pending ? "80%" : `${64 + i * 2}%`}>
+                {c.pending ? "pending" : `SN ${c.sn}`}
               </textPath>
             </text>
           )}
@@ -85,7 +91,7 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
 
   .contour {
     fill: none;
-    stroke: var(--waterline-faint);
+    stroke: var(--contour-faint);
     stroke-width: 1;
     stroke-dasharray: 3200;
     stroke-dashoffset: 3200;
@@ -94,15 +100,31 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
   }
 
   .contour.index {
+    stroke: var(--contour);
+    stroke-width: 1.4;
+  }
+
+  /* Pending: dashed magenta, like the demo's cut-link card and in-flight
+     claims. The dash pattern replaces the draw-in dasharray, so this line
+     fades in once the sequenced field has drawn. */
+  .contour.pending {
     stroke: var(--overprint);
     stroke-width: 1.4;
+    stroke-dasharray: 6 5;
+    stroke-dashoffset: 0;
+    opacity: 0;
+    animation: fade-in 0.9s var(--ease-out-quart) 1.4s forwards;
+  }
+
+  .contour-label.pending {
+    fill: var(--overprint-deep);
   }
 
   .contour-label {
     font-family: var(--font-mono);
     font-size: 11px;
     letter-spacing: 0.08em;
-    fill: var(--overprint-deep);
+    fill: var(--contour-deep);
     opacity: 0;
     animation: fade-in 0.9s var(--ease-out-quart) 1.6s forwards;
   }
@@ -226,6 +248,17 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
         oklch(0 0 0 / 0.55) 78%,
         black 94%
       );
+    }
+  }
+
+  /* Reduced motion: the global rule shortens durations but keeps delays, so
+     the field would still pop in line by line. Land it all at once. Last in
+     the sheet so it outranks the animation shorthands above. */
+  @media (prefers-reduced-motion: reduce) {
+    .contour,
+    .contour.pending,
+    .contour-label {
+      animation-delay: 0s;
     }
   }
 </style>

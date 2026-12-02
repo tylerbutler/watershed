@@ -38,18 +38,25 @@ const halo = [
 
 const contours = Array.from({ length: ROWS }, (_, i) => ({
   d: contourPath(i),
-  index: i % 4 === 1,
+  // Matches the hero: the unsequenced edit upstream, above every SN label.
+  pending: i === 3,
+  index: i % 4 === 1 && i > 3,
   sn: 1240 - i * 20,
 }));
 
 const contourSvg = contours
-  .map(({ d, index, sn }, i) => {
-    const path = `<path id="c${i}" d="${d}" fill="none" stroke="${
-      index ? "var(--overprint)" : "var(--waterline-faint)"
-    }" stroke-width="${index ? 1.4 : 1}"/>`;
-    const label = index
-      ? `<text class="sn" dy="-4"><textPath href="#c${i}" startOffset="${i >= 8 ? 90 : 93}%">SN ${sn}</textPath></text>`
-      : "";
+  .map(({ d, pending, index, sn }, i) => {
+    const stroke = pending
+      ? `stroke="var(--overprint)" stroke-dasharray="6 5"`
+      : `stroke="${index ? "var(--contour)" : "var(--contour-faint)"}"`;
+    const path = `<path id="c${i}" d="${d}" fill="none" ${stroke} stroke-width="${
+      index || pending ? 1.4 : 1
+    }"/>`;
+    const label = pending
+      ? `<text class="sn pending" dy="-4"><textPath href="#c${i}" startOffset="90%">pending</textPath></text>`
+      : index
+        ? `<text class="sn" dy="-4"><textPath href="#c${i}" startOffset="${i >= 8 ? 90 : 93}%">SN ${sn}</textPath></text>`
+        : "";
     return path + label;
   })
   .join("\n      ");
@@ -77,7 +84,10 @@ const html = `<!doctype html>
     --muted: oklch(44% 0.015 260);
     --overprint: oklch(55% 0.21 340);
     --overprint-deep: oklch(44% 0.185 340);
-    --waterline-faint: oklch(37% 0.095 240 / 0.55);
+    --waterline: oklch(37% 0.095 240);
+    --contour: oklch(58% 0.095 58);
+    --contour-faint: oklch(58% 0.095 58 / 0.55);
+    --contour-deep: oklch(48% 0.095 55);
     --font-sans: "Archivo Variable", sans-serif;
     --font-mono: "JetBrains Mono", monospace;
   }
@@ -172,6 +182,10 @@ const html = `<!doctype html>
     font-family: var(--font-mono);
     font-size: 12px;
     letter-spacing: 0.08em;
+    fill: var(--contour-deep);
+  }
+
+  .sn.pending {
     fill: var(--overprint-deep);
   }
 
@@ -194,7 +208,7 @@ const html = `<!doctype html>
   }
   h1 em {
     font-style: normal;
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .tagline {

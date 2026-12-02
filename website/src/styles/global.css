@@ -16,9 +16,12 @@
   --overprint-faint: oklch(55% 0.21 340 / 0.13);
   --waterline: oklch(37% 0.095 240); /* blue ink: water linework, links */
   --waterline-faint: oklch(37% 0.095 240 / 0.35);
+  /* survey brown: terrain linework, as contours print on a USGS quad */
+  --contour: oklch(58% 0.095 58); /* lines (4.4:1, graphics) */
+  --contour-faint: oklch(58% 0.095 58 / 0.4); /* regular contours, hatching */
+  --contour-deep: oklch(48% 0.095 55); /* brown at text sizes (6.75:1) */
   --hairline: oklch(25% 0.02 260 / 0.22);
   --hairline-faint: oklch(25% 0.02 260 / 0.11);
-  --syntax-string: oklch(31% 0.07 240);
   --syntax-punctuation: oklch(38% 0.015 260);
 
   /* type */

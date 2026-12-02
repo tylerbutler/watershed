@@ -23,22 +23,39 @@ surveyor's ledger).
 | `--overprint` | `oklch(55% 0.21 340)` | magenta brand / pending fills, large text (5.5:1) |
 | `--overprint-deep` | `oklch(44% 0.185 340)` | magenta at body sizes (8.6:1) |
 | `--waterline` | `oklch(37% 0.095 240)` | blue ink: links, water linework, "converged" (10.2:1) |
-| `--hairline` / `--hairline-faint` | ink at 22% / 11% | rules, strata boundaries |
+| `--contour` | `oklch(58% 0.095 58)` | survey brown: terrain linework (4.4:1, graphics) |
+| `--contour-faint` | contour at 40% | regular contours, bedrock hatching |
+| `--contour-deep` | `oklch(48% 0.095 55)` | brown at text sizes: SN labels, code strings (6.75:1) |
+| `--hairline` / `--hairline-faint` | ink at 22% / 11% | rules, grid paper |
 
 Strategy: **Committed** — magenta is the brand color; white text on magenta
-fills; no other hues. Magenta has exactly two jobs:
+fills. The palette is the inks of a USGS quadrangle: black (ink) for the
+frame, borders, grids, and text; blue (waterline) for water and links; brown
+(contour) for terrain linework; magenta for revisions. No other hues.
+Magenta has exactly two jobs:
 
 - **Brand:** primary-action fills (`.cta-primary`), the focus ring, text
-  selection, the hero's index contours, and the frame legend.
+  selection, and the frame legend.
 - **Pending:** unsequenced or unverified state (demo values, deltas, the
-  cut-link state, the "not yet" rows of the proof ledger).
+  cut-link state, the "not yet" rows of the proof ledger, and the hero's one
+  dashed "pending" contour).
 
 Everything else stays off magenta, so the demo's "magenta = not yet
 confirmed" lesson is never contradicted. Ink = sequenced/confirmed, labels,
 inline code, current-page marks, and button hovers. Waterline = links, link
 hovers in navigation, and headline emphasis ("downstream." reads as
-converged). Body links rest in waterline and hover to ink. Syntax: keywords
-muted bold, types waterline bold, numbers waterline, parameters ink. Kind
+converged). Body links rest in waterline and hover to ink. Brown = terrain:
+the hero contours (index contours heavier, with brown SN labels, since a
+sequenced number is not pending), the cross-section layer lines, and the
+bedrock hatching. One hero contour is the exception: a dashed magenta line
+labelled `pending`, the edit upstream the server has not sequenced yet. It
+sits on row 3 (the highest row still in view up to 2560px-wide windows, as
+the field is cropped top and bottom) with no SN-labelled contour above it,
+and fades in after the sequenced field draws. The OG card
+(`scripts/og-image.mjs`) draws the same field. The frame, registration crosses, panel borders, and grid
+paper stay ink, as on a real quad. Syntax: keywords ink bold, functions ink
+bold, types waterline bold, strings and numbers brown, comments muted
+italic, parameters ink. Kind
 tags: DDS ink, CRDT waterline, OT muted (the tag text carries the kind).
 
 ## Typography
@@ -65,6 +82,9 @@ sections themselves get plain headings — no per-section eyebrows.
 - Tokens: `--ease-out-quart`, `--ease-out-expo`; 130ms feedback / 240ms state
   / 700ms entrance.
 - Hero contours draw in via `stroke-dashoffset` keyframes; headline rises.
+  The dashed pending contour fades in instead (its dash pattern replaces the
+  draw-in dasharray). Under reduced motion the hero zeroes its delays so the
+  whole field lands at once.
 - After draw-in the contour field keeps flexing slowly (`hero-drift.js`):
   path geometry is re-derived from the shared generator
   (`contour-field.js`) with a two-frequency ~5px vertical drift, amplitude
@@ -122,7 +142,7 @@ sections themselves get plain headings — no per-section eyebrows.
   receives the same explanation through `aria-describedby`.
 - Demo gauges are river gauges: values clamp at 0 and each row's `−` disables
   at the floor. Reset/race writes are clamped the same way.
-- Bedrock hatching: `repeating-linear-gradient(-45deg, …)` hairline diagonal.
+- Bedrock hatching: `repeating-linear-gradient(-45deg, …)` diagonal in `--contour-faint`.
 - Astro scoped styles don't reach JS-created elements — use `:global()` for
   anything rendered from `demo.js`.
 - The demo imports the real compiled kernels from

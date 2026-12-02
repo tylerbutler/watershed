@@ -13,7 +13,7 @@ export const watershedCodeTheme = {
     {
       scope: ["keyword.control.gleam", "keyword", "storage"],
       settings: {
-        foreground: "var(--muted)",
+        foreground: "var(--ink)",
         fontStyle: "bold",
       },
     },
@@ -54,11 +54,11 @@ export const watershedCodeTheme = {
     },
     {
       scope: ["string", "string.quoted.double.gleam"],
-      settings: { foreground: "var(--syntax-string)" },
+      settings: { foreground: "var(--contour-deep)" },
     },
     {
       scope: ["constant.character.escape.gleam", "constant.numeric"],
-      settings: { foreground: "var(--waterline)" },
+      settings: { foreground: "var(--contour-deep)" },
     },
     {
       scope: ["punctuation", "meta.brace", "meta.delimiter"],
