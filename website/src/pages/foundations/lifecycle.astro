@@ -106,8 +106,8 @@ const ensuredArmsSnippet = sourceSnippet("foundations-lifecycle-ensured-arms");
       <p>
         If your app needs its channel to follow the field through that race,
         subscribe to the root and resolve again when the field changes.{" "}
-        <code>ensure_*</code> gets you an attached channel, not a lock on being
-        last.
+        <code>ensure_*</code> gives you an attached channel. It does not
+        guarantee that the field keeps your handle.
       </p>
     </div>
     <p>
@@ -154,8 +154,8 @@ const ensuredArmsSnippet = sourceSnippet("foundations-lifecycle-ensured-arms");
       Notice <code>assemble</code> does two separate things: it takes an
       explicit snapshot of the current state, and it subscribes to future
       changes on each channel. Neither substitutes for the other, and the
-      order between the two calls doesn't matter — subscribing doesn't
-      consume history, and reading doesn't consume the future. You need
+      order between the two calls doesn't matter, because neither call
+      changes what the other one sees. You need
       both. A subscription only reports changes from the
       moment you register it forward; it never replays what a channel
       already held before you subscribed. Skip the snapshot and keep only
@@ -192,8 +192,7 @@ const ensuredArmsSnippet = sourceSnippet("foundations-lifecycle-ensured-arms");
       idempotent <code>ensure_*</code> bootstrap, with no leader to
       coordinate it, and the field it writes to converges to one handle even
       when two clients race. Take an explicit snapshot and subscribe for
-      what comes next (order between the two doesn't matter, having both
-      does), and hold each channel's result until every one your schema
+      what comes next (you need both, in either order), and hold each channel's result until every one your schema
       needs has arrived before you render anything.
       Next: <a href="/structures">what each channel does when two clients
       touch it at once</a>, or, if your users will assemble the screen

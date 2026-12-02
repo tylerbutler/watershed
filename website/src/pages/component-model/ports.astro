@@ -43,7 +43,7 @@ const flowDiagramSnippet = snippetFromLiteral(
       a user can edit while the application runs.
     </p>
     <p>
-      A port is what makes that possible. It is a named, typed connection
+      Ports make that possible. A port is a named, typed connection
       point that a component publishes: an output it can send from, or an
       input it can receive on. A <a href="/component-model/components">host</a>{" "}
       reads those declarations, offers the user the connections that are
@@ -79,10 +79,10 @@ const flowDiagramSnippet = snippetFromLiteral(
       touched.
     </p>
     <p>
-      A port has two audiences, and this sheet serves them in order. First
-      you <em>use</em> ports: a host reads what the components declare, offers
+      This sheet has two parts, one for each audience. Part one shows how
+      to <em>use</em> ports: a host reads what the components declare, offers
       the user the connections that are legal, stores the ones they make, and
-      routes each event. Then you <em>declare</em> them: the typed Gleam an
+      routes each event. Part two shows how to <em>declare</em> them: the typed Gleam an
       author writes inside one component. Stop after part one if you are
       wiring components somebody else wrote.
     </p>
@@ -144,8 +144,8 @@ const flowDiagramSnippet = snippetFromLiteral(
       <li>Stop accepting an edge when it would close a cycle.</li>
     </ol>
     <p>
-      The order is what makes this safe. Two clients that read the same stored
-      set derive the same acyclic result, with no agreement step between them.
+      Because every client applies these rules in this order, two clients that
+      read the same stored set derive the same acyclic result, with no agreement step between them.
     </p>
     <SnippetBlock snippet={effectiveFn} />
     <p>
@@ -175,8 +175,8 @@ const flowDiagramSnippet = snippetFromLiteral(
     </p>
     <SnippetBlock snippet={localPlan} />
     <p>
-      A <code>ReplicatedChange</code> plan returns no deliveries at all. The
-      echo stops at the graph.
+      A <code>ReplicatedChange</code> plan returns no deliveries at all, so
+      the other clients do not repeat the activity-log append.
     </p>
     <SnippetBlock snippet={replicatedPlan} />
     <p>
@@ -205,8 +205,9 @@ const flowDiagramSnippet = snippetFromLiteral(
     <p class="annot">Part two · declaring ports</p>
     <h2>Typed declarations stay inside component code</h2>
     <p>
-      From here on you are writing a component. Part one read ports as stored
-      metadata. This is the typed Gleam that metadata comes from.
+      Part two is for component authors. Part one read ports as stored
+      metadata. This part shows the typed Gleam declarations that produce
+      that metadata.
     </p>
     <p>
       The task list sends a typed payload out through an output. The notes
@@ -259,8 +260,9 @@ const flowDiagramSnippet = snippetFromLiteral(
     </p>
     <SnippetBlock snippet={deliverFn} />
     <p>
-      Types protect code written together. Descriptors let the host validate
-      data it reads back later — which is every check part one made.
+      Gleam types check code that compiles together. Descriptors let the host
+      validate stored data when it reads that data back. Every check in part
+      one is of this second kind.
     </p>
   </div>
   <div class="g-block">

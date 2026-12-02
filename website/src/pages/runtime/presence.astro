@@ -27,8 +27,8 @@ let config =
       surveyor is looking at, a cursor position, a "re-check this" nudge, a
       reaction. Put those in a channel and they get sequenced, summarized, and
       replayed to whoever joins an hour later, long after they stopped meaning
-      anything. A converged document is the wrong home for a signal whose whole
-      value is that it is fleeting.
+      anything. A converged document is the wrong place for a signal that is useful
+      only for a moment.
     </p>
     <p>
       Watershed keeps that traffic in a separate tier that rides the same
@@ -53,8 +53,8 @@ let config =
     <p>
       Because a ripple never lands in a summary, a client that{" "}
       <a href="/runtime/reconnect">reconnects</a> or joins late will not see the
-      ones it missed, which is exactly right for a cursor and exactly wrong for
-      a reading. The tier's forgetfulness is the feature.
+      ones it missed, which is correct for a cursor and wrong for a reading.
+      The tier does not keep messages; that is intentional.
     </p>
   </div>
 
@@ -63,8 +63,8 @@ let config =
     <p>
       Raw ripples are stateless, and that leaves one gap: a peer who simply goes
       quiet (closes the tab, loses signal) leaves their last marker stranded on
-      everyone's screen, because "gone" was never an event.
-      <strong>Presence</strong> closes it, and offers one API over two ways of
+      everyone's screen, because no event reports that the peer left.
+      <strong>Presence</strong> closes that gap, and offers one API over two ways of
       doing so.
     </p>
     <SnippetBlock snippet={cfgSnippet} />

@@ -45,7 +45,7 @@ import { standaloneSnippets } from "../data/standalone-snippets.ts";
         <code>mv_register_values</code> returns a result containing a sorted
         <code>List(String)</code>. The order is for display, not priority.
         A fresh register reads <code>[]</code>; writing an empty string reads
-        <code>[""]</code>. There's no delete hidden in that spelling.
+        <code>[""]</code>. Writing an empty string does not delete the value.
       </p>
       <p>
         Two concurrent writes of the same text still produce two entries.

@@ -10,8 +10,7 @@ import RuntimeLayout from "../../components/RuntimeLayout.astro";
     <h2>A dropped link is not a lost document</h2>
     <p>
       Connections fail: a laptop sleeps, a tunnel closes, a phone walks out of
-      signal. The question is never whether it happens but what state you come
-      back to. Watershed reconnects the transport, remaps the client id, and
+      signal. What matters is the state you return to. Watershed reconnects the transport, remaps the client id, and
       resubmits pending operations against the server's current reference
       sequence number before live delivery resumes.
     </p>
@@ -46,7 +45,7 @@ import RuntimeLayout from "../../components/RuntimeLayout.astro";
   </div>
 
   <div class="g-block">
-    <h2>A checkpoint without a chore</h2>
+    <h2>Automatic checkpoints</h2>
     <p>
       The default policy schedules an attempt at <strong>500 sequenced
       messages</strong> since the last known summary, once the client has caught

@@ -98,8 +98,8 @@
     <div class="cb-fix-copy">
       <p class="annot">Fix one · make the writes commute</p>
       <p>
-        Nothing is wrong with the map: a counter just is not a single mutable
-        cell. Give each replica its own key and sum them, and the two writes
+        The map works correctly. The bug is storing a counter in a single
+        mutable cell. Give each replica its own key and sum them, and the two writes
         never contend. The <em>same</em> race now converges on the right total,
         through the <em>same</em> <code>map_kernel</code>. This layout (one
         positive-only column per replica) is how a G-counter is laid out. A true

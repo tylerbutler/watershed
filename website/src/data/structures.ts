@@ -543,7 +543,7 @@ export const categories: Category[] = [
     name: "Registers",
     tagline: "One shared value that several writers race to set.",
     lede: [
-      "A register is the smallest place collaboration can still go wrong: one cell, two writers, and no neutral meaning of “last.” The hard part is the rule that decides what survives.",
+      "A register holds one value. When two writers set it at the same time, there is no neutral meaning of “last,” so each register needs a rule that decides which value survives.",
       "LWWRegister trusts timestamp and replica identity to select one winner without caring about delivery order. MvRegister refuses the forced choice and keeps concurrent values until a writer who has seen them resolves them. RegisterCollection keeps every server-sequenced version so each read can choose the first uncontested write or the latest one.",
     ],
     structures: registers,
@@ -561,7 +561,7 @@ export const categories: Category[] = [
   {
     slug: "sequences",
     name: "Sequences",
-    tagline: "Ordered lists that stay ordered while everyone rearranges them.",
+    tagline: "Ordered lists that keep one order while everyone rearranges them.",
     lede: [
       "Order is the hardest thing to agree on. An index is only meaningful against one version of a list. The moment two people insert, move, or delete concurrently, “position 3” names different items on different screens.",
       "Sequences resolve that by giving every item a stable identity beneath its index. Positions are how you address an edit; identities are how edits merge. Concurrent inserts at one spot both land, a move follows the item rather than the slot, and every replica converges on the same order.",

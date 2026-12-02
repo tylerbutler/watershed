@@ -275,7 +275,7 @@ const rows = [
         </div>
       </div>
       <p>
-        Whether that <code>Error</code> arm is a tax or a feature depends on
+        Whether that <code>Error</code> arm is extra work or a useful check depends on
         what you can assume about the clients. If every writer runs your build
         against an enforced stored schema, it is noise. If an old tab, a stale
         summary, or a second application can reach the same document, it is the
@@ -335,11 +335,11 @@ const rows = [
       </p>
       <p>
         A typed-map document is not one structure. Each slot on the root holds
-        a handle to a channel that converges on its own terms, and the field
-        declaration names which terms. The Sudoku example is the clearest
+        a handle to a channel that converges by its own rule, and the field
+        declaration names that rule. The Sudoku example is the clearest
         case: four slots, each with its own merge rule. <a href="/foundations/topology"
           >Foundations · documents and handles</a
-        > lays out that layout on its own terms, without the SharedTree
+        > describes that layout without the SharedTree
         comparison.
       </p>
       <div class="st-pair">
@@ -359,8 +359,8 @@ const rows = [
         </div>
       </div>
       <p>
-        So the typed-map layer makes you choose, and in exchange lets you choose
-        right: pencil marks want an{" "}
+        So the typed-map layer makes you choose a merge rule for each slot, and
+        you can pick the right rule for each one: pencil marks want an{" "}
         <a href="/structures/sets#orset">OR-set</a> where a concurrent add beats
         a remove, the puzzle's givens want{" "}
         <a href="/structures/coordination#claims">first-writer-wins claims</a>,
@@ -397,8 +397,8 @@ const rows = [
         sides. A <code>FieldChange</code> carries the previous value and the new
         one, already run through the field's decoder, plus whether this client
         made it. A peer's type-confused write arrives as an
-        <code>Error</code> in the event rather than as state that looks fine
-        until it does not.
+        <code>Error</code> in the event rather than as state that looks valid
+        but is not.
       </p>
       <div class="st-pair">
         <div class="st-col">
@@ -478,7 +478,8 @@ const rows = [
         <strong>77,804 lines</strong> — a multi-year project to reproduce in
         any language. Watershed's entire typed-map schema vocabulary is one{" "}
         <strong>roughly 700-line</strong> module:
-        <code>src/watershed/schema.gleam</code>. That is the trade.
+        <code>src/watershed/schema.gleam</code>. The typed-map layer gives up
+        those features to stay that small.
         The native SharedTree pays part of that cost. It reimplements a
         declared profile of the tree package in Gleam, on both targets, and its{" "}
         <a href="https://github.com/tylerbutler/watershed/blob/main/docs/shared-tree-client-compatibility.md">compatibility matrix</a>{" "}

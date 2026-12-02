@@ -47,7 +47,6 @@ const preservationTest = sourceSnippet("foundations-workspaces-preservation-test
     <p>
       All three are shared, collaborative state, the same as the data inside
       the components. Two people arranging one board see each other do it.
-      It is also where the difficulty starts.
     </p>
     <p>
       A saved workspace outlives the code that made it. Open one tomorrow and
@@ -55,7 +54,8 @@ const preservationTest = sourceSnippet("foundations-workspaces-preservation-test
       a panel that another connection still names. Two people can each add a
       safe connection and get a cycle when their edits merge. A workspace
       cannot solve those problems by deleting what it fails to understand:
-      one client's ignorance would become everybody's data loss.
+      if one client deleted the data it cannot read, every client would lose
+      that data.
     </p>
     <p>
       So this sheet does two jobs. It stores the workspace, and it derives
@@ -89,7 +89,7 @@ const preservationTest = sourceSnippet("foundations-workspaces-preservation-test
   </div>
 
   <div class="g-block">
-    <h2>The manifest points at data; it doesn't swallow it</h2>
+    <h2>The manifest points at data instead of containing it</h2>
     <p>
       Each manifest value names the stable instance and component version,
       carries its config as JSON, and embeds a handle to that component's own
@@ -109,8 +109,8 @@ const preservationTest = sourceSnippet("foundations-workspaces-preservation-test
     <p>
       Those three reopening problems — the unknown kind, the repeated layout
       entry, the merged cycle — all arrive as stored data this client cannot
-      use. None of them makes the data wrong. They make it unusable{" "}
-      <em>here</em>, today, by this build.
+      use. The data is not wrong; this client, running this build, cannot
+      use it.
     </p>
     <p>
       <code>workspace.snapshot</code> keeps the raw values, decodes what it can,
