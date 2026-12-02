@@ -11,12 +11,12 @@
     "serve": "python3 -m http.server 8080"
   },
   "dependencies": {
-    "esbuild": "^0.28.1",
-    "phoenix": "^1.8.8",
-    "ws": "^8.21.0"
+    "esbuild": "^0.28.2",
+    "phoenix": "^1.8.17",
+    "ws": "^8.23.0"
   },
   "allowScripts": {
-    "esbuild@0.28.1": true
+    "esbuild@0.28.2": true
   },
   "packageManager": "pnpm@11.13.1"
 }

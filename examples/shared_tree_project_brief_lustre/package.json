@@ -12,8 +12,8 @@
     "test:browser": "node smoke/browser.mjs"
   },
   "dependencies": {
-    "esbuild": "0.28.1",
-    "phoenix": "1.8.14"
+    "esbuild": "0.28.2",
+    "phoenix": "1.8.17"
   },
   "packageManager": "pnpm@11.13.1"
 }

@@ -11,10 +11,10 @@
     "test:rich-editor": "node --test test/rich_editor.test.mjs"
   },
   "dependencies": {
-    "esbuild": "^0.28.1",
-    "phoenix": "^1.8.8",
+    "esbuild": "^0.28.2",
+    "phoenix": "^1.8.17",
     "quill": "2.0.3",
-    "ws": "^8.21.0"
+    "ws": "^8.23.0"
   },
   "packageManager": "pnpm@11.13.1"
 }

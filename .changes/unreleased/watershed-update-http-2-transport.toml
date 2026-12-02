@@ -1,0 +1,8 @@
+package = "watershed"
+kind = "Fixed"
+body = """
+Update HTTP/2 transport dependencies to remediate CVE-2026-113431.
+
+Refresh the locked Gun and Cowlib versions to 2.8.0 and 2.22.0. Cowlib now bounds decoded HTTP/2 header-list sizes, preventing unbounded allocation from compressed headers.
+
+Include compatible Lattice patch releases with observed-remove-set pruning and snapshot validation fixes."""

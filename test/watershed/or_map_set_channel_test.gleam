@@ -301,18 +301,18 @@ fn seed_json(counter: Int) -> String {
   |> string.replace("\"clock\":0", "\"clock\":" <> int.to_string(counter))
 }
 
+fn leaf_json_with_clock(counter: Int) -> String {
+  or_set.new(replica_id.new("a"))
+  |> or_set.add("absent")
+  |> or_set.remove("absent")
+  |> or_set.to_json
+  |> json.to_string
+  |> string.replace("\"counter\":1", "\"counter\":" <> int.to_string(counter))
+}
+
 fn native_with_leaf_clock(counter: Int) -> #(kernel.ORMap, kernel.ORMapDelta) {
   let author = replica_id.new("a")
-  let assert Ok(leaf) =
-    or_set.new(author)
-    |> or_set.add("absent")
-    |> or_set.remove("absent")
-    |> or_set.to_json
-    |> json.to_string
-    |> string.replace("\"counter\":1", "\"counter\":" <> int.to_string(counter))
-    |> or_set.from_json
-  // Native bind raises a negative counter to zero, still below the retained
-  // removal tag. The snapshot and the original delta must both be rejected.
+  let assert Ok(leaf) = leaf_json_with_clock(counter) |> or_set.from_json
   let assert Ok(pair) =
     or_map.update_with_delta(
       or_map.new(author, crdt.OrSetSpec),
@@ -341,19 +341,24 @@ pub fn unsafe_typed_snapshots_rejected_before_native_merge_test() -> Nil {
   list.each([-1, unsafe_counter()], fn(counter) {
     kernel.from_summary(seed_json(counter), replica_id.new("b"))
     |> expect.to_be_error()
-    let #(native, _) = native_with_leaf_clock(counter)
-    let encoded = or_map.to_json(native) |> json.to_string
-    let assert Error(_) = kernel.from_summary(encoded, replica_id.new("b"))
-    let assert Error(kernel.InvalidSetState(_)) =
-      kernel.from_sequenced(native, kernel.OrSetMode, replica_id.new("b"))
-    let assert Error(kernel.InvalidSetState(_)) =
-      kernel.p2p_merge(fresh("b"), native)
   })
+  let #(native, _) = native_with_leaf_clock(unsafe_counter())
+  let encoded = or_map.to_json(native) |> json.to_string
+  let assert Error(_) = kernel.from_summary(encoded, replica_id.new("b"))
+  let assert Error(kernel.InvalidSetState(_)) =
+    kernel.from_sequenced(native, kernel.OrSetMode, replica_id.new("b"))
+  let assert Error(kernel.InvalidSetState(_)) =
+    kernel.p2p_merge(fresh("b"), native)
   let native = or_map.new(replica_id.new("a"), crdt.PnCounterSpec)
   let assert Error(kernel.ModeMismatch(_)) =
     kernel.from_sequenced(native, kernel.OrSetMode, replica_id.new("b"))
   let assert Error(kernel.ModeMismatch(_)) =
     kernel.p2p_merge(fresh("b"), native)
+  Nil
+}
+
+pub fn negative_leaf_clock_is_rejected_before_native_map_import_test() -> Nil {
+  leaf_json_with_clock(-1) |> or_set.from_json |> expect.to_be_error()
   Nil
 }
 
@@ -460,17 +465,15 @@ pub fn typed_unsafe_delta_rejected_even_for_noop_intent_test() -> Nil {
     kernel.RemoveMember("absent", "absent", safe_delta),
   )
   |> expect.to_equal(Ok(Nil))
-  list.each([-1, unsafe_counter()], fn(counter) {
-    let #(_, delta) = native_with_leaf_clock(counter)
-    let operation = kernel.RemoveMember("absent", "absent", delta)
-    let assert Error(kernel.InvalidSetState(_)) =
-      kernel.validate_operation(kernel.OrSetMode, operation)
-    let assert Error(kernel.InvalidSetState(_)) =
-      kernel.apply_remote(fresh("b"), operation)
-    let assert Error(kernel.InvalidSetState(_)) =
-      kernel.apply_stashed_operation(fresh("b"), operation)
-    Nil
-  })
+  let #(_, delta) = native_with_leaf_clock(unsafe_counter())
+  let operation = kernel.RemoveMember("absent", "absent", delta)
+  let assert Error(kernel.InvalidSetState(_)) =
+    kernel.validate_operation(kernel.OrSetMode, operation)
+  let assert Error(kernel.InvalidSetState(_)) =
+    kernel.apply_remote(fresh("b"), operation)
+  let assert Error(kernel.InvalidSetState(_)) =
+    kernel.apply_stashed_operation(fresh("b"), operation)
+  Nil
 }
 
 pub fn set_key_readd_does_not_revive_members_test() -> Nil {
