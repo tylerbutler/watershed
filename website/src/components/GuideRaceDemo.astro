@@ -123,8 +123,8 @@ const clients = [
     </button>
 
     <p class="status" data-guide-race-status role="status">
-      <span class="stamp converged">Converged</span>
-      all replicas identical · nothing pending
+      <span class="stamp booting">Loading</span>
+      starting the live demo…
     </p>
   </div>
 
@@ -159,6 +159,11 @@ const clients = [
     console.error("watershed guide race demo failed to start", error);
     const note = document.querySelector("[data-guide-race-fallback]");
     if (note instanceof HTMLElement) note.hidden = false;
+    const status = document.querySelector("[data-guide-race-status]");
+    if (status instanceof HTMLElement) {
+      status.innerHTML =
+        '<span class="stamp revising">Offline</span> the live demo did not start, see below';
+    }
   }
 </script>
 
@@ -575,6 +580,10 @@ const clients = [
 
   .status :global(.stamp.revising) {
     color: var(--overprint-deep);
+  }
+
+  .status :global(.stamp.booting) {
+    color: var(--muted);
   }
 
   .gr-controls-hint {

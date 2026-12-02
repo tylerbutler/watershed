@@ -104,8 +104,8 @@ const clients = [
       <span class="annot">Jitter ±100&nbsp;ms</span>
     </label>
     <p class="status" data-rt-status role="status">
-      <span class="stamp converged">Converged</span>
-      replicas identical · nothing pending
+      <span class="stamp booting">Loading</span>
+      starting the live demo…
     </p>
   </div>
 
@@ -172,6 +172,11 @@ const clients = [
     console.error("watershed rich-text demo failed to start", error);
     const note = document.querySelector("[data-rt-fallback]");
     if (note instanceof HTMLElement) note.hidden = false;
+    const status = document.querySelector("[data-rt-status]");
+    if (status instanceof HTMLElement) {
+      status.innerHTML =
+        '<span class="stamp revising">Offline</span> the live demo did not start, see below';
+    }
   }
 </script>
 
@@ -529,6 +534,10 @@ const clients = [
 
   .status :global(.stamp.revising) {
     color: var(--overprint-deep);
+  }
+
+  .status :global(.stamp.booting) {
+    color: var(--muted);
   }
 
   /* ── scenario row ─────────────────────────────────────────────────────── */

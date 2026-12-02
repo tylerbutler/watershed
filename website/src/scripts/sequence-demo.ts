@@ -11,7 +11,7 @@ import { json } from "./demo/generated-runtime.ts";
 import { createSluiceRig, type RigClient } from "./demo/sluice-rig.ts";
 import { expectOk, type ResultValue } from "./demo/generated-runtime.ts";
 import { createRigNotes, type RigNotes } from "./demo/rig-notes.ts";
-import { settleNetwork } from "./demo/sluice-runtime.ts";
+import { rootAddress, settleNetwork } from "./demo/sluice-runtime.ts";
 import { withLegacyGeneratedDocument } from "./demo/legacy-generated-document.ts";
 
 const CLIENT_IDS = ["a", "b", "c"];
@@ -357,11 +357,14 @@ export function initSequenceDemo() {
         a.doc,
         watershed.runtime_of,
       );
-      runtime.set(
-        runtimeA,
-        "root",
-        SEQ_ADDRESS,
-        watershed.sequence_handle_of(seq),
+      expectOk(
+        runtime.set_checked(
+          runtimeA,
+          rootAddress(runtimeA),
+          SEQ_ADDRESS,
+          watershed.sequence_handle_of(seq),
+        ),
+        "sequence handle write failed",
       );
       INITIAL_ROUTE.forEach((name, i) => {
         watershed.sequence_insert(seq, i, json.string(name));
@@ -375,7 +378,7 @@ export function initSequenceDemo() {
             watershed.runtime_of,
           );
           const stored = expectOk(
-            runtime.get(rt, "root", SEQ_ADDRESS),
+            runtime.get(rt, rootAddress(rt), SEQ_ADDRESS),
             "sequence handle lookup failed",
           );
           client.handle = expectOk(

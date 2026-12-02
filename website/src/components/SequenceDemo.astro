@@ -145,8 +145,8 @@ const actions = [
       Reset
     </button>
     <p class="status" data-route-status role="status">
-      <span class="stamp converged">Converged</span>
-      all routes identical · nothing pending
+      <span class="stamp booting">Loading</span>
+      starting the live demo…
     </p>
   </div>
 
@@ -178,6 +178,11 @@ const actions = [
     console.error("watershed sequence demo failed to start", error);
     const note = document.querySelector("[data-route-fallback]");
     if (note instanceof HTMLElement) note.hidden = false;
+    const status = document.querySelector("[data-route-status]");
+    if (status instanceof HTMLElement) {
+      status.innerHTML =
+        '<span class="stamp revising">Offline</span> the live demo did not start, see below';
+    }
   }
 </script>
 
@@ -689,6 +694,10 @@ const actions = [
 
   .status :global(.stamp.revising) {
     color: var(--overprint-deep);
+  }
+
+  .status :global(.stamp.booting) {
+    color: var(--muted);
   }
 
   .demo-noscript {

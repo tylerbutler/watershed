@@ -17,7 +17,7 @@ import {
   resultValue,
   type ResultValue,
 } from "./demo/generated-runtime.ts";
-import { settleNetwork } from "./demo/sluice-runtime.ts";
+import { rootAddress, settleNetwork } from "./demo/sluice-runtime.ts";
 import { withLegacyGeneratedDocument } from "./demo/legacy-generated-document.ts";
 import {
   minimalGraphemeEdit,
@@ -341,7 +341,15 @@ export function initTextDemo() {
         a.doc,
         watershed.runtime_of,
       );
-      runtime.set(runtimeA, "root", TEXT_ADDRESS, watershed.text_handle_of(text));
+      expectOk(
+        runtime.set_checked(
+          runtimeA,
+          rootAddress(runtimeA),
+          TEXT_ADDRESS,
+          watershed.text_handle_of(text),
+        ),
+        "text handle write failed",
+      );
       watershed.text_insert(text, 0, SEED);
       settleNetwork(server);
       for (const id of CLIENT_IDS) {
@@ -352,7 +360,7 @@ export function initTextDemo() {
             watershed.runtime_of,
           );
           const stored = expectOk(
-            runtime.get(rt, "root", TEXT_ADDRESS),
+            runtime.get(rt, rootAddress(rt), TEXT_ADDRESS),
             "text handle lookup failed",
           );
           client.handle = expectOk(

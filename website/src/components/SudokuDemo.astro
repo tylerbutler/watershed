@@ -116,8 +116,8 @@ const clients = [
       Reset
     </button>
     <p class="status" data-sudoku-status role="status">
-      <span class="stamp converged">Converged</span>
-      all boards identical · nothing pending
+      <span class="stamp booting">Loading</span>
+      starting the live demo…
     </p>
   </div>
 
@@ -149,6 +149,11 @@ const clients = [
     console.error("watershed sudoku demo failed to start", error);
     const note = document.querySelector("[data-sudoku-fallback]");
     if (note instanceof HTMLElement) note.hidden = false;
+    const status = document.querySelector("[data-sudoku-status]");
+    if (status instanceof HTMLElement) {
+      status.innerHTML =
+        '<span class="stamp revising">Offline</span> the live demo did not start, see below';
+    }
   }
 </script>
 
@@ -562,6 +567,10 @@ const clients = [
 
   .status :global(.stamp.revising) {
     color: var(--overprint-deep);
+  }
+
+  .status :global(.stamp.booting) {
+    color: var(--muted);
   }
 
   .demo-noscript {

@@ -32,7 +32,7 @@
 
       <div class="cb-stage">
         <div class="cb-house" data-house="a">
-          <header><h3>Upstream house</h3><span class="annot">Client A</span></header>
+          <header><p class="cb-house-title">Upstream house</p><span class="annot">Client A</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked</span>
             <span class="cb-value" data-cell="a">41</span>
@@ -45,7 +45,7 @@
         </div>
 
         <div class="cb-house" data-house="b">
-          <header><h3>Downstream house</h3><span class="annot">Client B</span></header>
+          <header><p class="cb-house-title">Downstream house</p><span class="annot">Client B</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked</span>
             <span class="cb-value" data-cell="b">41</span>
@@ -121,7 +121,7 @@
 
       <div class="cb-stage">
         <div class="cb-house" data-house="a">
-          <header><h3>Upstream house</h3><span class="annot">Client A</span></header>
+          <header><p class="cb-house-title">Upstream house</p><span class="annot">Client A</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked · sum</span>
             <span class="cb-value" data-cell="a">41</span>
@@ -138,7 +138,7 @@
         </div>
 
         <div class="cb-house" data-house="b">
-          <header><h3>Downstream house</h3><span class="annot">Client B</span></header>
+          <header><p class="cb-house-title">Downstream house</p><span class="annot">Client B</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked · sum</span>
             <span class="cb-value" data-cell="b">41</span>
@@ -213,7 +213,7 @@
 
       <div class="cb-stage">
         <div class="cb-house" data-house="a">
-          <header><h3>Upstream house</h3><span class="annot">Client A</span></header>
+          <header><p class="cb-house-title">Upstream house</p><span class="annot">Client A</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked</span>
             <span class="cb-value" data-cell="a">41</span>
@@ -226,7 +226,7 @@
         </div>
 
         <div class="cb-house" data-house="b">
-          <header><h3>Downstream house</h3><span class="annot">Client B</span></header>
+          <header><p class="cb-house-title">Downstream house</p><span class="annot">Client B</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked</span>
             <span class="cb-value" data-cell="b">41</span>
@@ -402,7 +402,8 @@
     border-bottom: 1px solid var(--hairline);
   }
 
-  .cb-house h3 {
+  .cb-house-title {
+    line-height: 1.2;
     font-size: 0.95rem;
     font-weight: 650;
     font-stretch: 115%;

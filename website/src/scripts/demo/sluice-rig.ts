@@ -180,10 +180,6 @@ export function createSluiceRig(
     config.section,
   );
 
-  for (const el of section.querySelectorAll("button, input")) {
-    if (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) el.disabled = false;
-  }
-
   const controls: LatencyControls = createLatencyControls({
     paceInput: paceInput instanceof HTMLInputElement ? paceInput : null,
     paceOut: paceOut instanceof HTMLElement ? paceOut : null,
@@ -505,6 +501,12 @@ export function createSluiceRig(
     onWave: deliverWave,
     onIdle: renderStatus,
   });
+  // Enable the controls only after a clean boot. If setup throws, they stay
+  // disabled and the status keeps its pre-boot text instead of a false
+  // "Converged". renderAll runs after this so per-state disables still win.
+  for (const el of section.querySelectorAll("button, input")) {
+    if (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) el.disabled = false;
+  }
   renderAll();
   renderStatus();
 
