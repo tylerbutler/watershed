@@ -9,20 +9,20 @@
   /* palette */
   --bg: oklch(100% 0 0);
   --surface: oklch(96.2% 0.005 340);
-  --ink: oklch(25% 0.02 260);
-  --muted: oklch(44% 0.015 260);
+  --ink: oklch(23% 0.004 260); /* neutral map black (16.9:1) */
+  --muted: oklch(45% 0.004 260); /* neutral gray (7.4:1) */
   --overprint: oklch(55% 0.21 340); /* magenta: pending / brand */
   --overprint-deep: oklch(44% 0.185 340); /* magenta at body-text sizes */
   --overprint-faint: oklch(55% 0.21 340 / 0.13);
-  --waterline: oklch(37% 0.095 240); /* blue ink: water linework, links */
-  --waterline-faint: oklch(37% 0.095 240 / 0.35);
+  --waterline: oklch(50% 0.12 245); /* water blue: links, water, converged (6.0:1) */
+  --waterline-faint: oklch(50% 0.12 245 / 0.35);
   /* survey brown: terrain linework, as contours print on a USGS quad */
   --contour: oklch(58% 0.095 58); /* lines (4.4:1, graphics) */
   --contour-faint: oklch(58% 0.095 58 / 0.4); /* regular contours, hatching */
   --contour-deep: oklch(48% 0.095 55); /* brown at text sizes (6.75:1) */
-  --hairline: oklch(25% 0.02 260 / 0.22);
-  --hairline-faint: oklch(25% 0.02 260 / 0.11);
-  --syntax-punctuation: oklch(38% 0.015 260);
+  --hairline: oklch(23% 0.004 260 / 0.22);
+  --hairline-faint: oklch(23% 0.004 260 / 0.11);
+  --syntax-punctuation: oklch(40% 0.004 260);
 
   /* type */
   --font-sans:

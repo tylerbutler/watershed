@@ -80,11 +80,11 @@ const html = `<!doctype html>
 
   :root {
     --bg: oklch(100% 0 0);
-    --ink: oklch(25% 0.02 260);
-    --muted: oklch(44% 0.015 260);
+    --ink: oklch(23% 0.004 260);
+    --muted: oklch(45% 0.004 260);
     --overprint: oklch(55% 0.21 340);
     --overprint-deep: oklch(44% 0.185 340);
-    --waterline: oklch(37% 0.095 240);
+    --waterline: oklch(50% 0.12 245);
     --contour: oklch(58% 0.095 58);
     --contour-faint: oklch(58% 0.095 58 / 0.55);
     --contour-deep: oklch(48% 0.095 55);

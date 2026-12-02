@@ -18,11 +18,11 @@ surveyor's ledger).
 | --- | --- | --- |
 | `--bg` | `oklch(100% 0 0)` | pure white sheet |
 | `--surface` | `oklch(96.2% 0.005 340)` | alternate section band |
-| `--ink` | `oklch(25% 0.02 260)` | body text, borders, sequenced state (16:1 on bg) |
-| `--muted` | `oklch(44% 0.015 260)` | secondary text (7.8:1) |
+| `--ink` | `oklch(23% 0.004 260)` | neutral map black: body text, borders, sequenced state (16.9:1 on bg) |
+| `--muted` | `oklch(45% 0.004 260)` | neutral gray: secondary text (7.4:1) |
 | `--overprint` | `oklch(55% 0.21 340)` | magenta brand / pending fills, large text (5.5:1) |
 | `--overprint-deep` | `oklch(44% 0.185 340)` | magenta at body sizes (8.6:1) |
-| `--waterline` | `oklch(37% 0.095 240)` | blue ink: links, water linework, "converged" (10.2:1) |
+| `--waterline` | `oklch(50% 0.12 245)` | water blue: links, water linework, "converged" (6.0:1; white on it 6.0:1) |
 | `--contour` | `oklch(58% 0.095 58)` | survey brown: terrain linework (4.4:1, graphics) |
 | `--contour-faint` | contour at 40% | regular contours, bedrock hatching |
 | `--contour-deep` | `oklch(48% 0.095 55)` | brown at text sizes: SN labels, code strings (6.75:1) |
@@ -31,7 +31,9 @@ surveyor's ledger).
 Strategy: **Committed** — magenta is the brand color; white text on magenta
 fills. The palette is the inks of a USGS quadrangle: black (ink) for the
 frame, borders, grids, and text; blue (waterline) for water and links; brown
-(contour) for terrain linework; magenta for revisions. No other hues.
+(contour) for terrain linework; magenta for revisions. No other hues. Each ink differs from the others in lightness as well as
+hue: black stays neutral (no blue tint) so water blue never reads as a
+slightly different black.
 Magenta has exactly two jobs:
 
 - **Brand:** primary-action fills (`.cta-primary`), the focus ring, text
