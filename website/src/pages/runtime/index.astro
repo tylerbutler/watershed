@@ -170,14 +170,21 @@ import { runtimeDocs } from "../../data/runtime";
     padding: var(--space-lg) var(--space-sm);
     text-decoration: none;
     color: var(--ink);
-    transition:
-      background var(--dur-feedback) var(--ease-out-quart),
-      padding-inline var(--dur-state) var(--ease-out-quart);
+    transition: background var(--dur-feedback) var(--ease-out-quart);
+  }
+
+  /* The hover inset moves the number and body with a transform, so the row
+     never re-lays out or rewraps its text. */
+  .rh-item a > * {
+    transition: transform var(--dur-state) var(--ease-out-quart);
+  }
+
+  .rh-item a:hover > :not(:last-child) {
+    transform: translateX(calc(var(--space-lg) - var(--space-sm)));
   }
 
   .rh-item a:hover {
     background: var(--surface);
-    padding-inline: var(--space-lg);
   }
 
   .rh-n {

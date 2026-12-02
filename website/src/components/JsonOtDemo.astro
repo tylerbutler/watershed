@@ -433,13 +433,6 @@ const clients = [
     display: inline-flex;
     gap: 0.05rem;
     margin-inline-start: 0.15rem;
-    opacity: 0.55;
-    transition: opacity var(--dur-feedback) var(--ease-out-quart);
-  }
-
-  .crew :global(.chip:hover .chip-actions),
-  .crew :global(.chip:focus-within .chip-actions) {
-    opacity: 1;
   }
 
   .crew :global(.chip-actions button) {
@@ -765,10 +758,6 @@ const clients = [
     .node-action {
       min-inline-size: 2.4rem;
       min-block-size: 2.2rem;
-    }
-
-    .crew :global(.chip-actions) {
-      opacity: 1;
     }
 
     .crew :global(.chip-actions button) {

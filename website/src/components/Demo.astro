@@ -1535,7 +1535,7 @@ const PICKER_CELLS = [
      clean translucent-white chip so it stays legible on ink. */
   .dds-picker label:has(input:checked) b {
     color: var(--bg);
-    background: oklch(100% 0 0 / 0.16);
+    background: oklch(from var(--bg) l c h / 0.16);
     border-color: currentColor;
   }
 
@@ -1609,7 +1609,7 @@ const PICKER_CELLS = [
      translucent-white chip to keep it readable */
   .dds-jump:hover b {
     color: var(--bg);
-    background: oklch(100% 0 0 / 0.18);
+    background: oklch(from var(--bg) l c h / 0.18);
     border-color: currentColor;
   }
 

@@ -173,7 +173,7 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
     display: inline-block;
     padding: 0.8rem 1.6rem;
     background: var(--overprint);
-    color: oklch(100% 0 0);
+    color: var(--bg);
     text-decoration: none;
     font-weight: 600;
     font-stretch: 110%;
@@ -185,7 +185,7 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
 
   .cta-primary:hover {
     background: var(--overprint-deep);
-    color: oklch(100% 0 0);
+    color: var(--bg);
   }
 
   .cta-primary:active {

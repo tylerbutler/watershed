@@ -181,16 +181,13 @@ const clients = [
 </script>
 
 <style>
-  /* A third, locally-scoped accent alongside the site's magenta
-     (--overprint) / blue (--waterline) pair, for a third client's peer
-     cursor and swatch. Chosen in the same oklch family, and — like a USGS
-     sheet's green contour ink — reads as "original ground truth" next to
-     magenta's "unverified revision", keeping the peer-color trio legible
-     without introducing an unrelated hue to the palette. */
+  /* Peer cursor and swatch colors. The sheet prints in three inks only
+     (DESIGN.md: no other hues), so the third client takes the ink itself:
+     magenta, blue, and ink stay distinct without a new hue. */
   :root {
     --client-a: var(--overprint-deep);
     --client-b: var(--waterline);
-    --client-c: oklch(42% 0.13 150);
+    --client-c: var(--ink);
   }
 
   .demo {

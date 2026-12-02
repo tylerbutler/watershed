@@ -223,11 +223,15 @@ const actions = [
     color: var(--ink);
   }
 
+  /* Same note treatment as the guide's .g-note: a full magenta hairline on the
+     surface band, at the reading measure, aligned to the rig's start edge. */
   .field-note {
-    max-width: 68rem;
-    margin: var(--space-lg) auto 0;
-    padding-inline-start: var(--space-md);
-    border-inline-start: 3px solid var(--overprint);
+    max-width: 64ch;
+    margin: var(--space-lg) 0 0;
+    margin-inline-start: max(0px, (100% - 68rem) / 2);
+    padding: var(--space-md) var(--space-lg);
+    border: 1px solid var(--overprint);
+    background: var(--surface);
     color: var(--ink);
     font-size: var(--text-sm);
     line-height: 1.6;
@@ -392,15 +396,12 @@ const actions = [
     line-height: 1;
     color: var(--muted);
     cursor: pointer;
-    opacity: 0.45;
     transition:
-      opacity var(--dur-feedback) var(--ease-out-quart),
       border-color var(--dur-feedback) var(--ease-out-quart),
       color var(--dur-feedback) var(--ease-out-quart);
   }
 
   .route :global(.gap:hover:enabled) {
-    opacity: 1;
     border-color: var(--overprint);
     color: var(--overprint-deep);
   }
@@ -721,7 +722,6 @@ const actions = [
     .route :global(.gap) {
       width: 26px;
       height: 26px;
-      opacity: 1;
     }
 
     .race-btn,

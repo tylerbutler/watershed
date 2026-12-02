@@ -288,13 +288,6 @@ const clients = [
     display: inline-flex;
     gap: 0.15rem;
     margin-inline-start: auto;
-    opacity: 0.55;
-    transition: opacity var(--dur-feedback) var(--ease-out-quart);
-  }
-
-  .tree :global(.dir-head:hover .dir-actions),
-  .tree :global(.dir-head:focus-within .dir-actions) {
-    opacity: 1;
   }
 
   .tree :global(.node-action) {
@@ -634,10 +627,6 @@ const clients = [
     .tree :global(.node-action) {
       min-inline-size: 2.2rem;
       min-block-size: 2rem;
-    }
-
-    .tree :global(.dir-actions) {
-      opacity: 1;
     }
 
     .race-btn,

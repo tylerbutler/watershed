@@ -183,7 +183,7 @@ import { examples } from "../../data/examples";
     display: inline-block;
     padding: 0.8rem 1.6rem;
     background: var(--overprint);
-    color: oklch(100% 0 0);
+    color: var(--bg);
     text-decoration: none;
     font-weight: 600;
     font-stretch: 110%;
@@ -192,7 +192,7 @@ import { examples } from "../../data/examples";
 
   .cta-primary:hover {
     background: var(--overprint-deep);
-    color: oklch(100% 0 0);
+    color: var(--bg);
   }
 
   .cta-quiet {
@@ -331,14 +331,21 @@ import { examples } from "../../data/examples";
     padding: var(--space-lg) var(--space-sm);
     text-decoration: none;
     color: var(--ink);
-    transition:
-      background var(--dur-feedback) var(--ease-out-quart),
-      padding-inline var(--dur-state) var(--ease-out-quart);
+    transition: background var(--dur-feedback) var(--ease-out-quart);
+  }
+
+  /* The hover inset moves the number and body with a transform, so the row
+     never re-lays out or rewraps its text. */
+  .gi-step a > * {
+    transition: transform var(--dur-state) var(--ease-out-quart);
+  }
+
+  .gi-step a:hover > :not(:last-child) {
+    transform: translateX(calc(var(--space-lg) - var(--space-sm)));
   }
 
   .gi-step a:hover {
     background: var(--surface);
-    padding-inline: var(--space-lg);
   }
 
   .gi-step-n {
