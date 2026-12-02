@@ -3,7 +3,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
-import startest/expect
+import test_support/expect
 import watershed/json_ot
 import watershed/tree/array_fixture
 import watershed/tree/array_schema_fixture

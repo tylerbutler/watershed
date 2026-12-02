@@ -6,7 +6,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import spillway/types as spillway_types
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/fluid_ids
 import watershed/json_ot.{type JsonValue, VArray, VObject, VString}

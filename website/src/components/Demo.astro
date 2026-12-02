@@ -406,8 +406,8 @@ const PICKER_CELLS = [
             </span>
           </header>
           {c.id === "b" && (
-            <p class="annot link-note" data-link-note hidden>
-              link cut — ops park locally until the link is restored
+            <p class="annot link-note" data-link-note>
+              Cut the link mid-edit: B keeps writing locally
             </p>
           )}
           <table class="gauge-table dds-map">
@@ -1108,6 +1108,9 @@ const PICKER_CELLS = [
   {show("map") && (
     <div class="gauge-strip" data-gauge-strip>
       <div class="strip-values" aria-hidden="true">
+        <p class="strip-keys annot">
+          Gauges in order: {gauges.map((g) => g.key).join(" · ")}
+        </p>
         {clients.map((c) => (
           <div class="strip-client" data-strip-client={c.id}>
             <span class="strip-id annot">{c.id.toUpperCase()}</span>
@@ -1357,21 +1360,24 @@ const PICKER_CELLS = [
     line-height: 1.05;
   }
 
-  .demo-head p {
+  /* :global() so paragraphs slotted in from a page get the same rhythm */
+  .demo-head :global(p) {
     margin-top: var(--space-lg);
   }
 
-  .demo-hint {
+  .demo-head :global(.demo-hint) {
     color: var(--ink);
     font-size: var(--text-sm);
     font-weight: 500;
   }
 
-  .k-pending {
+  .k-pending,
+  .demo-head :global(.k-pending) {
     color: var(--overprint-deep);
   }
 
-  .k-seq {
+  .k-seq,
+  .demo-head :global(.k-seq) {
     color: var(--ink);
   }
 
@@ -1535,7 +1541,7 @@ const PICKER_CELLS = [
      clean translucent-white chip so it stays legible on ink. */
   .dds-picker label:has(input:checked) b {
     color: var(--bg);
-    background: oklch(100% 0 0 / 0.16);
+    background: oklch(from var(--bg) l c h / 0.16);
     border-color: currentColor;
   }
 
@@ -1565,7 +1571,7 @@ const PICKER_CELLS = [
     font-weight: 600;
     text-align: center;
     text-decoration: none;
-    color: var(--overprint-deep);
+    color: var(--waterline);
     transition:
       background var(--dur-feedback) var(--ease-out-quart),
       color var(--dur-feedback) var(--ease-out-quart);
@@ -1593,7 +1599,7 @@ const PICKER_CELLS = [
     letter-spacing: 0.06em;
     line-height: 1.25;
     text-transform: uppercase;
-    background: var(--overprint-faint);
+    background: var(--waterline-faint);
     transition:
       background var(--dur-feedback) var(--ease-out-quart),
       color var(--dur-feedback) var(--ease-out-quart),
@@ -1601,7 +1607,7 @@ const PICKER_CELLS = [
   }
 
   .dds-jump:hover {
-    background: var(--overprint);
+    background: var(--waterline);
     color: var(--bg);
   }
 
@@ -1609,7 +1615,7 @@ const PICKER_CELLS = [
      translucent-white chip to keep it readable */
   .dds-jump:hover b {
     color: var(--bg);
-    background: oklch(100% 0 0 / 0.18);
+    background: oklch(from var(--bg) l c h / 0.18);
     border-color: currentColor;
   }
 
@@ -1633,7 +1639,7 @@ const PICKER_CELLS = [
       "c c   c";
     grid-template-columns: 1fr minmax(11rem, 0.7fr) 1fr;
     gap: var(--space-lg);
-    align-items: stretch;
+    align-items: start;
   }
 
   /* Client C is a full peer replica; it sits centred below the A ⇄ seq ⇄ B row
@@ -1689,7 +1695,7 @@ const PICKER_CELLS = [
   }
 
   .link-btn:hover:enabled {
-    background: var(--overprint-faint);
+    background: var(--hairline-faint);
   }
 
   .link-btn[aria-pressed="true"] {
@@ -1708,17 +1714,20 @@ const PICKER_CELLS = [
     border-color: var(--overprint-deep);
   }
 
+  /* Idle, the note says what Cut link does; cut, it reports the parked ops
+     in magenta. Two lines are reserved so toggling never moves the rig. */
   .link-note {
     display: block;
+    min-height: calc(2lh + 2 * var(--space-2xs));
     padding: var(--space-2xs) var(--space-md);
+    color: var(--muted);
+    border-bottom: 1px solid var(--hairline-faint);
+  }
+
+  .client.link-cut .link-note {
     color: var(--overprint-deep);
     font-style: italic;
     border-bottom: 1px dashed var(--overprint-faint);
-  }
-
-  /* display: block above would otherwise defeat the hidden attribute */
-  .link-note[hidden] {
-    display: none;
   }
 
   /* idle stays full-strength --muted (7.7:1); magenta alone marks pending */
@@ -2384,10 +2393,10 @@ const PICKER_CELLS = [
   }
 
   .op-log :global(li) {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    padding-block: 0.2em;
+    line-height: 1.45;
     text-align: center;
+    text-wrap: balance;
   }
 
   .op-log :global(li:first-child) {
@@ -2443,6 +2452,12 @@ const PICKER_CELLS = [
     background: var(--overprint);
   }
 
+  /* leftward dots label below, so concurrent A → seq ← B labels never meet */
+  :global(.flow-dot-label.below) {
+    top: calc(100% + 4px);
+    bottom: auto;
+  }
+
   :global(.flow-dot.sequenced .flow-dot-label) {
     background: var(--ink);
   }
@@ -2463,7 +2478,7 @@ const PICKER_CELLS = [
   }
 
   .pace input {
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
     width: clamp(8rem, 18vw, 14rem);
   }
 
@@ -2474,21 +2489,10 @@ const PICKER_CELLS = [
     min-width: 5ch;
   }
 
-  .controls-hint {
-    max-width: 68rem;
-    margin: var(--space-sm) auto 0;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    line-height: 1.6;
-  }
-
-  /* the outer box keeps column alignment; the span caps the measure */
-  .controls-hint span {
-    display: block;
-    max-width: 62ch;
-  }
-
+  /* The tooltip anchors to the whole toggle, which starts at the content edge,
+     so its width can be bounded by the viewport and stay on screen. */
   .field-notes-toggle {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-sm);
@@ -2496,14 +2500,13 @@ const PICKER_CELLS = [
   }
 
   .field-notes-toggle input {
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
     width: 1.05rem;
     height: 1.05rem;
     cursor: pointer;
   }
 
   .field-note-tip {
-    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 0.55rem;
@@ -2525,7 +2528,7 @@ const PICKER_CELLS = [
     z-index: var(--z-toast);
     left: 0;
     bottom: calc(100% + 0.65rem);
-    width: min(18rem, calc(100vw - 2rem));
+    width: min(18rem, calc(100vw - 2 * var(--content-pad)));
     padding: 0.7rem 0.85rem;
     border: 1px solid var(--ink);
     background: var(--bg);
@@ -2543,7 +2546,8 @@ const PICKER_CELLS = [
       visibility 0s linear var(--dur-feedback);
   }
 
-  .field-note-tip:hover .field-note-tooltip {
+  .field-note-tip:hover .field-note-tooltip,
+  .field-notes-toggle:has(input:focus-visible) .field-note-tooltip {
     visibility: visible;
     opacity: 1;
     transform: translateY(0);
@@ -2568,7 +2572,7 @@ const PICKER_CELLS = [
   }
 
   .race-btn:hover:enabled {
-    background: var(--overprint-faint);
+    background: var(--hairline-faint);
   }
 
   .race-btn:active:enabled {
@@ -2628,7 +2632,7 @@ const PICKER_CELLS = [
     font-size: 0.72rem;
     letter-spacing: 0.07em;
     text-transform: uppercase;
-    color: var(--overprint-deep);
+    color: var(--ink);
     margin-bottom: 0.3rem;
   }
 
@@ -2661,12 +2665,6 @@ const PICKER_CELLS = [
 
   .status :global(.stamp.booting) {
     color: var(--muted);
-  }
-
-  .demo-noscript {
-    max-width: 68rem;
-    margin: var(--space-lg) auto 0;
-    color: var(--overprint-deep);
   }
 
   .visually-hidden {
@@ -2774,6 +2772,12 @@ const PICKER_CELLS = [
       color: var(--muted);
     }
 
+    .strip-keys {
+      grid-column: 1 / -1;
+      margin: 0;
+      color: var(--muted);
+    }
+
     .strip-val {
       font-family: var(--font-mono);
       font-size: 0.75rem;
@@ -2822,6 +2826,10 @@ const PICKER_CELLS = [
     .gauge-actions button {
       inline-size: 2.75rem;
       block-size: 2.75rem;
+    }
+
+    .link-btn {
+      min-block-size: 2.75rem;
     }
 
     .claim-actions button,

@@ -60,6 +60,7 @@ export function createFlowLayer(
     flowLayer.append(dot);
     const [x0, y0] = anchor(fromEl);
     const [x1, y1] = anchor(toEl);
+    if (x1 < x0) dot.querySelector(".flow-dot-label")?.classList.add("below");
     const anim = dot.animate(
       [
         { transform: `translate(${x0 - 5}px, ${y0 - 5}px)`, opacity: 0.3 },

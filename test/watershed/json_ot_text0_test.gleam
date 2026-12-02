@@ -1,7 +1,7 @@
 //// Tests for the `text0` subtype: direct apply/invert plus TP1 convergence of
 //// concurrent string edits, both standalone and embedded in a json0 document.
 
-import startest/expect
+import test_support/expect
 import watershed/json_ot.{
   type JsonValue, type Operation, Key, Lft, NInt, Rgt, VNumber, VObject, VString,
 }

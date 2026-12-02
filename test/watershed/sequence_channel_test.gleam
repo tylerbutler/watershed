@@ -10,7 +10,7 @@ import lattice_sequence/sequence
 import signet/types as token
 import spillway/message
 import spillway/types
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/handle
 import watershed/map_kernel

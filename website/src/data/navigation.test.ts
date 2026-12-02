@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  activeSectionId,
   contextualNavigation,
   footerNavigationSections,
   topNavigationGroups,
@@ -14,11 +15,12 @@ test("top navigation follows the learning path and pairs the model sections", ()
       "Foundations",
       "Components",
       "Guide",
-      "Atlas",
+      "Field atlas",
       "Runtime",
       "Models",
       "Examples",
       "Source",
+      "Search",
     ],
   );
   assert.deepEqual(
@@ -30,7 +32,7 @@ test("top navigation follows the learning path and pairs the model sections", ()
 test("footer sections preserve the top navigation learning path", () => {
   assert.deepEqual(
     footerNavigationSections.map((section) => section.label),
-    ["Foundations", "Components", "Guide", "Atlas", "Runtime"],
+    ["Foundations", "Components", "Guide", "Field atlas", "Runtime"],
   );
 });
 
@@ -48,4 +50,26 @@ test("nested sections expose their own ordered sheet index", () => {
 test("singleton destinations do not add an empty contextual row", () => {
   assert.equal(contextualNavigation("/models"), null);
   assert.equal(contextualNavigation("/examples"), null);
+});
+
+test("every page lights the section it belongs to", () => {
+  assert.equal(activeSectionId("/"), null);
+  assert.equal(activeSectionId("/structures"), "atlas");
+  assert.equal(activeSectionId("/structures/maps"), "atlas");
+  for (const demo of ["/text", "/sequence", "/directory", "/sudoku", "/counter-bug", "/json-ot", "/rich-text", "/mv-register"]) {
+    assert.equal(activeSectionId(demo), "atlas", demo);
+  }
+  assert.equal(activeSectionId("/sharedtree"), "models");
+  assert.equal(activeSectionId("/sharedtree/checklist"), "models");
+  assert.equal(activeSectionId("/patterns"), "guide");
+  assert.equal(activeSectionId("/guide/race"), "guide");
+});
+
+test("the atlas has one name everywhere", () => {
+  const navigation = contextualNavigation("/text");
+  assert.equal(navigation?.label, "Field atlas");
+  assert.equal(navigation?.links.some((link) => link.current), false);
+  const atlas = footerNavigationSections.find((section) => section.id === "atlas");
+  assert.equal(atlas?.label, "Field atlas");
+  assert.equal(atlas !== undefined && "footerTitle" in atlas, false, "no second name in the footer");
 });

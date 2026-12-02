@@ -3,14 +3,13 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import qcheck
-import startest/expect
+import test_support/expect
 import watershed/map_kernel.{
   Cleared, Delete, PendingClear, PendingDelete, PendingLifetime, Set,
   ValueChanged,
 }
 
-// Case-based helpers instead of `let assert`: startest's rescue mechanism
-// wraps `let assert` values in `Ok()`, breaking error-variant destructuring.
+// Helpers report the expected kernel outcome when an operation fails.
 
 fn ack(
   state: map_kernel.MapState,

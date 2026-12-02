@@ -18,7 +18,7 @@ import { toList } from "./demo/generated-runtime.ts";
 import { websiteRuntime } from "./demo/generated-runtime.ts";
 import { createSluiceRig, type RigClient } from "./demo/sluice-rig.ts";
 import { expectOk, resultValue } from "./demo/generated-runtime.ts";
-import { settleNetwork } from "./demo/sluice-runtime.ts";
+import { rootAddress, settleNetwork } from "./demo/sluice-runtime.ts";
 import { withLegacyGeneratedDocument } from "./demo/legacy-generated-document.ts";
 
 const jsonValue = (value: PlainJson) =>
@@ -332,7 +332,15 @@ export function initJsonOtDemo() {
       // Seed the baseline while the channel is detached; the snapshot rides the
       // attach op, so late joiners bootstrap from it.
       seedInto(rtA, address);
-      runtime.set(rtA, "root", DOC_KEY, handle.encode_handle(address));
+      expectOk(
+        runtime.set_checked(
+          rtA,
+          rootAddress(rtA),
+          DOC_KEY,
+          handle.encode_handle(address),
+        ),
+        "json-ot handle write failed",
+      );
       a.handle = { runtime: rtA, address };
       a.data = { name: 0, site: 0, trend: 0 };
       settleNetwork(server);
@@ -343,12 +351,12 @@ export function initJsonOtDemo() {
           watershed.runtime_of,
         );
         const stored = expectOk(
-          runtime.get(rt, "root", DOC_KEY),
+          runtime.get(rt, rootAddress(rt), DOC_KEY),
           "json-ot handle lookup failed",
         );
         const addr = expectOk(
-          handle.parse_handle(stored),
-          "json-ot handle parse failed",
+          runtime.resolve_handle_address(rt, stored),
+          "json-ot handle resolve failed",
         );
         runtime.resolve_address(rt, addr);
         client.handle = { runtime: rt, address: addr };

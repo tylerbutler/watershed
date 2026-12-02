@@ -97,8 +97,6 @@ test("structure demo panel slides open and closed", { timeout: 90_000 }, async (
 
     const tooltip = ".field-note-tooltip";
     assert.equal(await page.$eval(tooltip, (element) => getComputedStyle(element).opacity), "0");
-    await page.focus("[data-field-notes]");
-    assert.equal(await page.$eval(tooltip, (element) => getComputedStyle(element).opacity), "0");
     await page.hover(".field-note-tip");
     await page.waitForFunction(
       (selector) => getComputedStyle(document.querySelector(selector)).opacity === "1",
@@ -113,6 +111,19 @@ test("structure demo panel slides open and closed", { timeout: 90_000 }, async (
       tooltip,
     );
     assert.equal(await page.$eval(tooltip, (element) => getComputedStyle(element).opacity), "0");
+    // Sighted keyboard users get the same help as pointer users.
+    await page.focus("[data-field-notes]");
+    await page.waitForFunction(
+      (selector) => getComputedStyle(document.querySelector(selector)).opacity === "1",
+      {},
+      tooltip,
+    );
+    await page.$eval("[data-field-notes]", (element) => element.blur());
+    await page.waitForFunction(
+      (selector) => getComputedStyle(document.querySelector(selector)).opacity === "0",
+      {},
+      tooltip,
+    );
 
     const closingAnimations = await page.$eval(toggle, async (button) => {
       button.click();

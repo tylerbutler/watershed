@@ -22,9 +22,8 @@
 //// `clap-counter/v1` on a PN-counter root. What the pages exercise is
 //// what `examples/clap_counter_lustre` ships.
 ////
-//// This is not a `gleam test` case, for the same reason
-//// `p2p_browser_smoke` is not: every step waits on the browser, and
-//// startest's test body has nowhere to return a promise.
+//// This scenario requires browser pages and a signaling service.
+//// It runs outside the Node test runtime, like `p2p_browser_smoke`.
 
 @target(javascript)
 import gleam/int

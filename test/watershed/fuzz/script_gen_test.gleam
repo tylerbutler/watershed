@@ -5,7 +5,7 @@
 
 import gleam/list
 import qcheck
-import startest/expect
+import test_support/expect
 import watershed/fuzz/kernel_fuzz.{
   AddClient, ClientOperation, Disconnect, Reconnect, RollbackOperation,
   StashedOperation,

@@ -3,7 +3,7 @@ import gleam/json
 @target(javascript)
 import gleam/option.{None, Some}
 @target(javascript)
-import startest/expect
+import test_support/expect
 @target(javascript)
 import watershed
 @target(javascript)

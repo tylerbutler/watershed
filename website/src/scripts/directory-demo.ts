@@ -12,7 +12,7 @@ import { handle } from "./demo/generated-runtime.ts";
 import { json } from "./demo/generated-runtime.ts";
 import { createSluiceRig, type RigClient } from "./demo/sluice-rig.ts";
 import { expectOk } from "./demo/generated-runtime.ts";
-import { settleNetwork } from "./demo/sluice-runtime.ts";
+import { rootAddress, settleNetwork } from "./demo/sluice-runtime.ts";
 import { withLegacyGeneratedDocument } from "./demo/legacy-generated-document.ts";
 
 const CLIENT_IDS = ["a", "b", "c"];
@@ -230,7 +230,15 @@ export function initDirectoryDemo() {
         runtime.create_directory(runtimeA),
         "directory creation failed",
       );
-      runtime.set(runtimeA, "root", DIR_ADDRESS, handle.encode_handle(address));
+      expectOk(
+        runtime.set_checked(
+          runtimeA,
+          rootAddress(runtimeA),
+          DIR_ADDRESS,
+          handle.encode_handle(address),
+        ),
+        "directory handle write failed",
+      );
       a.handle = { runtime: runtimeA, address };
       a.data = { folderCursor: 0, readingCursor: 0 };
       settleNetwork(server);
@@ -241,12 +249,12 @@ export function initDirectoryDemo() {
           watershed.runtime_of,
         );
         const stored = expectOk(
-          runtime.get(rt, "root", DIR_ADDRESS),
+          runtime.get(rt, rootAddress(rt), DIR_ADDRESS),
           "directory handle lookup failed",
         );
         const addr = expectOk(
-          handle.parse_handle(stored),
-          "directory handle parse failed",
+          runtime.resolve_handle_address(rt, stored),
+          "directory handle resolve failed",
         );
         runtime.resolve_address(rt, addr);
         client.handle = { runtime: rt, address: addr };

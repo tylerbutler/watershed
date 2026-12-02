@@ -1,5 +1,5 @@
 import gleam/json
-import startest/expect
+import test_support/expect
 import watershed/g_set_kernel.{ElementAdded}
 
 fn expect_coherent(state: g_set_kernel.GSetState) -> Nil {

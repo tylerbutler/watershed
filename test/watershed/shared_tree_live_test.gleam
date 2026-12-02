@@ -5,7 +5,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import spillway/types as document
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/fluid_ids
 import watershed/runtime_core as core

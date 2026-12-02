@@ -399,7 +399,7 @@ presence — so an app declares its wiring instead of hand-bridging callbacks in
 ## Durability boundary
 
 `watershed_beam` / `watershed` are the **sequenced** line: once an op is accepted
-by Floodgate (or another compatible service), durability lives there, and
+by Floodgate (or another compatible service), durability is that service's job, and
 summaries shorten the replay for later joins.
 
 `watershed/crdt_js` is the **peer-to-peer** line. `merge_snapshot` joins an
@@ -606,13 +606,31 @@ Several are available at [watershed.tylerbutler.com](https://watershed.tylerbutl
 
 ## Development
 
+Use Gleam 1.19 or newer for the Penlight test runner (`mise install` uses the
+repository's tool pins). The root package and SharedTree CLI example use
+Penlight; the existing Lustre and tooling suites keep Gleeunit.
+
 ```sh
 gleam deps download
 gleam test                      # BEAM: unit + property + corpus tests
+gleam test --target javascript  # Node: core + JS runtime tests
+gleam test -- --filter shared_tree # select matching module or test names
 gleam build --target erlang     # BEAM: OTP runtime
 gleam build --target javascript # browser: core + JS runtime
 gleam format
 ```
+
+`penlight.json` allows five minutes per root test, including the model fuzz
+suites and tests that wait for real request timeouts. `just fuzz` allows an
+hour per test for the deep 5,000-iteration profile. Penlight accepts one
+substring filter per run; the
+SharedTree recipes run each requested group separately. Coverage and reports
+stay off unless requested through Penlight's CLI.
+
+The root suite's `test_support/expect` module keeps pipeline assertions and
+result unwrapping backed by native Gleam assertions. New tests can use `assert`
+and `let assert` directly. The map and rich-text corpus tests still enumerate
+every fixture and report failed filenames together.
 
 Or use the root justfile:
 

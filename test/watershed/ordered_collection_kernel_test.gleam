@@ -3,7 +3,7 @@
 
 import gleam/json.{type Json}
 import gleam/option.{type Option, None, Some}
-import startest/expect
+import test_support/expect
 import watershed/ordered_collection_kernel.{
   type AcquireOutcome, type OrderedEvent, type OrderedOperation, Acquire,
   Acquired, AcquiredItem, Add, Added, Complete, Completed, JobEntry,

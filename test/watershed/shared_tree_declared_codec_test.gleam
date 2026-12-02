@@ -1,7 +1,7 @@
 import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import startest/expect
+import test_support/expect
 @target(javascript)
 import watershed as facade
 import watershed/handle

@@ -3,7 +3,7 @@ import gleam/list
 import gleam/result
 import lattice_core/replica_id
 import lattice_registers/lww_register
-import startest/expect
+import test_support/expect
 import watershed/lww_clock
 import watershed/lww_register_kernel as kernel
 

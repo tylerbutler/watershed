@@ -1,7 +1,16 @@
-import { resultValue } from "./gleam-interop.ts";
-import { json, sluice, watershed } from "./generated-runtime.ts";
+import { expectOk, resultValue } from "./gleam-interop.ts";
+import { json, runtime, sluice, watershed } from "./generated-runtime.ts";
 
 type GeneratedDocument = ReturnType<typeof sluice.connect>;
+type GeneratedRuntime = Parameters<typeof runtime.resolve_root>[0];
+
+/**
+ * The address of the document's root map, as the runtime routes it. Ask the
+ * runtime instead of writing the literal: the routed root is not `"root"`.
+ */
+export function rootAddress(rt: GeneratedRuntime): string {
+  return expectOk(runtime.resolve_root(rt), "root map lookup failed");
+}
 type GeneratedServer = ReturnType<typeof sluice.start>;
 type GeneratedSeed = Parameters<typeof sluice.connect_seeded>[2];
 

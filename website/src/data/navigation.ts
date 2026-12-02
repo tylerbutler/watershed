@@ -13,6 +13,8 @@ export interface NavigationLink {
 export interface NavigationSection extends NavigationLink {
   id: string;
   match: string;
+  /** Pages outside `match` that belong to this section, such as live demos. */
+  alsoMatch?: readonly string[];
   fullLabel?: string;
   footerTitle?: string;
   footerHubLabel?: string;
@@ -61,6 +63,7 @@ export const navigationSections = {
     footerTitle: "Build guide",
     href: "/guide",
     match: "/guide",
+    alsoMatch: ["/patterns"],
     footerHubLabel: "Overview",
     links: steps.map((step) => ({
       label: `${step.n} ${step.title}`,
@@ -70,12 +73,21 @@ export const navigationSections = {
   },
   atlas: {
     id: "atlas",
-    label: "Atlas",
-    fullLabel: "Field atlas",
-    footerTitle: "Data structures",
+    label: "Field atlas",
     href: "/structures",
     match: "/structures",
-    footerHubLabel: "Field atlas",
+    // The dedicated live demos; their breadcrumbs already lead to a family.
+    alsoMatch: [
+      "/counter-bug",
+      "/directory",
+      "/json-ot",
+      "/mv-register",
+      "/rich-text",
+      "/sequence",
+      "/sudoku",
+      "/text",
+    ],
+    footerHubLabel: "Overview",
     links: categories.map((category) => ({
       label: category.name,
       href: `/structures/${category.slug}`,
@@ -98,6 +110,7 @@ export const navigationSections = {
     label: "Models",
     href: "/models",
     match: "/models",
+    alsoMatch: ["/sharedtree"],
   },
   examples: {
     id: "examples",
@@ -112,6 +125,12 @@ export const navigationSections = {
     match: "",
     external: true,
   },
+  search: {
+    id: "search",
+    label: "Search",
+    href: "/search",
+    match: "/search",
+  },
 } as const satisfies Record<string, NavigationSection>;
 
 export const topNavigationGroups: NavigationGroup[] = [
@@ -125,6 +144,7 @@ export const topNavigationGroups: NavigationGroup[] = [
   { id: "models", links: [navigationSections.models] },
   { id: "examples", links: [navigationSections.examples] },
   { id: "source", links: [navigationSections.source] },
+  { id: "search", links: [navigationSections.search] },
 ];
 
 export const footerNavigationSections = [
@@ -138,6 +158,18 @@ export const footerNavigationSections = [
 const normalizePath = (path: string) =>
   path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
 
+const inSection = (section: NavigationSection, path: string) =>
+  [section.match, ...(section.alsoMatch ?? [])].some(
+    (match) => match !== "" && (path === match || path.startsWith(`${match}/`)),
+  );
+
+/** The top-level section a page belongs to, or null for the home sheet. */
+export function activeSectionId(path: string): string | null {
+  const normalizedPath = normalizePath(path);
+  const sections: NavigationSection[] = Object.values(navigationSections);
+  return sections.find((section) => inSection(section, normalizedPath))?.id ?? null;
+}
+
 export function contextualNavigation(path: string): {
   label: string;
   href: string;
@@ -146,10 +178,7 @@ export function contextualNavigation(path: string): {
   const normalizedPath = normalizePath(path);
   const sections: NavigationSection[] = Object.values(navigationSections);
   const section = sections.find(
-    (candidate) =>
-      candidate.links &&
-      (normalizedPath === candidate.match ||
-        normalizedPath.startsWith(`${candidate.match}/`)),
+    (candidate) => candidate.links && inSection(candidate, normalizedPath),
   );
 
   if (!section?.links) {

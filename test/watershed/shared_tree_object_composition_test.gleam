@@ -1,6 +1,6 @@
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import startest/expect
+import test_support/expect
 import watershed/tree/schema_builder as builder
 import watershed/tree/types
 

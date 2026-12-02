@@ -2,12 +2,12 @@
 import Sheet from "../layouts/Sheet.astro";
 import Hero from "../components/Hero.astro";
 import Demo from "../components/Demo.astro";
-import DdsSections from "../components/DdsSections.astro";
 import AtlasCta from "../components/AtlasCta.astro";
 import Architecture from "../components/Architecture.astro";
 import Rigor from "../components/Rigor.astro";
 import CodeSample from "../components/CodeSample.astro";
 import Ecosystem from "../components/Ecosystem.astro";
+import Install from "../components/Install.astro";
 ---
 
 <Sheet
@@ -19,23 +19,14 @@ import Ecosystem from "../components/Ecosystem.astro";
     <Demo views={["map"]} initial="map" showPicker={false}>
       <Fragment slot="intro">
         <p>
-          On a photorevised survey sheet, magenta marks updates not yet
-          field-checked. This demo borrows that color code: edits that aren't
-          confirmed yet are drawn in <strong class="k-pending">magenta</strong>,
-          confirmed state in <strong class="k-seq">ink</strong>. The structure
-          on screen is a shared map, the one most collaborative apps start
-          with. All three clients run its compiled Gleam code,
-          <code>map_kernel</code>, and share one ordered list of changes.
+          Three clients share one map, each running the compiled Gleam
+          <code>map_kernel</code>: edits not yet confirmed print in
+          <strong class="k-pending">magenta</strong>, sequenced state in
+          <strong class="k-seq">ink</strong>.
         </p>
         <p class="demo-hint">
-          Nudge a gauge, have two clients write at once, stretch the network
-          delay. The copies agree once queued writes arrive; the most recent
-          write to a key wins.
-        </p>
-        <p class="demo-hint">
-          Try cutting Client B's link mid-edit: its writes park locally, the
-          others keep converging, and restoring the link catches B up and
-          resubmits what it wrote offline.
+          Nudge a gauge or race two clients. The copies agree once queued
+          writes arrive, and the most recent write to a key wins.
         </p>
       </Fragment>
       <Fragment slot="outro">
@@ -51,27 +42,31 @@ import Ecosystem from "../components/Ecosystem.astro";
           </p>
           <a href="/counter-bug">Watch an increment vanish, live →</a>
         </aside>
-        <p class="demo-hint demo-outro-hint">
-          Every other structure runs the same way on its own page. Start with the{" "}
-          <a href="/structures">field atlas</a>, the full catalog →
-        </p>
         </div>
       </Fragment>
     </Demo>
-    <DdsSections />
+    <div id="after-demo" tabindex="-1"></div>
+    <Rigor />
+    <section class="take" aria-labelledby="take-title">
+      <div class="take-inner">
+        <h2 id="take-title">Take it into a project</h2>
+        <Install />
+      </div>
+    </section>
     <AtlasCta />
     <Architecture />
     <CodeSample />
-    <Rigor />
   </main>
-  <Ecosystem />
+  <Ecosystem install={false} />
 </Sheet>
 
 <script>
   import { initReveals } from "../scripts/motion.js";
   import { initHeroDrift } from "../scripts/hero-drift.js";
+  import { initHeroSequence } from "../scripts/hero-sequence.js";
   initReveals();
   initHeroDrift();
+  initHeroSequence();
 </script>
 
 <style>
@@ -83,16 +78,27 @@ import Ecosystem from "../components/Ecosystem.astro";
     margin: var(--space-xl) auto 0;
   }
 
-  .demo-outro .demo-hint {
-    font-size: var(--text-sm);
-    font-weight: 500;
-    color: var(--ink);
+  .take {
+    padding: var(--space-2xl) var(--content-pad);
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .take-inner {
+    max-width: 68rem;
+    margin-inline: auto;
+  }
+
+  .take h2 {
+    margin-bottom: var(--space-sm);
+    font-size: var(--text-h3);
+    font-weight: 640;
+    font-stretch: 115%;
   }
 
   .demo-bug-teaser {
     margin-top: var(--space-lg);
     padding: var(--space-md) var(--space-lg);
-    border: 1px solid var(--overprint);
+    border: 1px solid var(--ink);
     background: var(--surface);
     max-width: 62ch;
   }
@@ -104,7 +110,7 @@ import Ecosystem from "../components/Ecosystem.astro";
   }
 
   .demo-bug-teaser strong {
-    color: var(--overprint-deep);
+    color: var(--ink);
   }
 
   .demo-bug-teaser em {
@@ -116,12 +122,12 @@ import Ecosystem from "../components/Ecosystem.astro";
     margin-top: var(--space-xs);
     font-size: var(--text-sm);
     font-weight: 500;
-    color: var(--overprint-deep);
+    color: var(--waterline);
     text-decoration: none;
-    border-bottom: 1px solid var(--overprint-faint);
+    border-bottom: 1px solid var(--waterline-faint);
   }
 
   .demo-bug-teaser a:hover {
-    border-bottom-color: var(--overprint-deep);
+    border-bottom-color: var(--waterline);
   }
 </style>

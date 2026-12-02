@@ -12,8 +12,8 @@ import { categories } from "../../data/structures";
 >
   <header class="hub-hero">
     <div class="hub-hero-inner">
-      <p class="eyebrow annot">
-        <a href="/">← Watershed</a> · Data structures
+      <p class="eyebrow annot" data-pagefind-ignore>
+        <a href="/">← Watershed</a> · Field atlas
       </p>
       <h1>Every structure,<br /><em>by family.</em></h1>
       <p class="lede">
@@ -33,12 +33,9 @@ import { categories } from "../../data/structures";
 
   <main class="families">
     {
-      categories.map((c, i) => (
+      categories.map((c) => (
         <a class="family" href={`/structures/${c.slug}`} data-reveal="rise">
           <div class="family-top">
-            <span class="family-index annot">
-              Family {String(i + 1).padStart(2, "0")}
-            </span>
             <h2>{c.name}</h2>
             <p class="family-tagline">{c.tagline}</p>
           </div>
@@ -109,7 +106,7 @@ import { categories } from "../../data/structures";
   }
 
   .eyebrow a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   h1 {
@@ -122,7 +119,7 @@ import { categories } from "../../data/structures";
 
   h1 em {
     font-style: normal;
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   /* Narrow screens: the 122% width expansion pushes "structures" past the sheet
@@ -193,9 +190,6 @@ import { categories } from "../../data/structures";
     transform: translateY(-3px);
   }
 
-  .family-index {
-    color: var(--overprint-deep);
-  }
 
   .family h2 {
     margin-top: var(--space-xs);
@@ -235,7 +229,7 @@ import { categories } from "../../data/structures";
 
   .kind {
     font-family: var(--font-mono);
-    font-size: 0.66rem;
+    font-size: 0.6875rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--muted);
@@ -250,6 +244,6 @@ import { categories } from "../../data/structures";
   }
 
   .family:hover .family-go {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 </style>

@@ -18,7 +18,7 @@ import watershed/tree/checked_test as checked
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 
 import watershed/channel
 import watershed/handle

@@ -185,7 +185,7 @@ test("OR-map MV registers share the maps rig without replacing stockpiles", { ti
       await write(page, "a", "catch-up", "discard");
       await page.waitForFunction(() =>
         document.querySelector('[data-client="a"] [data-or-map-mv-register-confirmed]').textContent.includes("catch-up")
-        && /[1-9]\d* to catch up/.test(document.querySelector("[data-status]").textContent));
+        && /[1-9]\d* ops? to catch up/.test(document.querySelector("[data-status]").textContent));
       await page.click("[data-replay]");
       await write(page, "a", "delayed", "discard");
       await page.click("[data-reset]");

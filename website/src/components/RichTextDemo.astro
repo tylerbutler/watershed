@@ -104,8 +104,8 @@ const clients = [
       <span class="annot">Jitter ±100&nbsp;ms</span>
     </label>
     <p class="status" data-rt-status role="status">
-      <span class="stamp converged">Converged</span>
-      replicas identical · nothing pending
+      <span class="stamp booting">Loading</span>
+      starting the live demo…
     </p>
   </div>
 
@@ -172,20 +172,22 @@ const clients = [
     console.error("watershed rich-text demo failed to start", error);
     const note = document.querySelector("[data-rt-fallback]");
     if (note instanceof HTMLElement) note.hidden = false;
+    const status = document.querySelector("[data-rt-status]");
+    if (status instanceof HTMLElement) {
+      status.innerHTML =
+        '<span class="stamp revising">Offline</span> the live demo did not start, see below';
+    }
   }
 </script>
 
 <style>
-  /* A third, locally-scoped accent alongside the site's magenta
-     (--overprint) / blue (--waterline) pair, for a third client's peer
-     cursor and swatch. Chosen in the same oklch family, and — like a USGS
-     sheet's green contour ink — reads as "original ground truth" next to
-     magenta's "unverified revision", keeping the peer-color trio legible
-     without introducing an unrelated hue to the palette. */
+  /* Peer cursor and swatch colors. The sheet prints in three inks only
+     (DESIGN.md: no other hues), so the third client takes the ink itself:
+     magenta, blue, and ink stay distinct without a new hue. */
   :root {
     --client-a: var(--overprint-deep);
     --client-b: var(--waterline);
-    --client-c: oklch(42% 0.13 150);
+    --client-c: var(--ink);
   }
 
   .demo {
@@ -480,7 +482,7 @@ const clients = [
   }
 
   .pace input {
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
     width: clamp(8rem, 18vw, 14rem);
   }
 
@@ -499,7 +501,7 @@ const clients = [
   }
 
   .field-notes-toggle input {
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
     width: 1.05rem;
     height: 1.05rem;
     cursor: pointer;
@@ -529,6 +531,10 @@ const clients = [
 
   .status :global(.stamp.revising) {
     color: var(--overprint-deep);
+  }
+
+  .status :global(.stamp.booting) {
+    color: var(--muted);
   }
 
   /* ── scenario row ─────────────────────────────────────────────────────── */
@@ -561,7 +567,7 @@ const clients = [
 
   .scenario-btn:hover:enabled,
   .step-btn:hover:enabled {
-    background: var(--overprint-faint);
+    background: var(--hairline-faint);
   }
 
   .scenario-btn:active:enabled,
@@ -593,20 +599,6 @@ const clients = [
   .reset-btn:disabled {
     opacity: 0.45;
     cursor: default;
-  }
-
-  .controls-hint {
-    max-width: 68rem;
-    margin: var(--space-sm) auto 0;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    line-height: 1.6;
-  }
-
-  .demo-noscript {
-    max-width: 68rem;
-    margin: var(--space-lg) auto 0;
-    color: var(--overprint-deep);
   }
 
   @media (max-width: 1080px) {

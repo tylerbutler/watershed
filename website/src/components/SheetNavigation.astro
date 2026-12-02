@@ -1,5 +1,6 @@
 ---
 import {
+  activeSectionId,
   contextualNavigation,
   topNavigationGroups,
 } from "../data/navigation";
@@ -10,8 +11,7 @@ interface Props {
 
 const { path } = Astro.props;
 const context = contextualNavigation(path);
-const isActive = (match: string) =>
-  match !== "" && (path === match || path.startsWith(`${match}/`));
+const activeId = activeSectionId(path);
 ---
 
 <header class="sheet-index">
@@ -28,7 +28,7 @@ const isActive = (match: string) =>
               <a
                 href={item.href}
                 class:list={["si-link", "annot", { "si-link-out": item.external }]}
-                aria-current={isActive(item.match) ? "page" : undefined}
+                aria-current={item.id === activeId ? "page" : undefined}
               >
                 {item.label}
                 {item.external && <span aria-hidden="true"> ↗</span>}
@@ -93,7 +93,7 @@ const isActive = (match: string) =>
   }
 
   .si-mark:hover .si-name {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .si-tag {
@@ -124,7 +124,7 @@ const isActive = (match: string) =>
   .si-link:hover,
   .si-context-title:hover,
   .si-context-link:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .si-link[aria-current="page"],
@@ -139,7 +139,7 @@ const isActive = (match: string) =>
     right: 0;
     bottom: -1px;
     height: 1.5px;
-    background: var(--overprint);
+    background: var(--ink);
   }
 
   .si-link-out,
@@ -182,9 +182,18 @@ const isActive = (match: string) =>
     padding-block: 0.15rem;
   }
 
+  /* Narrow screens: the row scrolls, so fade its trailing edge as a cue and
+     leave room for the last link to scroll clear of the fade. */
+  @media (max-width: 760px) {
+    .si-context {
+      mask-image: linear-gradient(to right, black calc(100% - 2rem), transparent);
+      padding-inline-end: 2rem;
+    }
+  }
+
   .si-context-link[aria-current="page"] {
     text-decoration: underline;
-    text-decoration-color: var(--overprint);
+    text-decoration-color: var(--ink);
     text-decoration-thickness: 1.5px;
     text-underline-offset: 0.3rem;
   }
@@ -211,3 +220,17 @@ const isActive = (match: string) =>
     }
   }
 </style>
+
+<script>
+  // Bring the current sheet into view in a sideways-scrolling sub-nav,
+  // without moving the page vertically.
+  const current = document.querySelector<HTMLElement>(
+    '.si-context-link[aria-current="page"]',
+  );
+  const row = current?.closest<HTMLElement>(".si-context");
+  if (current && row && row.scrollWidth > row.clientWidth) {
+    const link = current.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    row.scrollLeft += link.left - box.left - (box.width - link.width) / 2;
+  }
+</script>

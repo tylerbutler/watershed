@@ -4,7 +4,7 @@
 //// release on ack.
 
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 import watershed/json_ot.{type JsonValue, Index, Key, VArray, VObject, VString}
 import watershed/json_ot_kernel.{JsonOtWireOperation} as kernel
 import watershed/ot_client

@@ -7,9 +7,8 @@
 //// timer while that peer's write is mid-attach, so these tests only exercise
 //// that path once, against a workspace that has already settled, where the
 //// resolve succeeds on the first attempt and the callback fires before the
-//// test function returns. `startest` runs each test function synchronously,
-//// so a path that can genuinely wait on a timer would not be observable
-//// here.
+//// test function returns. These test functions return `Nil`, so they only
+//// observe callbacks that finish before the function returns.
 
 @target(javascript)
 import gleam/dynamic/decode
@@ -20,7 +19,7 @@ import gleam/list
 @target(javascript)
 import gleam/option.{None, Some}
 @target(javascript)
-import startest/expect
+import test_support/expect
 
 @target(javascript)
 import watershed

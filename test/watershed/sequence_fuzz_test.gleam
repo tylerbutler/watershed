@@ -3,7 +3,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import lattice_core/replica_id
-import startest/expect
+import test_support/expect
 import watershed/fuzz/kernel_fuzz.{
   Capabilities, ClientOperation, KernelModel, Synchronize,
 }

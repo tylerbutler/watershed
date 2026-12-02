@@ -1,4 +1,4 @@
-import startest/expect
+import test_support/expect
 import watershed/lww_clock
 
 pub fn clock_advances_past_observed_time_test() -> Nil {

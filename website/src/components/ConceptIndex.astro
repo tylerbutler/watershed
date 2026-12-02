@@ -31,7 +31,7 @@ const {
 <Sheet title={`Watershed — ${section.toLowerCase()}`} description={description}>
   <header class="fh-hero">
     <div class="fh-hero-inner">
-      <p class="eyebrow annot">
+      <p class="eyebrow annot" data-pagefind-ignore>
         <a href="/">← Watershed</a> · {section}
       </p>
       <h1>{heading}<br /><em>{emphasis}</em></h1>
@@ -100,7 +100,7 @@ const {
   }
 
   .eyebrow a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   h1 {
@@ -113,7 +113,7 @@ const {
 
   h1 em {
     font-style: normal;
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   :global(.fh-hero .lede) {
@@ -151,8 +151,8 @@ const {
   }
 
   .fh-scope-optional {
-    border-color: var(--overprint);
-    color: var(--overprint-deep);
+    border-color: var(--ink);
+    color: var(--ink);
   }
 
   .fh-ledger-head p {
@@ -184,19 +184,26 @@ const {
     padding: var(--space-lg) var(--space-sm);
     text-decoration: none;
     color: var(--ink);
-    transition:
-      background var(--dur-feedback) var(--ease-out-quart),
-      padding-inline var(--dur-state) var(--ease-out-quart);
+    transition: background var(--dur-feedback) var(--ease-out-quart);
+  }
+
+  /* The hover inset moves the number and body with a transform, so the row
+     never re-lays out or rewraps its text. */
+  .fh-item a > * {
+    transition: transform var(--dur-state) var(--ease-out-quart);
+  }
+
+  .fh-item a:hover > :not(:last-child) {
+    transform: translateX(calc(var(--space-lg) - var(--space-sm)));
   }
 
   .fh-item a:hover {
     background: var(--surface);
-    padding-inline: var(--space-lg);
   }
 
   .fh-n {
     font-size: 1.1rem;
-    color: var(--overprint);
+    color: var(--muted);
     letter-spacing: 0.08em;
   }
 
@@ -215,7 +222,7 @@ const {
   }
 
   .fh-item a:hover .fh-title {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .fh-gloss {
@@ -237,7 +244,7 @@ const {
   }
 
   .fh-item a:hover .fh-go {
-    color: var(--overprint);
+    color: var(--waterline);
   }
 
   .fh-aside {

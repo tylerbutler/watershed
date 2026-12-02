@@ -1,0 +1,32 @@
+---
+import { pinnedSha } from "../data/pin";
+---
+
+<div class="install">
+  <p class="install-note">
+    Watershed is not on Hex yet. Add it as a git dependency pinned to a
+    commit; a branch ref is not a pin. This is the commit this site was built
+    from:
+  </p>
+  <pre class="dep-line"><code>[dependencies]
+watershed = &lbrace; git = "https://github.com/tylerbutler/watershed", ref = "{pinnedSha}" &rbrace;</code></pre>
+</div>
+
+<style>
+  .install-note {
+    max-width: 62ch;
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+
+  .dep-line {
+    margin: var(--space-sm) 0 0;
+    padding: var(--space-md) var(--space-lg);
+    border: 1px solid var(--ink);
+    background: var(--bg);
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.7;
+    overflow-x: auto;
+  }
+</style>

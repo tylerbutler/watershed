@@ -1,6 +1,6 @@
 import gleam/list
 import gleam/option.{Some}
-import startest/expect
+import test_support/expect
 import watershed/fluid_ids
 import watershed/tree/branch
 import watershed/tree/change

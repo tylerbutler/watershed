@@ -1,5 +1,5 @@
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 import watershed/tree as live
 import watershed/tree/branch
 import watershed/tree/error as tree_error

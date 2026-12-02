@@ -1,6 +1,6 @@
 import gleam/json
 import gleam/option.{None, Some}
-import startest/expect
+import test_support/expect
 import watershed/fluid_ids
 import watershed/tree/change
 import watershed/tree/fixtures

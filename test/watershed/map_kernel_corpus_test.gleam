@@ -21,17 +21,16 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import penlight/testing
 import simplifile
-import startest
-import startest/expect
-import startest/test_tree.{type TestTree}
+import test_support/expect
 import watershed/map_kernel.{
   type MapEvent, type MapOperation, type MapState, Cleared, ValueChanged,
 }
 
 const corpus_directory = "test/fixtures/corpus"
 
-pub fn map_kernel_corpus_tests() -> TestTree {
+pub fn map_kernel_corpus_test() -> Nil {
   let assert Ok(files) = simplifile.read_directory(corpus_directory)
   let scenario_files =
     files
@@ -39,12 +38,14 @@ pub fn map_kernel_corpus_tests() -> TestTree {
     |> list.sort(string.compare)
   let assert False = scenario_files == []
     as "no corpus fixtures found — see test/fixtures/corpus/README.md"
-  startest.describe(
-    "map_kernel corpus",
-    list.map(scenario_files, fn(file) {
-      startest.it(file, fn() { load_scenario(file) |> replay })
-    }),
-  )
+  let failures =
+    list.filter_map(scenario_files, fn(file) {
+      case testing.capture(fn() { load_scenario(file) |> replay }) {
+        Ok(Nil) -> Error(Nil)
+        Error(message) -> Ok(#(file, message))
+      }
+    })
+  assert failures == []
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

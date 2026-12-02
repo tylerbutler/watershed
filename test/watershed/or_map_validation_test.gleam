@@ -6,7 +6,7 @@ import gleam/result
 import gleam/string
 import lattice_core/replica_id
 import lattice_maps/or_map
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/or_map_kernel as kernel
 import watershed/or_map_set_leaf

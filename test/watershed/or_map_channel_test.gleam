@@ -1,7 +1,7 @@
 import gleam/json
 import gleam/option.{None}
 import lattice_core/replica_id
-import startest/expect
+import test_support/expect
 import watershed/channel
 import watershed/or_map_kernel as kernel
 import watershed/tree/checked_test as checked

@@ -1,7 +1,7 @@
 import gleam/json
 import gleam/list
 import gleam/string
-import startest/expect
+import test_support/expect
 import watershed/tree/fixtures
 import watershed/tree/forest_fixture
 import watershed/tree/types

@@ -1350,11 +1350,11 @@ async function temporaryDirectory(prefix) {
   return directory;
 }
 
-test("corpus commands select SharedTree test files and cannot use function filters", () => {
+test("corpus commands select SharedTree modules with Penlight name filters", () => {
   assert.deepEqual(corpusCommand("erlang"),
-    ["test", "--target", "erlang", "--", "shared_tree"]);
+    ["test", "--target", "erlang", "--", "--filter", "shared_tree"]);
   assert.deepEqual(corpusCommand("javascript"),
-    ["test", "--target", "javascript", "--", "shared_tree"]);
+    ["test", "--target", "javascript", "--", "--filter", "shared_tree"]);
 });
 
 test("coordinator failure diagnostics retain artifact and cleanup errors", () => {
@@ -4303,7 +4303,7 @@ async function validFixture() {
     undoRedoReloadMatrix,
     ...localBranches,
     corpus: Object.fromEntries(implementations.slice(1).map((target) => {
-      const output = "Running 1 tests\nTests: 1 passed (1)";
+      const output = "1 passed · 0 failed · 100 ms · coverage disabled";
       return [target, {
         target,
         runId: "current",
@@ -4312,7 +4312,7 @@ async function validFixture() {
         skipped: false,
         executedCount: 1,
         artifacts: [artifact("corpus", target, null, {
-          command: ["gleam", "test", "--target", target, "--", "shared_tree"],
+          command: ["gleam", ...corpusCommand(target)],
           exitCode: 0,
           executedCount: 1,
           output,
@@ -6301,7 +6301,7 @@ test("partial, stale, and synthetic-shaped evidence cannot pass", async () => {
       const artifact = expected.artifacts.get("evidence/corpus-javascript.json");
       artifact.claim.command = [
         "gleam", "test", "--target", "javascript",
-        "--test-name-filter=shared_tree",
+        "--", "--filter=shared_tree",
       ];
     }],
     ["unsanitized raw reconnect retry trace", (copy, expected) => {
@@ -6814,7 +6814,7 @@ test("the coordinator prints specific and secondary diagnostic paths", async () 
   ]);
 });
 
-test("corpus accounting accepts the current Gleam test summary", () => {
+test("corpus accounting accepts historical Gleam test summaries", () => {
   const summary = [
     "Running 417 tests",
     "Test Files: 142",
@@ -6828,8 +6828,23 @@ test("corpus accounting accepts the current Gleam test summary", () => {
   ), 417);
 });
 
+test("corpus accounting accepts Penlight summaries on both targets", () => {
+  for (const target of ["javascript", "erlang"]) {
+    assert.equal(parseTestCount(
+      "\u001b[32m  417 passed · 0 failed · 1234 ms · coverage disabled\u001b[0m",
+      target,
+    ), 417);
+    assert.equal(parseTestCount(
+      "417 passed · 0 failed · 1234 ms · 85.5% coverage",
+      target,
+    ), 417);
+  }
+});
+
 test("native corpus accounting rejects empty and incomplete runs", () => {
   for (const output of [
+    "0 passed · 0 failed · 0 ms · coverage disabled",
+    "1 passed · 1 failed · 1234 ms · coverage disabled",
     "Tests: 0 passed (0)",
     "Tests: 1 passed (2)",
     "1 tests, 1 failures",
