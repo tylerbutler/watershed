@@ -42,7 +42,6 @@ const ledger = themes
       ledger.map(({ theme, items }) => (
         <section class="p-step">
           <header class="p-step-head">
-            <p class="annot">{items.length} {items.length === 1 ? "note" : "notes"}</p>
             <h2>{theme.title}</h2>
             <p class="p-step-goal">{theme.blurb}</p>
           </header>
@@ -142,19 +141,17 @@ const ledger = themes
     border-bottom: 1px solid var(--ink);
   }
 
+  /* The head is a size container so its heading can scale to the column: the
+     wide face sets "composition" at about 6.6× its font size. */
   .p-step-head {
     align-self: start;
     position: sticky;
     top: var(--space-lg);
-  }
-
-  .p-step-head .annot {
-    color: var(--overprint-deep);
+    container-type: inline-size;
   }
 
   .p-step-head h2 {
-    margin-top: var(--space-2xs);
-    font-size: var(--text-h2);
+    font-size: min(var(--text-h2), 14.5cqi);
     font-weight: 620;
     font-stretch: 118%;
     line-height: 1.06;

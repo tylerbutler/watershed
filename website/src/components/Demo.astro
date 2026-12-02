@@ -2474,20 +2474,6 @@ const PICKER_CELLS = [
     min-width: 5ch;
   }
 
-  .controls-hint {
-    max-width: 68rem;
-    margin: var(--space-sm) auto 0;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    line-height: 1.6;
-  }
-
-  /* the outer box keeps column alignment; the span caps the measure */
-  .controls-hint span {
-    display: block;
-    max-width: 62ch;
-  }
-
   /* The tooltip anchors to the whole toggle, which starts at the content edge,
      so its width can be bounded by the viewport and stay on screen. */
   .field-notes-toggle {
@@ -2663,12 +2649,6 @@ const PICKER_CELLS = [
 
   .status :global(.stamp.booting) {
     color: var(--muted);
-  }
-
-  .demo-noscript {
-    max-width: 68rem;
-    margin: var(--space-lg) auto 0;
-    color: var(--overprint-deep);
   }
 
   .visually-hidden {

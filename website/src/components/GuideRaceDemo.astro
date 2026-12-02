@@ -128,7 +128,7 @@ const clients = [
     </p>
   </div>
 
-  <p class="gr-controls-hint">
+  <p class="controls-hint">
     {notesOnly
       ? "Reset restores the starting board."
       : "Each button runs one clean race. Reset restores the starting board."}
@@ -585,20 +585,6 @@ const clients = [
 
   .status :global(.stamp.booting) {
     color: var(--muted);
-  }
-
-  .gr-controls-hint {
-    max-width: 68rem;
-    margin: var(--space-sm) auto 0;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    line-height: 1.6;
-  }
-
-  .demo-noscript {
-    max-width: 68rem;
-    margin: var(--space-lg) auto 0;
-    color: var(--overprint-deep);
   }
 
   @media (max-width: 1080px) {
