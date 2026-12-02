@@ -46,6 +46,10 @@ const path = Astro.url.pathname;
     <a class="skip-link" href="#content">Skip to content</a>
     <SheetNavigation path={path} />
 
+    <p class="experimental-notice">
+      <strong>Watershed is experimental software.</strong>
+    </p>
+
     <div class="sheet" id="content" tabindex="-1" data-pagefind-body>
       <span class="reg reg-tl" aria-hidden="true"></span>
       <span class="reg reg-tr" aria-hidden="true"></span>
@@ -67,6 +71,17 @@ const path = Astro.url.pathname;
 </html>
 
 <style>
+  .experimental-notice {
+    max-width: none;
+    margin: 0 var(--sheet-gutter);
+    padding: var(--space-xs) var(--content-pad);
+    border: 1px solid var(--ink);
+    border-bottom: 0;
+    background: var(--overprint-faint);
+    color: var(--overprint-deep);
+    font-size: var(--text-sm);
+  }
+
   .margin-row {
     display: flex;
     justify-content: space-between;
