@@ -48,7 +48,7 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
 
   <div class="hero-inner">
     <h1>
-      Edit upstream.<br />Converge <em>downstream.</em>
+      Edit <em class="upstream">upstream.</em><br />Converge <em>downstream.</em>
     </h1>
     <p class="lede">
       Watershed lets people edit shared data without losing concurrent changes.
@@ -58,10 +58,10 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
       sequencer drawn from Fluid Framework's design.
     </p>
     <div class="cta-row">
-      <a class="cta-primary" href="https://github.com/tylerbutler/watershed">
-        View on GitHub
+      <a class="cta-primary" href="#demo">Watch three clients converge ↓</a>
+      <a class="cta-quiet" href="https://github.com/tylerbutler/watershed">
+        View on GitHub ↗
       </a>
-      <a class="cta-quiet" href="#demo">Watch three clients converge ↓</a>
     </div>
   </div>
 </header>
@@ -176,9 +176,15 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
     }
   }
 
+  /* The headline carries the demo's color code: upstream edits are pending
+     (magenta), downstream state has converged (water blue). */
   h1 em {
     font-style: normal;
     color: var(--waterline);
+  }
+
+  h1 em.upstream {
+    color: var(--overprint);
   }
 
   .lede {

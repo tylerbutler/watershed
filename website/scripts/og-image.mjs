@@ -211,6 +211,10 @@ const html = `<!doctype html>
     color: var(--waterline);
   }
 
+  h1 em.upstream {
+    color: var(--overprint);
+  }
+
   .tagline {
     margin-top: 38px;
     font-family: var(--font-mono);
@@ -237,7 +241,7 @@ const html = `<!doctype html>
       </svg>
     </div>
     <div class="inner">
-      <h1>Edit upstream.<br>Converge<br><em>downstream.</em></h1>
+      <h1>Edit <em class="upstream">upstream.</em><br>Converge<br><em>downstream.</em></h1>
       <p class="tagline"><span class="tick">▸</span> Shared maps, sequences, counters &amp; sets in pure Gleam</p>
     </div>
   </div>

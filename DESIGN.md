@@ -37,7 +37,8 @@ slightly different black.
 Magenta has exactly two jobs:
 
 - **Brand:** primary-action fills (`.cta-primary`), the focus ring, text
-  selection, and the frame legend.
+  selection, and the frame legend. The hero's primary button leads to the
+  live demo; GitHub is the quiet link beside it.
 - **Pending:** unsequenced or unverified state (demo values, deltas, the
   cut-link state, the "not yet" rows of the proof ledger, and the hero's one
   dashed "pending" contour).
@@ -46,7 +47,8 @@ Everything else stays off magenta, so the demo's "magenta = not yet
 confirmed" lesson is never contradicted. Ink = sequenced/confirmed, labels,
 inline code, current-page marks, and button hovers. Waterline = links, link
 hovers in navigation, and headline emphasis ("downstream." reads as
-converged). Body links rest in waterline and hover to ink. Brown = terrain:
+converged). The hero headline carries the demo's color code: "upstream."
+in magenta (edits start there, pending) and "downstream." in water blue. Body links rest in waterline and hover to ink. Brown = terrain:
 the hero contours (index contours heavier, with brown SN labels, since a
 sequenced number is not pending), the cross-section layer lines, and the
 bedrock hatching. One hero contour is the exception: a dashed magenta line
