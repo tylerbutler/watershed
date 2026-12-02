@@ -696,6 +696,10 @@ function signed(n: number): string {
   return n < 0 ? `−${Math.abs(n)}` : `+${n}`;
 }
 
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
 function describeOp({ ddsId, op }: OperationEnvelope): string {
   if (ddsId === "or-map-mv-register") {
     if (op.operation instanceof orMapKernel.Remove) {
@@ -1759,7 +1763,10 @@ export function initDemo(): void {
         break;
     }
     const badge = required<HTMLElement>(client.el, "[data-pending-count]");
-    badge.textContent = `${count} pending`;
+    // Map pending state is per key: two offline writes to one key are one
+    // pending key but two held writes, so say which unit is counted.
+    const unit = activeDds === "map" && count > 0 ? (count === 1 ? " key" : " keys") : "";
+    badge.textContent = `${count}${unit} pending`;
     if (count === 0) badge.setAttribute("data-zero", "");
     else badge.removeAttribute("data-zero");
   }
@@ -1850,7 +1857,7 @@ export function initDemo(): void {
     const pending = pendingTotal();
     const inFlight = sequencer.inFlight;
     if (!linkUp) {
-      statusEl.innerHTML = `<span class="stamp revising">Link cut</span> Client B off the wire · ${heldSubmits.length} to resubmit · ${heldHops.length} to catch up`;
+      statusEl.innerHTML = `<span class="stamp revising">Link cut</span> Client B off the wire · ${plural(heldSubmits.length, "write")} to resubmit · ${plural(heldHops.length, "op")} to catch up`;
       return;
     }
     if (inFlight === 0 && pending === 0) {
@@ -1974,14 +1981,43 @@ export function initDemo(): void {
     opLog.push(li);
   }
 
+  // Last sequenced write per map key, so the log can say when a write
+  // replaces another client's write its author never saw (LWW at work).
+  const lastMapWrite = new Map<string, { sn: number; origin: ClientId }>();
+  const snLabel = (sn: number) => `#${String(sn).padStart(2, "0")}`;
+
+  function overwriteNote(
+    stampedSn: number,
+    origin: ClientId,
+    operation: OperationEnvelope,
+    refSeq: number,
+  ): string {
+    if (operation.ddsId !== "map") return "";
+    const { op } = operation;
+    if (op instanceof mapKernel.Delete) {
+      lastMapWrite.delete(op.key);
+      return "";
+    }
+    if (!(op instanceof mapKernel.Set)) {
+      lastMapWrite.clear();
+      return "";
+    }
+    const prev = lastMapWrite.get(op.key);
+    lastMapWrite.set(op.key, { sn: stampedSn, origin });
+    return prev && prev.origin !== origin && prev.sn > refSeq
+      ? ` · overwrites ${snLabel(prev.sn)}`
+      : "";
+  }
+
   function logOp(
     stampedSn: number,
     origin: ClientId,
     operation: OperationEnvelope,
+    refSeq: number,
   ): void {
     const { ddsId } = operation;
     const li = document.createElement("li");
-    li.textContent = `#${String(stampedSn).padStart(2, "0")} ${describeOp(operation)} · from ${origin.toUpperCase()}`;
+    li.textContent = `${snLabel(stampedSn)} ${describeOp(operation)} · from ${origin.toUpperCase()}${overwriteNote(stampedSn, origin, operation, refSeq)}`;
     opLog.push(li);
     seqCounter.textContent = `SN ${stampedSn}`;
     seqCounter.classList.remove("stamped");
@@ -2000,7 +2036,7 @@ export function initDemo(): void {
   }
 
   // ── op flow animation ─────────────────────────────────────────────────────
-  // (Flow-dot rendering lives in the shared `flow` layer created above.)
+  // (Flow-dot rendering is in the shared `flow` layer created above.)
 
   // ── protocol: client → sequencer → broadcast ──────────────────────────────
 
@@ -2317,6 +2353,8 @@ export function initDemo(): void {
     originId: ClientId,
     operation: OperationEnvelope,
     onDelivered: (client: DemoClient) => void = () => {},
+    // What the author had seen when it wrote; kept across an offline park.
+    refSeq: number = clients[originId].lastSeq,
   ): void {
     const { ddsId, op } = operation;
     // The author captured this epoch before offline work could be parked.
@@ -2329,7 +2367,7 @@ export function initDemo(): void {
     // until the link is restored, then resubmits — like the runtime's own
     // resubmit queue.
     if (originId === "b" && !linkUp) {
-      heldSubmits.push(() => submit(originId, operation, onDelivered));
+      heldSubmits.push(() => submit(originId, operation, onDelivered, refSeq));
       renderStatus();
       return;
     }
@@ -2371,7 +2409,7 @@ export function initDemo(): void {
       },
       onSequence: (stamped) => {
         const stampedCounter = ddsId === "counter" ? ++counterSn : null;
-        logOp(stamped, originId, operation);
+        logOp(stamped, originId, operation, refSeq);
         if (ddsId === "or-map-mv-register") {
           lastOrMapMv ??= { op, sn: stamped };
           if (activeDds === "or-map-mv-register") replayBtn.disabled = false;
@@ -4048,7 +4086,11 @@ export function initDemo(): void {
       clients.b.el.classList.toggle("link-cut", !linkUp);
       cutLinkBtn.textContent = linkUp ? "Cut link" : "Restore link";
       cutLinkBtn.setAttribute("aria-pressed", String(!linkUp));
-      if (linkNote instanceof HTMLElement) linkNote.hidden = linkUp;
+      if (linkNote instanceof HTMLElement) {
+        linkNote.textContent = linkUp
+          ? "Cut the link mid-edit: B keeps writing locally"
+          : "link cut — ops park locally until the link is restored";
+      }
       const li = document.createElement("li");
       li.className = "replay";
       if (!linkUp) {

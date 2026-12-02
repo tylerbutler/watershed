@@ -140,7 +140,7 @@ export const examples: Example[] = [
     name: "Retro board (full)",
     group: "composition",
     summary:
-      "What the tutorial board grows into: a five-channel sticky-note wall with add-wins notes, conflict-free vote tallies, ordered columns, and presence.",
+      "The finished tutorial board: a five-channel sticky-note wall with add-wins notes, conflict-free vote tallies, ordered columns, and presence.",
     structures: ["OrMap", "SharedSequence", "Presence"],
     payoff:
       "Concurrent notes and votes survive; a cross-channel move renders correctly even while it's half done.",

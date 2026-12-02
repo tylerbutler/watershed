@@ -9,17 +9,20 @@
   /* palette */
   --bg: oklch(100% 0 0);
   --surface: oklch(96.2% 0.005 340);
-  --ink: oklch(25% 0.02 260);
-  --muted: oklch(44% 0.015 260);
+  --ink: oklch(23% 0.004 260); /* neutral map black (16.9:1) */
+  --muted: oklch(45% 0.004 260); /* neutral gray (7.4:1) */
   --overprint: oklch(55% 0.21 340); /* magenta: pending / brand */
   --overprint-deep: oklch(44% 0.185 340); /* magenta at body-text sizes */
   --overprint-faint: oklch(55% 0.21 340 / 0.13);
-  --waterline: oklch(37% 0.095 240); /* blue ink: water linework, links */
-  --waterline-faint: oklch(37% 0.095 240 / 0.35);
-  --hairline: oklch(25% 0.02 260 / 0.22);
-  --hairline-faint: oklch(25% 0.02 260 / 0.11);
-  --syntax-string: oklch(31% 0.07 240);
-  --syntax-punctuation: oklch(38% 0.015 260);
+  --waterline: oklch(50% 0.12 245); /* water blue: links, water, converged (6.0:1) */
+  --waterline-faint: oklch(50% 0.12 245 / 0.35);
+  /* survey brown: terrain linework, as contours print on a USGS quad */
+  --contour: oklch(58% 0.095 58); /* lines (4.4:1, graphics) */
+  --contour-faint: oklch(58% 0.095 58 / 0.4); /* regular contours, hatching */
+  --contour-deep: oklch(48% 0.095 55); /* brown at text sizes (6.75:1) */
+  --hairline: oklch(23% 0.004 260 / 0.22);
+  --hairline-faint: oklch(23% 0.004 260 / 0.11);
+  --syntax-punctuation: oklch(40% 0.004 260);
 
   /* type */
   --font-sans:
@@ -103,7 +106,7 @@ a {
 }
 
 a:hover {
-  color: var(--overprint-deep);
+  color: var(--ink);
 }
 
 :focus-visible {
@@ -122,6 +125,9 @@ samp {
   font-family: var(--font-mono);
   font-variant-ligatures: contextual;
   font-feature-settings: "calt" 1;
+  /* Long identifiers and paths break before they push a phone screen wide.
+     Preformatted blocks keep scrolling: `white-space: pre` never wraps. */
+  overflow-wrap: anywhere;
 }
 
 ::selection {
@@ -138,6 +144,13 @@ samp {
   color: var(--muted);
 }
 
+/* An annotation that lists code identifiers keeps their real case, so
+   RegisterMode and or_map_set_json read and copy as written. */
+.annot--code {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -150,6 +163,26 @@ samp {
     animation-iteration-count: 1 !important;
     transition-duration: 0s !important;
   }
+}
+
+/* Live-demo hint line, shared by every demo. Its start edge lines up with the
+   centered 68rem rig above it; its measure stays at the reading width. */
+.controls-hint {
+  max-width: 62ch;
+  margin: var(--space-sm) 0 0;
+  margin-inline-start: max(0px, (100% - 68rem) / 2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+/* Live-demo fallback: shown when JavaScript is off or the demo fails to
+   start. Same alignment and measure as the hint line. */
+.demo-noscript {
+  max-width: 62ch;
+  margin: var(--space-lg) 0 0;
+  margin-inline-start: max(0px, (100% - 68rem) / 2);
+  color: var(--ink);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -200,7 +233,7 @@ samp {
 .doc-body p code,
 .doc-body li code {
   font-size: 0.85em;
-  color: var(--overprint-deep);
+  color: var(--ink);
 }
 
 .doc-body a {
@@ -209,7 +242,7 @@ samp {
 }
 
 .doc-body a:hover {
-  color: var(--overprint-deep);
+  color: var(--ink);
 }
 
 .doc-body ul,
@@ -226,7 +259,7 @@ samp {
 }
 
 .doc-body li::marker {
-  color: var(--overprint);
+  color: var(--muted);
 }
 
 /* code figures — the CodeSample survey-sheet theme, shared. */
@@ -245,16 +278,24 @@ samp {
 }
 
 .doc-body .g-code figcaption {
+  max-width: 72ch;
   margin-top: var(--space-sm);
   color: var(--muted);
 }
 
-/* file chip: where the code goes */
+/* file chip: where the code goes. SnippetBlock renders it in reading columns,
+   on the landing page, and on demo pages, so the chip itself is not scoped to
+   .doc-body; only its reading-column spacing is. */
 .doc-body .g-file {
+  margin: var(--space-lg) 0 calc(-1 * var(--space-xs));
+}
+
+.g-file {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  margin: var(--space-lg) 0 calc(-1 * var(--space-xs));
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0.28rem 0.6rem;
   border: 1px solid var(--hairline);
   background: var(--surface);
@@ -263,33 +304,33 @@ samp {
   color: var(--ink);
 }
 
-.doc-body a.g-file {
+a.g-file {
   text-decoration: none;
   transition:
     color var(--dur-feedback) var(--ease-out-quart),
     border-color var(--dur-feedback) var(--ease-out-quart);
 }
 
-.doc-body a.g-file:hover {
-  color: var(--overprint-deep);
-  border-color: var(--overprint);
+a.g-file:hover {
+  color: var(--waterline);
+  border-color: var(--waterline);
 }
 
-.doc-body a.g-file:focus-visible {
+a.g-file:focus-visible {
   outline: 2px solid var(--overprint);
   outline-offset: 2px;
 }
 
-.doc-body .g-file::before {
+.g-file::before {
   content: "▸";
-  color: var(--overprint);
+  color: var(--ink);
 }
 
 /* aside note: a gotcha / pending caveat, in the sheet's magenta cue */
 .doc-body .g-note {
   margin-top: var(--space-lg);
   padding: var(--space-md) var(--space-lg);
-  border: 1px solid var(--overprint);
+  border: 1px solid var(--ink);
   background: var(--surface);
   max-width: 64ch;
 }
@@ -305,7 +346,7 @@ samp {
 }
 
 .doc-body .g-note strong {
-  color: var(--overprint-deep);
+  color: var(--ink);
 }
 
 /* outcome: the "you can now" close of a sheet */
@@ -317,11 +358,78 @@ samp {
 }
 
 .doc-body .g-out .annot {
-  color: var(--overprint);
+  color: var(--muted);
   display: block;
   margin-bottom: var(--space-xs);
 }
 
 .doc-body .g-out p {
   margin-top: 0;
+}
+
+/* Page skip link: hidden until focused, then a plain ink tab over the frame. */
+.skip-link {
+  position: absolute;
+  top: var(--space-sm);
+  left: var(--space-sm);
+  z-index: 20;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--ink);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  clip-path: inset(50%);
+}
+
+.skip-link:focus-visible {
+  clip-path: none;
+}
+
+.sheet:focus {
+  outline: none;
+}
+
+/* Copy button on code figures and the install line (src/scripts/copy-code.ts) */
+.copy-wrap {
+  position: relative;
+}
+
+.copy-btn {
+  position: absolute;
+  top: var(--space-xs);
+  right: var(--space-xs);
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-feedback) var(--ease-out-quart),
+    border-color var(--dur-feedback) var(--ease-out-quart);
+}
+
+.copy-btn:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+@media (pointer: coarse) {
+  .copy-btn {
+    min-block-size: 2.75rem;
+  }
+}
+
+/* Screen-reader-only text */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

@@ -1,6 +1,6 @@
 ---
-// An inline callout in guide prose pointing at the field note that carries
-// this idea further. The note itself renders at the foot of its step, so a
+// An inline callout in guide prose pointing at the field note that expands
+// on this idea. The note itself renders at the foot of its step, so a
 // same-step link is a jump down the page; practiceById throws at build time
 // if the id goes stale.
 import { practiceById, practiceHref } from "../data/practices";
@@ -25,13 +25,13 @@ const practice = practiceById(Astro.props.id);
     gap: var(--space-md);
     margin-top: var(--space-md);
     padding: var(--space-sm) var(--space-md);
-    border-left: 2px solid var(--overprint);
+    border: 1px solid var(--ink);
     background: var(--surface);
     font-size: var(--text-sm);
   }
 
   .fnr-label {
-    color: var(--overprint-deep);
+    color: var(--ink);
     white-space: nowrap;
   }
 
@@ -42,6 +42,6 @@ const practice = practiceById(Astro.props.id);
   }
 
   .fnr a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 </style>

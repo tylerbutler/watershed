@@ -61,7 +61,7 @@ const clients = [
             </span>
           </header>
           <label class="editor-label annot" for={`text-editor-${c.id}`}>
-            {c.name} editor, type to edit the shared text
+            <span class="visually-hidden">{c.name} editor: </span>Type to edit
           </label>
           <textarea
             id={`text-editor-${c.id}`}
@@ -165,8 +165,8 @@ const clients = [
       Reset
     </button>
     <p class="status" data-text-status role="status">
-      <span class="stamp converged">Converged</span>
-      all replicas identical · nothing pending
+      <span class="stamp booting">Loading</span>
+      starting the live demo…
     </p>
   </div>
 
@@ -198,6 +198,11 @@ const clients = [
     console.error("watershed text demo failed to start", error);
     const note = document.querySelector("[data-text-fallback]");
     if (note instanceof HTMLElement) note.hidden = false;
+    const status = document.querySelector("[data-text-status]");
+    if (status instanceof HTMLElement) {
+      status.innerHTML =
+        '<span class="stamp revising">Offline</span> the live demo did not start, see below';
+    }
   }
 </script>
 
@@ -381,9 +386,9 @@ const clients = [
   }
 
   .node-action:hover:enabled {
-    background: var(--overprint-faint);
-    border-color: var(--overprint);
-    color: var(--overprint-deep);
+    background: var(--hairline-faint);
+    border-color: var(--ink);
+    color: var(--ink);
   }
 
   .node-action:active:enabled {
@@ -553,7 +558,7 @@ const clients = [
   }
 
   .pace input {
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
     width: clamp(8rem, 18vw, 14rem);
   }
 
@@ -572,18 +577,10 @@ const clients = [
   }
 
   .toggle input {
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
     width: 1.05rem;
     height: 1.05rem;
     cursor: pointer;
-  }
-
-  .controls-hint {
-    max-width: 68rem;
-    margin: var(--space-sm) auto 0;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    line-height: 1.6;
   }
 
   .race-btn {
@@ -598,7 +595,7 @@ const clients = [
   }
 
   .race-btn:hover:enabled {
-    background: var(--overprint-faint);
+    background: var(--hairline-faint);
   }
 
   .race-btn:active:enabled {
@@ -659,10 +656,8 @@ const clients = [
     color: var(--overprint-deep);
   }
 
-  .demo-noscript {
-    max-width: 68rem;
-    margin: var(--space-lg) auto 0;
-    color: var(--overprint-deep);
+  .status :global(.stamp.booting) {
+    color: var(--muted);
   }
 
   @media (max-width: 1080px) {

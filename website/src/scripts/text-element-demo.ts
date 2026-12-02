@@ -17,6 +17,7 @@ import { textareaRegister as register } from "./demo/generated-runtime.ts";
 import { watershed } from "./demo/generated-runtime.ts";
 import { runtime } from "./demo/generated-runtime.ts";
 import { sluice } from "./demo/generated-runtime.ts";
+import { rootAddress } from "./demo/sluice-runtime.ts";
 import { expectOk, type ResultValue } from "./demo/generated-runtime.ts";
 
 const SEED =
@@ -77,16 +78,24 @@ export function initTextElementDemo(): void {
     watershed.create_text(docs["a"]),
     "text element channel creation failed",
   );
-  runtime.set(
-    watershed.runtime_of(docs["a"]),
-    "root",
-    TEXT_ADDRESS,
-    watershed.text_handle_of(textA),
+  const runtimeA = watershed.runtime_of(docs["a"]);
+  expectOk(
+    runtime.set_checked(
+      runtimeA,
+      rootAddress(runtimeA),
+      TEXT_ADDRESS,
+      watershed.text_handle_of(textA),
+    ),
+    "text element handle write failed",
   );
   watershed.text_insert(textA, 0, SEED);
   sluice.settle(server);
   const stored = expectOk(
-    runtime.get(watershed.runtime_of(docs["b"]), "root", TEXT_ADDRESS),
+    runtime.get(
+      watershed.runtime_of(docs["b"]),
+      rootAddress(watershed.runtime_of(docs["b"])),
+      TEXT_ADDRESS,
+    ),
     "text element handle lookup failed",
   );
   const channels: Record<string, SharedText> = {

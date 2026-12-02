@@ -18,16 +18,49 @@ surveyor's ledger).
 | --- | --- | --- |
 | `--bg` | `oklch(100% 0 0)` | pure white sheet |
 | `--surface` | `oklch(96.2% 0.005 340)` | alternate section band |
-| `--ink` | `oklch(25% 0.02 260)` | body text, borders, sequenced state (16:1 on bg) |
-| `--muted` | `oklch(44% 0.015 260)` | secondary text (7.8:1) |
+| `--ink` | `oklch(23% 0.004 260)` | neutral map black: body text, borders, sequenced state (16.9:1 on bg) |
+| `--muted` | `oklch(45% 0.004 260)` | neutral gray: secondary text (7.4:1) |
 | `--overprint` | `oklch(55% 0.21 340)` | magenta brand / pending fills, large text (5.5:1) |
 | `--overprint-deep` | `oklch(44% 0.185 340)` | magenta at body sizes (8.6:1) |
-| `--waterline` | `oklch(37% 0.095 240)` | blue ink: links, water linework, "converged" (10.2:1) |
-| `--hairline` / `--hairline-faint` | ink at 22% / 11% | rules, strata boundaries |
+| `--waterline` | `oklch(50% 0.12 245)` | water blue: links, water linework, "converged" (6.0:1; white on it 6.0:1) |
+| `--contour` | `oklch(58% 0.095 58)` | survey brown: terrain linework (4.4:1, graphics) |
+| `--contour-faint` | contour at 40% | regular contours, bedrock hatching |
+| `--contour-deep` | `oklch(48% 0.095 55)` | brown at text sizes: SN labels, code strings (6.75:1) |
+| `--hairline` / `--hairline-faint` | ink at 22% / 11% | rules, grid paper |
 
-Strategy: **Committed** — magenta carries the brand; white text on magenta
-fills; no other hues. Semantics are strict: magenta = pending/unverified,
-ink = sequenced/confirmed, waterline = linework and links.
+Strategy: **Committed** — magenta is the brand color; white text on magenta
+fills. The palette is the inks of a USGS quadrangle: black (ink) for the
+frame, borders, grids, and text; blue (waterline) for water and links; brown
+(contour) for terrain linework; magenta for revisions. No other hues. Each ink differs from the others in lightness as well as
+hue: black stays neutral (no blue tint) so water blue never reads as a
+slightly different black.
+Magenta has exactly two jobs:
+
+- **Brand:** primary-action fills (`.cta-primary`), the focus ring, text
+  selection, and the frame legend. The hero's primary button leads to the
+  live demo; GitHub is the quiet link beside it.
+- **Pending:** unsequenced or unverified state (demo values, deltas, the
+  cut-link state, the "not yet" rows of the proof ledger, and the hero's one
+  dashed "pending" contour).
+
+Everything else stays off magenta, so the demo's "magenta = not yet
+confirmed" lesson is never contradicted. Ink = sequenced/confirmed, labels,
+inline code, current-page marks, and button hovers. Waterline = links, link
+hovers in navigation, and headline emphasis ("downstream." reads as
+converged). The hero headline carries the demo's color code: "upstream."
+in magenta (edits start there, pending) and "downstream." in water blue. Body links rest in waterline and hover to ink. Brown = terrain:
+the hero contours (index contours heavier, with brown SN labels, since a
+sequenced number is not pending), the cross-section layer lines, and the
+bedrock hatching. One hero contour is the exception: a dashed magenta line
+labelled `pending`, the edit upstream the server has not sequenced yet. It
+sits on row 3 (the highest row still in view up to 2560px-wide windows, as
+the field is cropped top and bottom) with no SN-labelled contour above it,
+and fades in after the sequenced field draws. The OG card
+(`scripts/og-image.mjs`) draws the same field. The frame, registration crosses, panel borders, and grid
+paper stay ink, as on a real quad. Syntax: keywords ink bold, functions ink
+bold, types waterline bold, strings and numbers brown, comments muted
+italic, parameters ink. Kind
+tags: DDS ink, CRDT waterline, OT muted (the tag text carries the kind).
 
 ## Typography
 
@@ -53,6 +86,18 @@ sections themselves get plain headings — no per-section eyebrows.
 - Tokens: `--ease-out-quart`, `--ease-out-expo`; 130ms feedback / 240ms state
   / 700ms entrance.
 - Hero contours draw in via `stroke-dashoffset` keyframes; headline rises.
+  The dashed pending contour fades in instead (its dash pattern replaces the
+  draw-in dasharray). Under reduced motion the hero zeroes its delays so the
+  whole field lands at once.
+- **Live sequencing** (`hero-sequence.js`): while the hero is in view, the
+  pending contour gets sequenced on a loop: after ~3.6s its dashes close and
+  it turns terrain brown with the next SN (`SN 1141`, then `1142`, …), holds
+  ~2.6s, settles into the field as a regular contour, and a new dashed
+  pending edit fades in. Timers count only active time (in view, tab shown,
+  not paused). A **Pause motion** control (`.field-pause`, lower-right of the
+  hero) stops both the sequencing and the drift, since endless motion beside
+  text needs a stop (WCAG 2.2.2). It stays hidden without JS and under
+  reduced motion, where the pending line is static.
 - After draw-in the contour field keeps flexing slowly (`hero-drift.js`):
   path geometry is re-derived from the shared generator
   (`contour-field.js`) with a two-frequency ~5px vertical drift, amplitude
@@ -92,11 +137,17 @@ sections themselves get plain headings — no per-section eyebrows.
   ops headed for B are held at the sequencer; B's sends park locally. Restore
   replays catch-up first, then resubmits — the reconnect story witnessed live.
   While cut, B's card border goes dashed magenta and the status stamp reads
-  `Link cut`.
+  `Link cut`. B's card always carries a two-line note under its header:
+  idle it says what Cut link does (muted); cut it reports parked ops (magenta
+  italic). The reserved lines keep the rig from moving when the link toggles.
+  The map badge counts pending *keys* (`1 key pending`) while the status
+  counts held *writes* (`2 writes to resubmit`). A map write that replaces
+  another client's write its author never saw logs `· overwrites #NN`.
 - **Gauge strip** (`.gauge-strip`, homepage demo): below 1080px the stacked
   rig can't show action and evidence together, so a recorder strip pins to the
   viewport bottom while the section is in view — per-client mono gauge values
-  (magenta italic while pending) plus a race button proxy. It mirrors the map
+  (magenta italic while pending) under a one-line key naming the gauges in
+  column order, plus a race button proxy. It mirrors the map
   replicas' DOM via MutationObserver; map view only.
 - The field-notes toggle lives with the merge-rule copy above the rig, next to
   where its panel appears (`rig.before`), not down in the control bar. A small
@@ -104,7 +155,7 @@ sections themselves get plain headings — no per-section eyebrows.
   receives the same explanation through `aria-describedby`.
 - Demo gauges are river gauges: values clamp at 0 and each row's `−` disables
   at the floor. Reset/race writes are clamped the same way.
-- Bedrock hatching: `repeating-linear-gradient(-45deg, …)` hairline diagonal.
+- Bedrock hatching: `repeating-linear-gradient(-45deg, …)` diagonal in `--contour-faint`.
 - Astro scoped styles don't reach JS-created elements — use `:global()` for
   anything rendered from `demo.js`.
 - The demo imports the real compiled kernels from
@@ -188,3 +239,22 @@ sections themselves get plain headings — no per-section eyebrows.
   client owes. Its race files two concurrent proposals for the same pact; the
   first sequenced set freezes the signoff list and the competing set is dropped
   while the accepted value converges after both accepts.
+
+## Site-wide conventions
+
+- One name per section: the structure catalog is the **Field atlas** in the
+  top nav, breadcrumbs, and footer. Dedicated demo pages light Field atlas in
+  the nav (`alsoMatch` in `src/data/navigation.ts`); `/sharedtree` lights
+  Models and `/patterns` lights Guide.
+- A **Skip to content** link precedes the sheet index on every page.
+- Code figures and the install line get a **Copy** button
+  (`src/scripts/copy-code.ts`).
+- **Search** (`/search`) uses Pagefind, indexed by `postbuild`. Only the
+  sheet body is indexed (`data-pagefind-body`); breadcrumbs and the Ecosystem
+  footer are ignored. The dev server has no index.
+- The install line pins the commit the site was built from
+  (`src/data/pin.ts`: `WORKERS_CI_COMMIT_SHA`, else `git rev-parse HEAD`).
+- Annotations that list Gleam identifiers use `.annot--code`, which keeps
+  their real case.
+- Hero SN labels hide below 73rem, where they would run under the headline
+  and lede.

@@ -107,7 +107,7 @@ describe("guide-connect-schema is the whole schema module", () => {
         `the listing dropped a line of the module: ${JSON.stringify(line)}`,
       );
     }
-    // Two directive lines go, and one blank line goes with the seam the
+    // Two directive lines go, and one blank line goes with the gap the
     // formatter leaves around the end directive.
     assert.equal(rendered.length, source.split("\n").length - 3);
   });

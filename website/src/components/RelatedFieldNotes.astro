@@ -72,7 +72,7 @@ const notes = relatedPractices(page);
     margin: var(--space-xl) 0 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
     gap: var(--space-lg);
   }
 
@@ -94,7 +94,7 @@ const notes = relatedPractices(page);
   }
 
   .rfn-list a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .rfn-list p {

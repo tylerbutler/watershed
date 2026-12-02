@@ -399,7 +399,7 @@ presence — so an app declares its wiring instead of hand-bridging callbacks in
 ## Durability boundary
 
 `watershed_beam` / `watershed` are the **sequenced** line: once an op is accepted
-by Floodgate (or another compatible service), durability lives there, and
+by Floodgate (or another compatible service), durability is that service's job, and
 summaries shorten the replay for later joins.
 
 `watershed/crdt_js` is the **peer-to-peer** line. `merge_snapshot` joins an

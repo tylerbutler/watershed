@@ -69,7 +69,7 @@ export interface Practice {
   body: string[];
   /** Source-backed snippet descriptor from the practice registry. */
   snippet: Snippet;
-  /** Only for Testing-group patterns: the check that pins the claim. */
+  /** Only for Testing-group patterns: the check that proves the claim. */
   testNote?: string;
 }
 
@@ -318,7 +318,7 @@ export const practices: Practice[] = [
 
 const exampleById = new Map<string, Example>(examples.map((e) => [e.id, e]));
 
-// The two CLI examples live in the repo but not in the browser-example
+// The two CLI examples are in the repo but not in the browser-example
 // catalog, so they carry their display names here.
 const cliExampleNames: Record<string, string> = {
   dice_cli: "Dice CLI",

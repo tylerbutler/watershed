@@ -6,7 +6,7 @@
 // `website/snippets.json` and writes an ignored manifest. Marker integrity
 // (uniqueness, pairing, orphans) and configuration shape (selectors,
 // separators, source paths) are enforced by the Gleam generator, which runs
-// before these gates do. These gates police the frontend seams: ids stay
+// before these gates do. These gates police the frontend boundaries: ids stay
 // declared, no page reaches around the loader, and literal Gleam stays
 // allowlisted.
 //

@@ -11,7 +11,7 @@ import { examples } from "../../data/examples";
 >
   <header class="gi-hero">
     <div class="gi-hero-inner">
-      <p class="eyebrow annot">
+      <p class="eyebrow annot" data-pagefind-ignore>
         <a href="/">← Watershed</a> · Build guide
       </p>
       <h1>Build a multiplayer app,<br /><em>step by step.</em></h1>
@@ -82,7 +82,7 @@ import { examples } from "../../data/examples";
                 <span class="gi-step-body">
                   <span class="gi-step-title">{s.title}</span>
                   <span class="gi-step-goal">{s.goal}</span>
-                  <span class="gi-step-surface annot">{s.surface}</span>
+                  <span class="gi-step-surface annot annot--code">{s.surface}</span>
                 </span>
                 <span class="gi-step-go annot" aria-hidden="true">→</span>
               </a>
@@ -136,7 +136,7 @@ import { examples } from "../../data/examples";
   }
 
   .eyebrow a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   h1 {
@@ -149,7 +149,7 @@ import { examples } from "../../data/examples";
 
   h1 em {
     font-style: normal;
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   @media (max-width: 30rem) {
@@ -183,7 +183,7 @@ import { examples } from "../../data/examples";
     display: inline-block;
     padding: 0.8rem 1.6rem;
     background: var(--overprint);
-    color: oklch(100% 0 0);
+    color: var(--bg);
     text-decoration: none;
     font-weight: 600;
     font-stretch: 110%;
@@ -192,7 +192,7 @@ import { examples } from "../../data/examples";
 
   .cta-primary:hover {
     background: var(--overprint-deep);
-    color: oklch(100% 0 0);
+    color: var(--bg);
   }
 
   .cta-quiet {
@@ -202,7 +202,7 @@ import { examples } from "../../data/examples";
   }
 
   .cta-quiet:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   h2 {
@@ -331,19 +331,26 @@ import { examples } from "../../data/examples";
     padding: var(--space-lg) var(--space-sm);
     text-decoration: none;
     color: var(--ink);
-    transition:
-      background var(--dur-feedback) var(--ease-out-quart),
-      padding-inline var(--dur-state) var(--ease-out-quart);
+    transition: background var(--dur-feedback) var(--ease-out-quart);
+  }
+
+  /* The hover inset moves the number and body with a transform, so the row
+     never re-lays out or rewraps its text. */
+  .gi-step a > * {
+    transition: transform var(--dur-state) var(--ease-out-quart);
+  }
+
+  .gi-step a:hover > :not(:last-child) {
+    transform: translateX(calc(var(--space-lg) - var(--space-sm)));
   }
 
   .gi-step a:hover {
     background: var(--surface);
-    padding-inline: var(--space-lg);
   }
 
   .gi-step-n {
     font-size: 1.1rem;
-    color: var(--overprint);
+    color: var(--muted);
     letter-spacing: 0.08em;
   }
 
@@ -362,7 +369,7 @@ import { examples } from "../../data/examples";
   }
 
   .gi-step a:hover .gi-step-title {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .gi-step-goal {
@@ -383,7 +390,7 @@ import { examples } from "../../data/examples";
   }
 
   .gi-step a:hover .gi-step-go {
-    color: var(--overprint);
+    color: var(--waterline);
   }
 
   .gi-companion {

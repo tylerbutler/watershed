@@ -13,7 +13,7 @@ export const watershedCodeTheme = {
     {
       scope: ["keyword.control.gleam", "keyword", "storage"],
       settings: {
-        foreground: "var(--overprint-deep)",
+        foreground: "var(--ink)",
         fontStyle: "bold",
       },
     },
@@ -50,15 +50,15 @@ export const watershedCodeTheme = {
         "entity.name.namespace.gleam",
         "variable.parameter",
       ],
-      settings: { foreground: "var(--overprint-deep)" },
+      settings: { foreground: "var(--ink)" },
     },
     {
       scope: ["string", "string.quoted.double.gleam"],
-      settings: { foreground: "var(--syntax-string)" },
+      settings: { foreground: "var(--contour-deep)" },
     },
     {
       scope: ["constant.character.escape.gleam", "constant.numeric"],
-      settings: { foreground: "var(--overprint-deep)" },
+      settings: { foreground: "var(--contour-deep)" },
     },
     {
       scope: ["punctuation", "meta.brace", "meta.delimiter"],
@@ -66,7 +66,7 @@ export const watershedCodeTheme = {
     },
     {
       scope: ["entity.name.tag", "markup.heading"],
-      settings: { foreground: "var(--overprint-deep)" },
+      settings: { foreground: "var(--ink)", fontStyle: "bold" },
     },
     {
       scope: ["entity.other.attribute-name", "support.constant"],

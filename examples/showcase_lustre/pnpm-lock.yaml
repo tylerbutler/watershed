@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       esbuild:
-        specifier: ^0.28.1
+        specifier: ^0.28.2
         version: 0.28.2
       phoenix:
-        specifier: ^1.8.8
-        version: 1.8.9
+        specifier: ^1.8.17
+        version: 1.8.17
 
 packages:
 
@@ -178,8 +178,8 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  phoenix@1.8.9:
-    resolution: {integrity: sha512-/2qzAZB3P2s08fFAYaG65lqaNFmVXUSlXdY4/JDdDKIC81y2cFWkPwI8gycy4VLpv197JwZ5PpBf3VhoG32yGA==}
+  phoenix@1.8.17:
+    resolution: {integrity: sha512-lu+Cnz+o6QGG3rmTg4rAJbnBLSEjKDTtkD3PeTC3DLBP0zjBfEmQ7yOZniMTRpmMowlrUVRfoC693xxv+Yqa4Q==}
 
 snapshots:
 
@@ -290,4 +290,4 @@ snapshots:
       '@esbuild/win32-ia32': 0.28.2
       '@esbuild/win32-x64': 0.28.2
 
-  phoenix@1.8.9: {}
+  phoenix@1.8.17: {}

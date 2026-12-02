@@ -113,8 +113,8 @@ const clients = [
       <span class="annot">Jitter ±100&nbsp;ms</span>
     </label>
     <p class="status" data-st-status role="status">
-      <span class="stamp converged">Converged</span>
-      all replicas identical · nothing pending
+      <span class="stamp booting">Loading</span>
+      starting the live demo…
     </p>
   </div>
 
@@ -170,6 +170,11 @@ const clients = [
     console.error("watershed SharedTree checklist demo failed to start", error);
     const note = document.querySelector("[data-st-fallback]");
     if (note instanceof HTMLElement) note.hidden = false;
+    const status = document.querySelector("[data-st-status]");
+    if (status instanceof HTMLElement) {
+      status.innerHTML =
+        '<span class="stamp revising">Offline</span> the live demo did not start, see below';
+    }
   }
 </script>
 
@@ -182,7 +187,6 @@ const clients = [
   .demo-head,
   .demo-controls,
   .scenario-row,
-  .controls-hint,
   .demo-fallback {
     max-width: 68rem;
     margin-inline: auto;
@@ -306,7 +310,7 @@ const clients = [
   .add-controls button:hover:enabled,
   .scenario-row button:hover:enabled,
   .checklist :global(button:hover:enabled) {
-    background: var(--overprint-faint);
+    background: var(--hairline-faint);
   }
 
   .checklist {
@@ -334,7 +338,7 @@ const clients = [
     width: 1.15rem;
     height: 1.15rem;
     margin-top: 0.65rem;
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
   }
 
   .checklist :global(input[type="text"]) {
@@ -503,7 +507,7 @@ const clients = [
 
   .pace input {
     width: clamp(8rem, 18vw, 14rem);
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
   }
 
   .pace output {
@@ -520,7 +524,7 @@ const clients = [
   .jitter input {
     width: 1.05rem;
     height: 1.05rem;
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
   }
 
   .status {
@@ -546,6 +550,10 @@ const clients = [
     color: var(--overprint-deep);
   }
 
+  .status :global(.stamp.booting) {
+    color: var(--muted);
+  }
+
   .scenario-row {
     margin-top: var(--space-lg);
     display: flex;
@@ -564,16 +572,9 @@ const clients = [
     font-weight: 400;
   }
 
-  .controls-hint {
-    margin-top: var(--space-sm);
-    color: var(--muted);
-    font-size: var(--text-sm);
-    line-height: 1.6;
-  }
-
   .demo-fallback {
     margin-top: var(--space-lg);
-    color: var(--overprint-deep);
+    color: var(--ink);
   }
 
   @media (max-width: 940px) {

@@ -837,9 +837,8 @@
       "id": "homepage-beam",
       "sourcePath": "examples/dice_cli/src/dice_cli.gleam",
       "language": "gleam",
-      "markers": [
-        "homepage-beam"
-      ]
+      "markers": ["homepage-beam-connect", "homepage-beam-run"],
+      "separator": "\n\n// … then, in run(document):\n"
     },
     {
       "id": "optimistic-local",

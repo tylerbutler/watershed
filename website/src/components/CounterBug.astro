@@ -32,7 +32,7 @@
 
       <div class="cb-stage">
         <div class="cb-house" data-house="a">
-          <header><h3>Upstream house</h3><span class="annot">Client A</span></header>
+          <header><p class="cb-house-title">Upstream house</p><span class="annot">Client A</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked</span>
             <span class="cb-value" data-cell="a">41</span>
@@ -45,7 +45,7 @@
         </div>
 
         <div class="cb-house" data-house="b">
-          <header><h3>Downstream house</h3><span class="annot">Client B</span></header>
+          <header><p class="cb-house-title">Downstream house</p><span class="annot">Client B</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked</span>
             <span class="cb-value" data-cell="b">41</span>
@@ -121,7 +121,7 @@
 
       <div class="cb-stage">
         <div class="cb-house" data-house="a">
-          <header><h3>Upstream house</h3><span class="annot">Client A</span></header>
+          <header><p class="cb-house-title">Upstream house</p><span class="annot">Client A</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked · sum</span>
             <span class="cb-value" data-cell="a">41</span>
@@ -138,7 +138,7 @@
         </div>
 
         <div class="cb-house" data-house="b">
-          <header><h3>Downstream house</h3><span class="annot">Client B</span></header>
+          <header><p class="cb-house-title">Downstream house</p><span class="annot">Client B</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked · sum</span>
             <span class="cb-value" data-cell="b">41</span>
@@ -213,7 +213,7 @@
 
       <div class="cb-stage">
         <div class="cb-house" data-house="a">
-          <header><h3>Upstream house</h3><span class="annot">Client A</span></header>
+          <header><p class="cb-house-title">Upstream house</p><span class="annot">Client A</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked</span>
             <span class="cb-value" data-cell="a">41</span>
@@ -226,7 +226,7 @@
         </div>
 
         <div class="cb-house" data-house="b">
-          <header><h3>Downstream house</h3><span class="annot">Client B</span></header>
+          <header><p class="cb-house-title">Downstream house</p><span class="annot">Client B</span></header>
           <div class="cb-tally">
             <span class="annot">boats-locked</span>
             <span class="cb-value" data-cell="b">41</span>
@@ -326,7 +326,7 @@
 
   code {
     font-size: 0.9em;
-    color: var(--overprint-deep);
+    color: var(--ink);
   }
 
   a code {
@@ -402,7 +402,8 @@
     border-bottom: 1px solid var(--hairline);
   }
 
-  .cb-house h3 {
+  .cb-house-title {
+    line-height: 1.2;
     font-size: 0.95rem;
     font-weight: 650;
     font-stretch: 115%;
@@ -615,7 +616,7 @@
 
   .cb-pace input[type="range"] {
     width: 5.5rem;
-    accent-color: var(--overprint);
+    accent-color: var(--ink);
     cursor: pointer;
   }
 
@@ -658,7 +659,7 @@
   .cb-btn-primary {
     background: var(--overprint);
     border-color: var(--overprint);
-    color: oklch(100% 0 0);
+    color: var(--bg);
   }
 
   .cb-btn-primary:hover:enabled {
@@ -672,8 +673,8 @@
   }
 
   .cb-rig-fix .cb-btn-primary:hover:enabled {
-    background: oklch(30% 0.095 240);
-    border-color: oklch(30% 0.095 240);
+    background: oklch(from var(--waterline) calc(l - 0.07) c h);
+    border-color: oklch(from var(--waterline) calc(l - 0.07) c h);
   }
 
   /* ── fix copy ────────────────────────────────────────────────────────── */
@@ -719,7 +720,13 @@
     }
 
     .cb-controls {
+      flex-wrap: wrap;
       justify-content: stretch;
+    }
+
+    /* The speed slider takes its own row so both buttons fit side by side. */
+    .cb-pace {
+      flex-basis: 100%;
     }
 
     .cb-btn {

@@ -19,14 +19,26 @@ const demos = [
   ],
 ];
 
+// A demo that fails to boot catches the error and logs it, so an uncaught
+// `pageerror` never fires. Watch the logged boot failure as well.
+function watchDemoErrors(page) {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && message.text().includes("failed to start")) {
+      errors.push(message.text());
+    }
+  });
+  return errors;
+}
+
 test("dedicated demos execute compiled Gleam and converge", { timeout: 120_000 }, async (t) => {
   const browser = await launchBrowserTest(t);
 
   for (const [path, action, status, settle] of demos) {
     await t.test(path, async () => {
       const page = await browser.newPage();
-      const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      const errors = watchDemoErrors(page);
       try {
         const response = await page.goto(new URL(path, base).href);
         assert.equal(response?.status(), 200);
@@ -66,12 +78,14 @@ test("dedicated demos execute compiled Gleam and converge", { timeout: 120_000 }
   }
 
   const page = await browser.newPage();
+  const errors = watchDemoErrors(page);
   try {
     await page.goto(new URL("/text", base).href);
     await page.waitForFunction(
       () => customElements.get("watershed-textarea") !== undefined,
     );
     assert.equal(await page.$$eval("watershed-textarea", (elements) => elements.length), 2);
+    assert.deepEqual(errors, []);
   } finally {
     await page.close();
   }

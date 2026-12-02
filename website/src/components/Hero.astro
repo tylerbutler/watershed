@@ -6,7 +6,13 @@ import { W, H, ROWS, contourPath } from "../scripts/contour-field.js";
 
 const contours = Array.from({ length: ROWS }, (_, i) => ({
   d: contourPath(i),
-  index: i % 4 === 1, // every 4th is an index contour
+  // The newest line upstream has no SN yet: an edit the server has not
+  // sequenced, drawn the way the demo draws pending state. The field is
+  // cropped top and bottom on wide screens (xMaxYMid slice), so it sits on
+  // row 3, the highest row that stays in view up to 2560px-wide windows, and
+  // no SN-labelled index contour (every 4th row) sits above it.
+  pending: i === 3,
+  index: i % 4 === 1 && i > 2,
   sn: 1240 - i * 20,
 }));
 ---
@@ -24,14 +30,19 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
         <>
           <path
             id={`contour-${i}`}
-            class:list={["contour", { index: c.index }]}
+            class:list={["contour", { index: c.index, pending: c.pending }]}
+            data-pending-line={c.pending ? "" : undefined}
             d={c.d}
             style={`--i: ${i}`}
           />
-          {c.index && (
-            <text class="contour-label" dy="-4">
-              <textPath href={`#contour-${i}`} startOffset={`${64 + i * 2}%`}>
-                SN {c.sn}
+          {(c.index || c.pending) && (
+            <text
+              class:list={["contour-label", { pending: c.pending }]}
+              data-pending-label={c.pending ? "" : undefined}
+              dy="-4"
+            >
+              <textPath href={`#contour-${i}`} startOffset={c.pending ? "80%" : `${64 + i * 2}%`}>
+                {c.pending ? "pending" : `SN ${c.sn}`}
               </textPath>
             </text>
           )}
@@ -39,10 +50,19 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
       ))
     }
   </svg>
+  <button
+    class="field-pause annot"
+    type="button"
+    data-field-pause
+    aria-pressed="false"
+    hidden
+  >
+    Pause motion
+  </button>
 
   <div class="hero-inner">
     <h1>
-      Edit upstream.<br />Converge <em>downstream.</em>
+      Edit <em class="upstream">upstream.</em><br />Converge <em>downstream.</em>
     </h1>
     <p class="lede">
       Watershed lets people edit shared data without losing concurrent changes.
@@ -52,10 +72,10 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
       sequencer drawn from Fluid Framework's design.
     </p>
     <div class="cta-row">
-      <a class="cta-primary" href="https://github.com/tylerbutler/watershed">
-        View on GitHub
+      <a class="cta-primary" href="#demo">Watch three clients converge ↓</a>
+      <a class="cta-quiet" href="https://github.com/tylerbutler/watershed">
+        View on GitHub ↗
       </a>
-      <a class="cta-quiet" href="#demo">Watch three clients converge ↓</a>
     </div>
   </div>
 </header>
@@ -85,7 +105,7 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
 
   .contour {
     fill: none;
-    stroke: var(--waterline-faint);
+    stroke: var(--contour-faint);
     stroke-width: 1;
     stroke-dasharray: 3200;
     stroke-dashoffset: 3200;
@@ -94,17 +114,91 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
   }
 
   .contour.index {
+    stroke: var(--contour);
+    stroke-width: 1.4;
+  }
+
+  /* Pending: dashed magenta, like the demo's cut-link card and in-flight
+     claims. The dash pattern replaces the draw-in dasharray, so this line
+     fades in once the sequenced field has drawn. */
+  .contour.pending {
     stroke: var(--overprint);
     stroke-width: 1.4;
+    stroke-dasharray: 6 5;
+    stroke-dashoffset: 0;
+    opacity: 0;
+    animation: fade-in 0.9s var(--ease-out-quart) 1.4s forwards;
+    transition:
+      stroke var(--dur-entrance) var(--ease-out-quart),
+      stroke-width var(--dur-entrance) var(--ease-out-quart),
+      stroke-dasharray var(--dur-entrance) var(--ease-out-quart),
+      opacity var(--dur-entrance) var(--ease-out-quart);
+  }
+
+  /* hero-sequence.js: sequenced, the dashes close and the line takes
+     terrain brown; settled, it joins the field as a regular contour. */
+  .contour.pending.stamped {
+    stroke: var(--contour);
+    stroke-dasharray: 6 0;
+  }
+
+  .contour.pending.settled {
+    stroke: var(--contour-faint);
+    stroke-width: 1;
+  }
+
+  .contour-label {
+    transition: opacity var(--dur-state) var(--ease-out-quart);
+  }
+
+  /* Endless motion beside text needs a way to stop it (WCAG 2.2.2). It pauses
+     both the sequencing and the drift; hidden without JS or with reduced
+     motion, when nothing moves. */
+  .field-pause {
+    position: absolute;
+    right: var(--content-pad);
+    bottom: var(--space-md);
+    z-index: 2;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--hairline);
+    background: var(--bg);
+    color: var(--muted);
+    cursor: pointer;
+    transition:
+      color var(--dur-feedback) var(--ease-out-quart),
+      border-color var(--dur-feedback) var(--ease-out-quart);
+  }
+
+  .field-pause:hover {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+
+  @media (pointer: coarse) {
+    .field-pause {
+      min-block-size: 2.75rem;
+    }
+  }
+
+  .contour-label.pending {
+    fill: var(--overprint-deep);
   }
 
   .contour-label {
     font-family: var(--font-mono);
     font-size: 11px;
     letter-spacing: 0.08em;
-    fill: var(--overprint-deep);
+    fill: var(--contour-deep);
     opacity: 0;
     animation: fade-in 0.9s var(--ease-out-quart) 1.6s forwards;
+  }
+
+  /* Below 73rem the labelled contours run under the headline and lede, so
+     the SN labels drop out and only the linework remains. */
+  @media (max-width: 73rem) {
+    .contour-label {
+      display: none;
+    }
   }
 
   @keyframes draw {
@@ -146,9 +240,15 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
     }
   }
 
+  /* The headline carries the demo's color code: upstream edits are pending
+     (magenta), downstream state has converged (water blue). */
   h1 em {
     font-style: normal;
-    color: var(--overprint-deep);
+    color: var(--waterline);
+  }
+
+  h1 em.upstream {
+    color: var(--overprint);
   }
 
   .lede {
@@ -173,7 +273,7 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
     display: inline-block;
     padding: 0.8rem 1.6rem;
     background: var(--overprint);
-    color: oklch(100% 0 0);
+    color: var(--bg);
     text-decoration: none;
     font-weight: 600;
     font-stretch: 110%;
@@ -185,7 +285,7 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
 
   .cta-primary:hover {
     background: var(--overprint-deep);
-    color: oklch(100% 0 0);
+    color: var(--bg);
   }
 
   .cta-primary:active {
@@ -218,6 +318,17 @@ const contours = Array.from({ length: ROWS }, (_, i) => ({
         oklch(0 0 0 / 0.55) 78%,
         black 94%
       );
+    }
+  }
+
+  /* Reduced motion: the global rule shortens durations but keeps delays, so
+     the field would still pop in line by line. Land it all at once. Last in
+     the sheet so it outranks the animation shorthands above. */
+  @media (prefers-reduced-motion: reduce) {
+    .contour,
+    .contour.pending,
+    .contour-label {
+      animation-delay: 0s;
     }
   }
 </style>

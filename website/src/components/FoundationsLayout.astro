@@ -37,10 +37,9 @@ const docHref = (docSlug: string) => `${section.href}/${docSlug}`;
 <Sheet title={`Watershed — ${doc.title[0].toLowerCase()}${doc.title.slice(1)}`} description={description}>
   <header class="fd-hero">
     <div class="fd-hero-inner">
-      <p class="fd-crumbs annot">
+      <p class="fd-crumbs annot" data-pagefind-ignore>
         <a href="/">← Watershed</a> · <a href={section.href}>{section.title}</a> / {doc.title}
       </p>
-      <span class="fd-eyebrow annot" aria-hidden="true">{section.title}</span>
       <h1>{doc.title}</h1>
       <p class:list={["fd-scope", { "fd-scope-optional": componentModel }]}>
         {section.scope}
@@ -111,14 +110,9 @@ const docHref = (docSlug: string) => `${section.href}/${docSlug}`;
   }
 
   .fd-crumbs a:hover {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
-  .fd-eyebrow {
-    display: block;
-    color: var(--overprint);
-    margin-bottom: var(--space-xs);
-  }
 
   h1 {
     font-size: var(--text-display);
@@ -157,8 +151,8 @@ const docHref = (docSlug: string) => `${section.href}/${docSlug}`;
   }
 
   .fd-scope-optional {
-    border-color: var(--overprint);
-    color: var(--overprint-deep);
+    border-color: var(--ink);
+    color: var(--ink);
   }
 
   .fd-concept {
@@ -205,7 +199,7 @@ const docHref = (docSlug: string) => `${section.href}/${docSlug}`;
   }
 
   .fd-pager-cell:hover .annot {
-    color: var(--overprint-deep);
+    color: var(--waterline);
   }
 
   .fd-pager-gloss {

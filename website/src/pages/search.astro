@@ -1,0 +1,109 @@
+---
+import Sheet from "../layouts/Sheet.astro";
+---
+
+<Sheet
+  title="Watershed — search the sheets"
+  description="Search every Watershed sheet: the guide, foundations, runtime behaviors, the field atlas, and the examples."
+>
+  <header class="s-hero">
+    <div class="s-inner">
+      <p class="s-crumbs annot" data-pagefind-ignore><a href="/">&#8592; Watershed</a> / Search</p>
+      <h1>Search the sheets.</h1>
+    </div>
+  </header>
+  <main class="s-main">
+    <div class="s-inner" id="search">
+      <noscript>
+        <p class="s-note">Search needs JavaScript. The full index is at the foot of every sheet.</p>
+      </noscript>
+    </div>
+  </main>
+</Sheet>
+
+<script>
+  declare global {
+    interface Window {
+      PagefindUI?: new (options: Record<string, unknown>) => unknown;
+    }
+  }
+
+  // Pagefind writes its index and UI into /pagefind/ after `astro build`, so
+  // the dev server has none: say so instead of failing quietly.
+  const host = document.getElementById("search");
+  const bundle = "/pagefind/";
+
+  async function mountSearch(): Promise<void> {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = `${bundle}pagefind-ui.css`;
+    document.head.append(css);
+    await import(/* @vite-ignore */ `${bundle}pagefind-ui.js`);
+    const PagefindUI = window.PagefindUI;
+    if (!PagefindUI) throw new Error("Pagefind UI did not load");
+    new PagefindUI({ element: "#search", showSubResults: true, showImages: false, resetStyles: false });
+    host?.querySelector<HTMLInputElement>("input")?.focus();
+  }
+
+  mountSearch().catch(() => {
+    if (host) {
+      host.innerHTML =
+        "<p class=\"s-note\">The search index is built with the site (<code>pnpm build</code>) and is not available on the dev server.</p>";
+    }
+  });
+</script>
+
+<style>
+  .s-hero {
+    padding: clamp(3.5rem, 9vw, 7rem) var(--content-pad) clamp(2rem, 5vw, 3.5rem);
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .s-main {
+    padding: var(--space-2xl) var(--content-pad) var(--space-section);
+  }
+
+  .s-inner {
+    max-width: 52rem;
+    margin-inline: auto;
+  }
+
+  .s-crumbs {
+    margin-bottom: var(--space-lg);
+  }
+
+  .s-crumbs a {
+    text-decoration: none;
+  }
+
+  h1 {
+    font-size: var(--text-display);
+    font-weight: 640;
+    font-stretch: 122%;
+    line-height: 0.99;
+    letter-spacing: -0.025em;
+  }
+
+  .s-inner :global(.s-note) {
+    color: var(--muted);
+  }
+
+  /* Pagefind UI, printed on the sheet: ink rules, no rounding, sheet type. */
+  #search {
+    --pagefind-ui-scale: 0.9;
+    --pagefind-ui-primary: var(--waterline);
+    --pagefind-ui-text: var(--ink);
+    --pagefind-ui-background: var(--bg);
+    --pagefind-ui-border: var(--ink);
+    --pagefind-ui-tag: var(--surface);
+    --pagefind-ui-border-width: 1px;
+    --pagefind-ui-border-radius: 0;
+    --pagefind-ui-font: var(--font-sans);
+  }
+
+  #search :global(mark) {
+    background: var(--hairline-faint);
+    color: var(--ink);
+    font-weight: 650;
+  }
+</style>

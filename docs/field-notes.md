@@ -72,7 +72,7 @@ files and write no bespoke drawing code.
 ### 1. Give every live value a stable selector (`Demo.astro`)
 
 Each element that carries a value the reader should watch converge needs a
-`data-*` attribute, present in **every** client panel. The value must live in the
+`data-*` attribute, present in **every** client panel. The value must be in the
 element's `textContent` and be updated **in place** by the render function (the
 snapshot is keyed by node identity — re-creating the node breaks the diff).
 
