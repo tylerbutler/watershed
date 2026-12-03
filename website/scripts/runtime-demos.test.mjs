@@ -32,6 +32,38 @@ function watchDemoErrors(page) {
   return errors;
 }
 
+test("demo sequencers use water blue", { timeout: 120_000 }, async (t) => {
+  const browser = await launchBrowserTest(t);
+  const page = await browser.newPage();
+
+  for (const path of ["/", ...demos.map(([path]) => path), "/counter-bug"]) {
+    await t.test(path, async () => {
+      const response = await page.goto(new URL(path, base).href);
+      assert.equal(response?.status(), 200);
+      const { blue, colors } = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--waterline)";
+        document.body.append(probe);
+        const blue = getComputedStyle(probe).color;
+        probe.remove();
+
+        const colors = [...document.querySelectorAll("[data-seq-node]")]
+          .flatMap((node) => [
+            getComputedStyle(node).borderTopColor,
+            getComputedStyle(node.querySelector(".annot")).color,
+            getComputedStyle(node.querySelector("[data-seq-counter]")).color,
+          ]);
+        for (const label of document.querySelectorAll(".cb-seq-col > .annot")) {
+          colors.push(getComputedStyle(label).color);
+        }
+        return { blue, colors };
+      });
+      assert.ok(colors.length > 0, "expected a sequencer on the page");
+      assert.deepEqual(colors, colors.map(() => blue));
+    });
+  }
+});
+
 test("dedicated demos execute compiled Gleam and converge", { timeout: 120_000 }, async (t) => {
   const browser = await launchBrowserTest(t);
 

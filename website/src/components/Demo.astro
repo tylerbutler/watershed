@@ -2350,7 +2350,7 @@ const PICKER_CELLS = [
     align-items: center;
     gap: var(--space-2xs);
     padding: var(--space-sm) var(--space-lg);
-    border: 1px solid var(--ink);
+    border: 1px solid currentColor;
     border-radius: 999px;
     background: var(--bg);
   }
@@ -2359,7 +2359,6 @@ const PICKER_CELLS = [
     font-family: var(--font-mono);
     font-size: 1.25rem;
     font-variant-numeric: tabular-nums;
-    color: var(--ink);
   }
 
   .seq-counter.stamped {
@@ -2373,7 +2372,7 @@ const PICKER_CELLS = [
     }
 
     100% {
-      color: var(--ink);
+      color: inherit;
       transform: none;
     }
   }

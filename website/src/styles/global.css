@@ -165,6 +165,11 @@ samp {
   }
 }
 
+[data-seq-node],
+[data-seq-node] > .annot {
+  color: var(--waterline);
+}
+
 /* Live-demo hint line, shared by every demo. Its start edge lines up with the
    centered 68rem rig above it; its measure stays at the reading width. */
 .controls-hint {
