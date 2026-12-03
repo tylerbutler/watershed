@@ -362,7 +362,7 @@ crdt_js.lww_register_value(status)
 Use `crdt_js.subscribe_lww_register` for visible changes; CRDT reads and writes
 return `Result(_, p2p.P2pError)`. Snapshots retain the winning timestamp and
 author, including metadata-only writes. `LWWRegister` is a single-value CRDT:
-the consensus register collection provides sequenced coordination across named
+the consensus register map provides sequenced coordination across named
 registers, while an `LWWMap` selects a winner per key.
 
 `MvRegister` holds strings and returns a sorted list of alternatives, preserving

@@ -42,7 +42,7 @@ pub fn typed_resolvers_reject_existing_channels_of_the_wrong_kind_test() {
   [
     facade.resolve_or_map(document, marker) |> result.replace(Nil),
     facade.resolve_or_set(document, marker) |> result.replace(Nil),
-    facade.resolve_register_collection(document, marker) |> result.replace(Nil),
+    facade.resolve_register_map(document, marker) |> result.replace(Nil),
     facade.resolve_claims(document, marker) |> result.replace(Nil),
     facade.resolve_task_manager(document, marker) |> result.replace(Nil),
     facade.resolve_pn_counter(document, marker) |> result.replace(Nil),

@@ -23,7 +23,7 @@ fn channel_cases() -> List(#(channel.ChannelType, Bool)) {
     #(channel.OrSetChannel, True),
     #(channel.GSetChannel, True),
     #(channel.TwoPSetChannel, True),
-    #(channel.RegisterCollectionChannel, False),
+    #(channel.RegisterMapChannel, False),
     #(channel.ClaimsChannel, False),
     #(channel.TaskManagerChannel, False),
     #(channel.PactMapChannel, False),
@@ -126,7 +126,7 @@ pub fn unsupported_create_paths_are_rejected_test() -> Nil {
   [
     channel.InitMap,
     channel.InitCounter,
-    channel.InitRegisterCollection,
+    channel.InitRegisterMap,
     channel.InitClaims,
     channel.InitTaskManager,
     channel.InitPactMap,

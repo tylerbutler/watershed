@@ -293,7 +293,7 @@ export const practices: Practice[] = [
     example: "tournament_bracket_lustre",
     rule: "When writes are not optimistic, show them as pending until the confirming event arrives.",
     body: [
-      "A RegisterCollection stores each match result under the Atomic policy, which chooses one compare-and-swap winner. Local writes stay hidden until the server orders them, so the bracket shows a submitted result as awaiting confirmation.",
+      "A RegisterMap stores each match result under the Atomic policy, which chooses one compare-and-swap winner. Local writes stay hidden until the server orders them, so the bracket shows a submitted result as awaiting confirmation.",
       "VersionChanged reports every ordered submission, including the ones that lose. AtomicChanged reports only the winner and updates the official bracket. The log keeps the competing reports visible.",
     ],
     snippet: practiceSnippets["unsettled-writes"],

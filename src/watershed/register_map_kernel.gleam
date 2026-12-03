@@ -11,8 +11,8 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/string
 
-pub type RegisterState {
-  RegisterState(registers: Dict(String, Register))
+pub type RegisterMapState {
+  RegisterMapState(registers: Dict(String, Register))
 }
 
 pub type Register {
@@ -33,7 +33,7 @@ pub type WriteOperation {
   Write(key: String, value: Json, reference_sequence_number: Int)
 }
 
-pub type RegisterEvent {
+pub type RegisterMapEvent {
   /// The kernel emits this event only when the atomic (linearizable) value
   /// changes.
   AtomicChanged(key: String, value: Json, local: Bool)
@@ -47,24 +47,24 @@ pub type ReadPolicy {
   Lww
 }
 
-pub fn new() -> RegisterState {
-  RegisterState(registers: dict.new())
+pub fn new() -> RegisterMapState {
+  RegisterMapState(registers: dict.new())
 }
 
 /// Build the committed state from the summary entries. The summary contains
 /// the sequence numbers, so the atomic compare-and-set and the version pruning
 /// continue to work after a load.
-pub fn from_summary(entries: List(#(String, Register))) -> RegisterState {
+pub fn from_summary(entries: List(#(String, Register))) -> RegisterMapState {
   let registers =
     list.fold(entries, dict.new(), fn(acc, entry) {
       let #(key, register) = entry
       dict.insert(acc, key, register)
     })
-  RegisterState(registers: registers)
+  RegisterMapState(registers: registers)
 }
 
 /// The summary entries in a stable order, sorted by key.
-pub fn summary_registers(state: RegisterState) -> List(#(String, Register)) {
+pub fn summary_registers(state: RegisterMapState) -> List(#(String, Register)) {
   dict.to_list(state.registers)
   |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
 }
@@ -73,7 +73,7 @@ pub fn summary_registers(state: RegisterState) -> List(#(String, Register)) {
 /// the key has no sequenced data. This read gives committed data only, and a
 /// pending local write is not visible.
 pub fn read(
-  state: RegisterState,
+  state: RegisterMapState,
   key: String,
   policy: ReadPolicy,
 ) -> Result(Json, Nil) {
@@ -94,7 +94,7 @@ pub fn read(
 /// Every committed version for `key`, oldest first. The result is `Error(Nil)`
 /// if the key is absent.
 pub fn read_versions(
-  state: RegisterState,
+  state: RegisterMapState,
   key: String,
 ) -> Result(List(Json), Nil) {
   case dict.get(state.registers, key) {
@@ -104,7 +104,7 @@ pub fn read_versions(
   }
 }
 
-pub fn keys(state: RegisterState) -> List(String) {
+pub fn keys(state: RegisterMapState) -> List(String) {
   dict.keys(state.registers) |> list.sort(string.compare)
 }
 
@@ -112,7 +112,7 @@ pub fn keys(state: RegisterState) -> List(String) {
 /// number that the runtime supplies. The state does not change, because a read
 /// is not optimistic.
 pub fn write(
-  _state: RegisterState,
+  _state: RegisterMapState,
   key: String,
   value: Json,
   last_seen_sequence_number: Int,
@@ -123,19 +123,19 @@ pub fn write(
 /// The detached apply path. There is no sequencer yet, so
 /// `reference_sequence_number` and `sequence_number` are both zero.
 pub fn write_detached(
-  state: RegisterState,
+  state: RegisterMapState,
   key: String,
   value: Json,
-) -> #(RegisterState, List(RegisterEvent)) {
+) -> #(RegisterMapState, List(RegisterMapEvent)) {
   let #(state, _is_winner, events) = apply_write(state, key, value, 0, 0, True)
   #(state, events)
 }
 
 pub fn apply_remote(
-  state: RegisterState,
+  state: RegisterMapState,
   operation: WriteOperation,
   sequence_number: Int,
-) -> #(RegisterState, List(RegisterEvent)) {
+) -> #(RegisterMapState, List(RegisterMapEvent)) {
   let #(state, _is_winner, events) =
     apply_write(
       state,
@@ -149,10 +149,10 @@ pub fn apply_remote(
 }
 
 pub fn ack_local(
-  state: RegisterState,
+  state: RegisterMapState,
   operation: WriteOperation,
   sequence_number: Int,
-) -> #(RegisterState, List(RegisterEvent), Bool) {
+) -> #(RegisterMapState, List(RegisterMapEvent), Bool) {
   let #(state, is_winner, events) =
     apply_write(
       state,
@@ -168,29 +168,29 @@ pub fn ack_local(
 /// A rollback resolves the deferred write result as false. There is no pending
 /// kernel state to undo, because a write is not visible until its ack.
 pub fn rollback(
-  state: RegisterState,
+  state: RegisterMapState,
   _operation: WriteOperation,
-) -> #(RegisterState, Bool) {
+) -> #(RegisterMapState, Bool) {
   #(state, False)
 }
 
 /// The kernel resubmits a stashed operation without a change. In particular, it
 /// keeps `reference_sequence_number`.
 pub fn apply_stashed_operation(
-  state: RegisterState,
+  state: RegisterMapState,
   operation: WriteOperation,
-) -> #(RegisterState, WriteOperation) {
+) -> #(RegisterMapState, WriteOperation) {
   #(state, operation)
 }
 
 fn apply_write(
-  state: RegisterState,
+  state: RegisterMapState,
   key: String,
   value: Json,
   reference_sequence_number: Int,
   sequence_number: Int,
   local: Bool,
-) -> #(RegisterState, Bool, List(RegisterEvent)) {
+) -> #(RegisterMapState, Bool, List(RegisterMapEvent)) {
   let new_version = VersionedValue(value, sequence_number)
   let #(register, is_winner) = case dict.get(state.registers, key) {
     Error(_) -> #(Register(new_version, [new_version]), True)
@@ -210,7 +210,7 @@ fn apply_write(
     }
   }
   let state =
-    RegisterState(registers: dict.insert(state.registers, key, register))
+    RegisterMapState(registers: dict.insert(state.registers, key, register))
   let events = case is_winner {
     True -> [
       AtomicChanged(key, value, local),

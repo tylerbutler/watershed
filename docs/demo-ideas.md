@@ -30,7 +30,7 @@ Coverage across `examples/` and the website demos as of 2026-08-08, updated 2026
 
 | State | Kinds |
 |---|---|
-| Well demoed | `SharedMap`, typed maps, `SharedSequence`, `SharedText`, `SharedCounter`, presence, ripples, `OrSet`, `GSet`, `TwoPSet`, `FifoWorkQueue`, `TaskManager`, `PactMap`, `RegisterCollection`, `OrMap` (pixel canvas, retro board), `PnCounter` (clap counter), `Claims` (sudoku, release checklist), `SharedDirectory` + `JsonOt` (JSON workspace) |
+| Well demoed | `SharedMap`, typed maps, `SharedSequence`, `SharedText`, `SharedCounter`, presence, ripples, `OrSet`, `GSet`, `TwoPSet`, `FifoWorkQueue`, `TaskManager`, `PactMap`, `RegisterMap`, `OrMap` (pixel canvas, retro board), `PnCounter` (clap counter), `Claims` (sudoku, release checklist), `SharedDirectory` + `JsonOt` (JSON workspace) |
 | Reusable example code; standalone app pending | `SharedRichText` (Project Room headless component and Quill bridge; RFC publishing room still open) |
 | Website conflict-resolution demo | `MvRegister` (shared revision slate, with typed sequenced and CRDT samples) |
 | **No demo** | none |
@@ -123,13 +123,13 @@ Not yet done: wiring the same widget onto the website's `counter-bug` page (brok
 **Prerequisites:** `subscribe_pn_counter` (shipped).
 **Cost:** very low.
 
-### ✅ Shipped: Tournament bracket — `RegisterCollection`
+### ✅ Shipped: Tournament bracket — `RegisterMap`
 
 → `examples/tournament_bracket_lustre/`
 
-Each match result is a register owned by one referee; refs report their own results with no coordination. `RegisterCollection` is "a collection of registers, each written by one owner", and a bracket is the one application where that is the obvious model rather than a contrivance.
+Each match result is a register owned by one referee; refs report their own results with no coordination. `RegisterMap` is "a collection of registers, each written by one owner", and a bracket is the one application where that is the obvious model rather than a contrivance.
 
-Retired the last no-demo kind that none of the other ideas here reach. Fixed 8-player single-elimination (7 matches, 3 rounds), `Atomic` read policy, presence roster, and a convergence test for the payoff scenario: two tabs reporting the same match with different results concurrently, converging on one official winner while the loser's submission stays visible via `register_versions`.
+Retired the last no-demo kind that none of the other ideas here reach. Fixed 8-player single-elimination (7 matches, 3 rounds), `Atomic` read policy, presence roster, and a convergence test for the payoff scenario: two tabs reporting the same match with different results concurrently, converging on one official winner while the loser's submission stays visible via `register_map_versions`.
 
 ### Shared form with field claims — typed layer + schema + `Claims`
 
@@ -272,7 +272,7 @@ both, unless users need both a minimal primitive demo and a business-app demo.
 **Prerequisites:** none.
 **Cost:** medium-high.
 
-### Open planning poker: `RegisterCollection` + presence
+### Open planning poker: `RegisterMap` + presence
 
 Give each participant one named estimate register. Estimates sequence without
 optimistic display, and every concurrent submission remains available through

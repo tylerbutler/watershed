@@ -198,9 +198,9 @@ import watershed/channel.{
   AcquireResolved, ClaimResolved, InitClaims, InitCounter, InitDirectory,
   InitFifoWorkQueue, InitGCounter, InitGSet, InitJsonOt, InitLwwMap,
   InitLwwRegister, InitMap, InitMvRegister, InitOrMap, InitOrSet, InitPactMap,
-  InitPnCounter, InitRegisterCollection, InitRichText, InitSequence,
-  InitTaskManager, InitText, InitTwoPSet, MapChannel, SequenceChannel,
-  TextChannel, TreeCommitApplied, TreeCommitSettled, TreeEvent,
+  InitPnCounter, InitRegisterMap, InitRichText, InitSequence, InitTaskManager,
+  InitText, InitTwoPSet, MapChannel, SequenceChannel, TextChannel,
+  TreeCommitApplied, TreeCommitSettled, TreeEvent,
 } as _watershed_channel
 @target(erlang)
 import watershed/claims_kernel
@@ -224,7 +224,7 @@ import watershed/recovery
 @target(erlang)
 import watershed/pact_map_kernel
 @target(erlang)
-import watershed/register_collection_kernel.{type ReadPolicy}
+import watershed/register_map_kernel.{type ReadPolicy}
 @target(erlang)
 import watershed/rich_text
 @target(erlang)
@@ -599,7 +599,7 @@ pub type Msg {
   CreateOrSet(reply: Subject(Result(String, String)))
   CreateGSet(reply: Subject(Result(String, String)))
   CreateTwoPSet(reply: Subject(Result(String, String)))
-  CreateRegisterCollection(reply: Subject(Result(String, String)))
+  CreateRegisterMap(reply: Subject(Result(String, String)))
   CreateClaims(reply: Subject(Result(String, String)))
   CreateJsonOt(reply: Subject(Result(String, String)))
   CreateRichText(reply: Subject(Result(String, String)))
@@ -3264,7 +3264,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | CreateOrSet(reply)
     | CreateGSet(reply)
     | CreateTwoPSet(reply)
-    | CreateRegisterCollection(reply)
+    | CreateRegisterMap(reply)
     | CreateClaims(reply)
     | CreateJsonOt(reply)
     | CreateRichText(reply)
@@ -4940,7 +4940,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       })
     WriteRegister(address, key, value) ->
       edit(state, fn(core) {
-        runtime_core.register_write(core, address, key, value)
+        runtime_core.register_map_write(core, address, key, value)
       })
     VolunteerTask(address, task_id, reply) ->
       handle_task_volunteer(state, address, task_id, reply)
@@ -5006,13 +5006,8 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       })
     CreateTwoPSet(reply) ->
       create_channel(state, reply, InitTwoPSet, "create_two_p_set")
-    CreateRegisterCollection(reply) ->
-      create_channel(
-        state,
-        reply,
-        InitRegisterCollection,
-        "create_register_collection",
-      )
+    CreateRegisterMap(reply) ->
+      create_channel(state, reply, InitRegisterMap, "create_register_map")
     CreateClaims(reply) ->
       create_channel(state, reply, InitClaims, "create_claims")
     CreateJsonOt(reply) ->
@@ -5443,7 +5438,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     GetRegisterValue(address, key, policy, reply) -> {
       process.send(
         reply,
-        read(state, Error(Nil), runtime_core.register_read(
+        read(state, Error(Nil), runtime_core.register_map_read(
           _,
           address,
           key,
@@ -5455,14 +5450,18 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     GetRegisterVersions(address, key, reply) -> {
       process.send(
         reply,
-        read(state, Error(Nil), runtime_core.register_versions(_, address, key)),
+        read(state, Error(Nil), runtime_core.register_map_versions(
+          _,
+          address,
+          key,
+        )),
       )
       actor.continue(state)
     }
     GetRegisterKeys(address, reply) -> {
       process.send(
         reply,
-        read(state, [], runtime_core.register_keys(_, address)),
+        read(state, [], runtime_core.register_map_keys(_, address)),
       )
       actor.continue(state)
     }

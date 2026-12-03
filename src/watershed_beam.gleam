@@ -100,7 +100,7 @@ import watershed/pact_map_kernel
 @target(erlang)
 import watershed/pn_counter_kernel
 @target(erlang)
-import watershed/register_collection_kernel.{type ReadPolicy, Atomic}
+import watershed/register_map_kernel.{type ReadPolicy, Atomic}
 @target(erlang)
 import watershed/rich_text
 @target(erlang)
@@ -256,8 +256,8 @@ pub opaque type OrSet {
 }
 
 @target(erlang)
-pub opaque type RegisterCollection {
-  RegisterCollection(runtime: Subject(runtime_beam.Msg), address: String)
+pub opaque type RegisterMap {
+  RegisterMap(runtime: Subject(runtime_beam.Msg), address: String)
 }
 
 @target(erlang)
@@ -456,7 +456,7 @@ fn narrow_lww_map(event: ChannelEvent) -> Option(lww_map_kernel.LwwMapEvent) {
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -1473,27 +1473,27 @@ pub fn resolve_text_field(
 
 @target(erlang)
 /// Store a handle to `collection` under a typed channel field.
-pub fn set_register_collection_field(
+pub fn set_register_map_field(
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RegisterCollectionChannel),
-  collection: RegisterCollection,
+  field: ChannelField(s, schema.RegisterMapChannel),
+  collection: RegisterMap,
 ) -> Result(Nil, String) {
   put_channel_field(
     typed_map,
     field,
     collection.runtime,
-    register_collection_handle_of(collection),
+    register_map_handle_of(collection),
   )
 }
 
 @target(erlang)
-/// Resolve the register collection referenced by a typed channel field.
-pub fn resolve_register_collection_field(
+/// Resolve the register map referenced by a typed channel field.
+pub fn resolve_register_map_field(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RegisterCollectionChannel),
-) -> Result(Option(RegisterCollection), String) {
-  get_channel_field(document, typed_map, field, resolve_register_collection)
+  field: ChannelField(s, schema.RegisterMapChannel),
+) -> Result(Option(RegisterMap), String) {
+  get_channel_field(document, typed_map, field, resolve_register_map)
 }
 
 @target(erlang)
@@ -1939,21 +1939,21 @@ pub fn ensure_text(
 }
 
 @target(erlang)
-/// Make sure that a register collection exists under `field`.
-pub fn ensure_register_collection(
+/// Make sure that a register map exists under `field`.
+pub fn ensure_register_map(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RegisterCollectionChannel),
-) -> Result(RegisterCollection, String) {
+  field: ChannelField(s, schema.RegisterMapChannel),
+) -> Result(RegisterMap, String) {
   ensure_channel(
     document,
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use registers <- result.try(create_register_collection(document))
-      set_register_collection_field(typed_map, field, registers)
+      use registers <- result.try(create_register_map(document))
+      set_register_map_field(typed_map, field, registers)
     },
-    fn() { resolve_register_collection_field(document, typed_map, field) },
+    fn() { resolve_register_map_field(document, typed_map, field) },
   )
 }
 
@@ -2315,7 +2315,7 @@ fn narrow_counter(event: ChannelEvent) -> Option(counter_kernel.CounterEvent) {
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -2431,7 +2431,7 @@ fn narrow_json_ot(event: ChannelEvent) -> Option(json_ot_kernel.JsonOtEvent) {
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -2558,7 +2558,7 @@ fn narrow_rich_text(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -2768,7 +2768,7 @@ fn narrow_or_map(event: ChannelEvent) -> Option(or_map_kernel.OrMapEvent) {
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -2883,7 +2883,7 @@ fn narrow_or_set(event: ChannelEvent) -> Option(or_set_kernel.OrSetEvent) {
     | channel.OrMapEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3069,7 +3069,7 @@ fn narrow_sequence(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3314,7 +3314,7 @@ fn narrow_text(event: ChannelEvent) -> Option(text_kernel.TextEvent) {
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3334,44 +3334,44 @@ fn narrow_text(event: ChannelEvent) -> Option(text_kernel.TextEvent) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(erlang)
-/// Create a new consensus register collection. Like other non-root channels it
+/// Create a new consensus register map. Like other non-root channels it
 /// starts detached until its handle is stored in an attached map.
-pub fn create_register_collection(
+pub fn create_register_map(
   document: Document(root),
-) -> Result(RegisterCollection, String) {
+) -> Result(RegisterMap, String) {
   process.call(
     document.runtime,
     waiting: call_timeout_milliseconds,
-    sending: runtime_beam.CreateRegisterCollection,
+    sending: runtime_beam.CreateRegisterMap,
   )
   |> result.map(fn(address) {
-    RegisterCollection(runtime: document.runtime, address: address)
+    RegisterMap(runtime: document.runtime, address: address)
   })
 }
 
 @target(erlang)
-pub fn register_collection_handle_of(collection: RegisterCollection) -> Json {
+pub fn register_map_handle_of(collection: RegisterMap) -> Json {
   handle.encode_handle(collection.address)
 }
 
 @target(erlang)
-pub fn resolve_register_collection(
+pub fn resolve_register_map(
   document: Document(root),
   value: Json,
-) -> Result(RegisterCollection, String) {
+) -> Result(RegisterMap, String) {
   runtime_beam.resolve_typed_handle(
     document.runtime,
     value,
-    channel.RegisterCollectionChannel,
+    channel.RegisterMapChannel,
   )
   |> result.map(fn(address) {
-    RegisterCollection(runtime: document.runtime, address: address)
+    RegisterMap(runtime: document.runtime, address: address)
   })
 }
 
 @target(erlang)
-pub fn register_write(
-  collection: RegisterCollection,
+pub fn register_map_write(
+  collection: RegisterMap,
   key: String,
   value: Json,
 ) -> Nil {
@@ -3382,8 +3382,8 @@ pub fn register_write(
 }
 
 @target(erlang)
-pub fn register_read(
-  collection: RegisterCollection,
+pub fn register_map_read(
+  collection: RegisterMap,
   key: String,
   policy: ReadPolicy,
 ) -> Result(Json, Nil) {
@@ -3397,16 +3397,16 @@ pub fn register_read(
 }
 
 @target(erlang)
-pub fn register_get(
-  collection: RegisterCollection,
+pub fn register_map_get(
+  collection: RegisterMap,
   key: String,
 ) -> Result(Json, Nil) {
-  register_read(collection, key, Atomic)
+  register_map_read(collection, key, Atomic)
 }
 
 @target(erlang)
-pub fn register_versions(
-  collection: RegisterCollection,
+pub fn register_map_versions(
+  collection: RegisterMap,
   key: String,
 ) -> Result(List(Json), Nil) {
   process.call(
@@ -3419,7 +3419,7 @@ pub fn register_versions(
 }
 
 @target(erlang)
-pub fn register_keys(collection: RegisterCollection) -> List(String) {
+pub fn register_map_keys(collection: RegisterMap) -> List(String) {
   process.call(
     collection.runtime,
     waiting: call_timeout_milliseconds,
@@ -3430,38 +3430,38 @@ pub fn register_keys(collection: RegisterCollection) -> List(String) {
 }
 
 @target(erlang)
-pub fn subscribe_register_collection(
-  collection: RegisterCollection,
-) -> Subject(register_collection_kernel.RegisterEvent) {
+pub fn subscribe_register_map(
+  collection: RegisterMap,
+) -> Subject(register_map_kernel.RegisterMapEvent) {
   subscribe_narrowed(
     collection.runtime,
     collection.address,
-    narrow_register_collection,
+    narrow_register_map,
   )
 }
 
 @target(erlang)
 /// Subscribe with a token for `unsubscribe`.
-pub fn subscribe_register_collection_cancellable(
-  collection: RegisterCollection,
+pub fn subscribe_register_map_cancellable(
+  collection: RegisterMap,
 ) -> Result(
-  #(Subject(register_collection_kernel.RegisterEvent), SubscriptionToken),
+  #(Subject(register_map_kernel.RegisterMapEvent), SubscriptionToken),
   String,
 ) {
   subscribe_narrowed_cancellable(
     collection.runtime,
     collection.address,
-    narrow_register_collection,
+    narrow_register_map,
   )
 }
 
 @target(erlang)
-fn narrow_register_collection(
+fn narrow_register_map(
   event: ChannelEvent,
-) -> Option(register_collection_kernel.RegisterEvent) {
+) -> Option(register_map_kernel.RegisterMapEvent) {
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
-    channel.RegisterCollectionEvent(inner) -> Some(inner)
+    channel.RegisterMapEvent(inner) -> Some(inner)
     channel.MapEvent(_)
     | channel.CounterEvent(_)
     | channel.PnCounterEvent(_)
@@ -3577,7 +3577,7 @@ fn narrow_claims(event: ChannelEvent) -> Option(claims_kernel.ClaimEvent) {
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
@@ -3704,7 +3704,7 @@ fn narrow_task_manager(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
@@ -3819,7 +3819,7 @@ fn narrow_g_set(event: ChannelEvent) -> Option(g_set_kernel.GSetEvent) {
     | channel.OrMapEvent(_)
     | channel.OrSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3956,7 +3956,7 @@ fn narrow_two_p_set(
     | channel.OrMapEvent(_)
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -4192,7 +4192,7 @@ fn narrow_directory(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -4314,7 +4314,7 @@ fn narrow_g_counter(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -4428,7 +4428,7 @@ fn narrow_pn_counter(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -4569,7 +4569,7 @@ fn narrow_pact_map(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.JsonOtEvent(_)
@@ -4845,7 +4845,7 @@ fn narrow_fifo_work_queue(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -5167,7 +5167,7 @@ fn narrow_map(event: ChannelEvent) -> Option(map_kernel.MapEvent) {
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -5229,7 +5229,7 @@ fn field_change(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -5479,7 +5479,7 @@ fn narrow_mv_register(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -5647,7 +5647,7 @@ fn narrow_lww_register(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)

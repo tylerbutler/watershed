@@ -961,7 +961,7 @@ pub fn text_empty_edit_still_commits_an_operation_test() -> Nil {
     | channel.OrSetOperation(..)
     | channel.GSetOperation(..)
     | channel.TwoPSetOperation(..)
-    | channel.RegisterCollectionOperation(..)
+    | channel.RegisterMapOperation(..)
     | channel.ClaimsOperation(..)
     | channel.TaskManagerOperation(..)
     | channel.PactMapOperation(..)

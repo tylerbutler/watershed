@@ -7,7 +7,7 @@ const families = [
   ["counters", ["counter", "gcounter", "pn"]],
   ["sets", ["gset", "twopset", "orset"]],
   ["maps", ["map", "lww-map", "ormap"]],
-  ["registers", ["lww-register", "mv-register", "registers"]],
+  ["registers", ["lww-register", "mv-register", "register-map"]],
   ["coordination", ["claims", "fifo-work-queue", "tasks", "pact"]],
 ];
 

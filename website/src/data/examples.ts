@@ -111,7 +111,7 @@ export const examples: Example[] = [
     group: "conflicts",
     summary:
       "Seven atomic registers retain every submitted match result while settling one official winner per match.",
-    structures: ["RegisterCollection", "Presence"],
+    structures: ["RegisterMap", "Presence"],
     payoff:
       "Conflicting reports converge on one CAS winner without discarding the losing submission.",
   },

@@ -57,7 +57,7 @@ import watershed/or_map_kernel
 import watershed/or_set_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
-import watershed/register_collection_kernel
+import watershed/register_map_kernel
 import watershed/rich_text
 import watershed/rich_text_kernel
 import watershed/sequence_kernel
@@ -84,7 +84,7 @@ pub type ChannelType {
   OrSetChannel
   GSetChannel
   TwoPSetChannel
-  RegisterCollectionChannel
+  RegisterMapChannel
   ClaimsChannel
   TaskManagerChannel
   PactMapChannel
@@ -111,7 +111,7 @@ pub type ChannelInit {
   InitOrSet
   InitGSet
   InitTwoPSet
-  InitRegisterCollection
+  InitRegisterMap
   InitClaims
   InitTaskManager
   InitPactMap
@@ -137,7 +137,7 @@ pub fn type_to_string(channel_type: ChannelType) -> String {
     OrSetChannel -> wire.channel_type_or_set
     GSetChannel -> wire.channel_type_g_set
     TwoPSetChannel -> wire.channel_type_two_p_set
-    RegisterCollectionChannel -> wire.channel_type_register_collection
+    RegisterMapChannel -> wire.channel_type_register_map
     ClaimsChannel -> wire.channel_type_claims
     TaskManagerChannel -> wire.channel_type_task_manager
     PactMapChannel -> wire.channel_type_pact_map
@@ -203,8 +203,7 @@ pub fn string_to_type(raw: String) -> Result(ChannelType, Nil) {
     _ if raw == wire.channel_type_or_set -> Ok(OrSetChannel)
     _ if raw == wire.channel_type_g_set -> Ok(GSetChannel)
     _ if raw == wire.channel_type_two_p_set -> Ok(TwoPSetChannel)
-    _ if raw == wire.channel_type_register_collection ->
-      Ok(RegisterCollectionChannel)
+    _ if raw == wire.channel_type_register_map -> Ok(RegisterMapChannel)
     _ if raw == wire.channel_type_claims -> Ok(ClaimsChannel)
     _ if raw == wire.channel_type_task_manager -> Ok(TaskManagerChannel)
     _ if raw == wire.channel_type_pact_map -> Ok(PactMapChannel)
@@ -232,7 +231,7 @@ pub fn init_type(init: ChannelInit) -> ChannelType {
     InitOrSet -> OrSetChannel
     InitGSet -> GSetChannel
     InitTwoPSet -> TwoPSetChannel
-    InitRegisterCollection -> RegisterCollectionChannel
+    InitRegisterMap -> RegisterMapChannel
     InitClaims -> ClaimsChannel
     InitTaskManager -> TaskManagerChannel
     InitPactMap -> PactMapChannel
@@ -263,7 +262,7 @@ pub fn supports_p2p(channel_type: ChannelType) -> Bool {
     | TextChannel -> True
     MapChannel
     | CounterChannel
-    | RegisterCollectionChannel
+    | RegisterMapChannel
     | ClaimsChannel
     | TaskManagerChannel
     | PactMapChannel
@@ -288,7 +287,7 @@ pub type ChannelState {
   OrSetState(or_set_kernel.OrSetState)
   GSetState(g_set_kernel.GSetState)
   TwoPSetState(two_p_set_kernel.TwoPSetState)
-  RegisterCollectionState(register_collection_kernel.RegisterState)
+  RegisterMapState(register_map_kernel.RegisterMapState)
   ClaimsState(claims_kernel.ClaimsState)
   TaskManagerState(task_manager_kernel.TaskManagerState)
   PactMapState(pact_map_kernel.PactMapState)
@@ -315,7 +314,7 @@ pub type ChannelOperation {
   OrSetOperation(or_set_kernel.OrSetOperation)
   GSetOperation(g_set_kernel.GSetOperation)
   TwoPSetOperation(two_p_set_kernel.TwoPSetOperation)
-  RegisterCollectionOperation(register_collection_kernel.WriteOperation)
+  RegisterMapOperation(register_map_kernel.WriteOperation)
   ClaimsOperation(claims_kernel.ClaimOperation)
   TaskManagerOperation(task_manager_kernel.TaskManagerOperation)
   PactMapOperation(pact_map_kernel.PactMapOperation)
@@ -385,7 +384,7 @@ pub type ChannelEvent {
   OrSetEvent(or_set_kernel.OrSetEvent)
   GSetEvent(g_set_kernel.GSetEvent)
   TwoPSetEvent(two_p_set_kernel.TwoPSetEvent)
-  RegisterCollectionEvent(register_collection_kernel.RegisterEvent)
+  RegisterMapEvent(register_map_kernel.RegisterMapEvent)
   ClaimsEvent(claims_kernel.ClaimEvent)
   TaskManagerEvent(task_manager_kernel.TaskManagerEvent)
   PactMapEvent(pact_map_kernel.PactMapEvent)
@@ -423,9 +422,7 @@ pub type Snapshot {
   OrSetSnapshot(state: ORSet(String))
   GSetSnapshot(state: GSet(String))
   TwoPSetSnapshot(state: TwoPSet(String))
-  RegisterCollectionSnapshot(
-    registers: List(#(String, register_collection_kernel.Register)),
-  )
+  RegisterMapSnapshot(registers: List(#(String, register_map_kernel.Register)))
   ClaimsSnapshot(entries: List(#(String, Json, Int)))
   TaskManagerSnapshot(queues: List(#(String, List(Int))))
   PactMapSnapshot(entries: List(#(String, pact_map_kernel.Pact)))
@@ -552,7 +549,7 @@ pub fn channel_type(state: ChannelState) -> ChannelType {
     OrSetState(_) -> OrSetChannel
     GSetState(_) -> GSetChannel
     TwoPSetState(_) -> TwoPSetChannel
-    RegisterCollectionState(_) -> RegisterCollectionChannel
+    RegisterMapState(_) -> RegisterMapChannel
     ClaimsState(_) -> ClaimsChannel
     TaskManagerState(_) -> TaskManagerChannel
     PactMapState(_) -> PactMapChannel
@@ -579,7 +576,7 @@ pub fn snapshot_type(snapshot: Snapshot) -> ChannelType {
     OrSetSnapshot(_) -> OrSetChannel
     GSetSnapshot(_) -> GSetChannel
     TwoPSetSnapshot(_) -> TwoPSetChannel
-    RegisterCollectionSnapshot(_) -> RegisterCollectionChannel
+    RegisterMapSnapshot(_) -> RegisterMapChannel
     ClaimsSnapshot(_) -> ClaimsChannel
     TaskManagerSnapshot(_) -> TaskManagerChannel
     PactMapSnapshot(_) -> PactMapChannel
@@ -616,8 +613,7 @@ pub fn new(init: ChannelInit, replica replica: String) -> ChannelState {
     InitOrSet -> OrSetState(or_set_kernel.new(replica_id.new(replica)))
     InitGSet -> GSetState(g_set_kernel.new())
     InitTwoPSet -> TwoPSetState(two_p_set_kernel.new())
-    InitRegisterCollection ->
-      RegisterCollectionState(register_collection_kernel.new())
+    InitRegisterMap -> RegisterMapState(register_map_kernel.new())
     InitClaims -> ClaimsState(claims_kernel.new())
     InitTaskManager -> TaskManagerState(task_manager_kernel.new())
     InitPactMap -> PactMapState(pact_map_kernel.new())
@@ -686,12 +682,8 @@ pub fn from_snapshot(
     GSetSnapshot(state) -> Ok(GSetState(g_set_kernel.from_sequenced(state)))
     TwoPSetSnapshot(state) ->
       Ok(TwoPSetState(two_p_set_kernel.from_sequenced(state)))
-    RegisterCollectionSnapshot(registers) ->
-      Ok(
-        RegisterCollectionState(register_collection_kernel.from_summary(
-          registers,
-        )),
-      )
+    RegisterMapSnapshot(registers) ->
+      Ok(RegisterMapState(register_map_kernel.from_summary(registers)))
     ClaimsSnapshot(entries) ->
       Ok(ClaimsState(claims_kernel.from_summary(entries)))
     TaskManagerSnapshot(queues) ->
@@ -748,12 +740,8 @@ pub fn snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
     OrSetState(kernel) -> Ok(OrSetSnapshot(kernel.sequenced))
     GSetState(kernel) -> Ok(GSetSnapshot(kernel.sequenced))
     TwoPSetState(kernel) -> Ok(TwoPSetSnapshot(kernel.sequenced))
-    RegisterCollectionState(kernel) ->
-      Ok(
-        RegisterCollectionSnapshot(register_collection_kernel.summary_registers(
-          kernel,
-        )),
-      )
+    RegisterMapState(kernel) ->
+      Ok(RegisterMapSnapshot(register_map_kernel.summary_registers(kernel)))
     ClaimsState(kernel) ->
       Ok(ClaimsSnapshot(claims_kernel.summary_entries(kernel)))
     TaskManagerState(kernel) ->
@@ -804,12 +792,8 @@ pub fn attach_snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
     OrSetState(kernel) -> Ok(OrSetSnapshot(kernel.optimistic))
     GSetState(kernel) -> Ok(GSetSnapshot(kernel.optimistic))
     TwoPSetState(kernel) -> Ok(TwoPSetSnapshot(kernel.optimistic))
-    RegisterCollectionState(kernel) ->
-      Ok(
-        RegisterCollectionSnapshot(register_collection_kernel.summary_registers(
-          kernel,
-        )),
-      )
+    RegisterMapState(kernel) ->
+      Ok(RegisterMapSnapshot(register_map_kernel.summary_registers(kernel)))
     ClaimsState(kernel) ->
       Ok(ClaimsSnapshot(claims_kernel.summary_entries(kernel)))
     TaskManagerState(kernel) ->
@@ -884,7 +868,7 @@ pub fn attach_state(
     | PnCounterState(_)
     | GCounterState(_)
     | MvRegisterState(_)
-    | RegisterCollectionState(_)
+    | RegisterMapState(_)
     | ClaimsState(_)
     | TaskManagerState(_)
     | PactMapState(_)
@@ -990,20 +974,14 @@ pub fn apply_remote(
       let #(kernel, events) = two_p_set_kernel.apply_remote(kernel, operation)
       Ok(#(TwoPSetState(kernel), list.map(events, TwoPSetEvent), []))
     }
-    RegisterCollectionState(kernel), RegisterCollectionOperation(operation) -> {
+    RegisterMapState(kernel), RegisterMapOperation(operation) -> {
       let #(kernel, events) =
-        register_collection_kernel.apply_remote(
+        register_map_kernel.apply_remote(
           kernel,
           operation,
           meta.sequence_number,
         )
-      Ok(
-        #(
-          RegisterCollectionState(kernel),
-          list.map(events, RegisterCollectionEvent),
-          [],
-        ),
-      )
+      Ok(#(RegisterMapState(kernel), list.map(events, RegisterMapEvent), []))
     }
     ClaimsState(kernel), ClaimsOperation(operation) -> {
       let #(kernel, events) =
@@ -1090,7 +1068,7 @@ pub fn apply_remote(
     | OrSetState(_), _
     | GSetState(_), _
     | TwoPSetState(_), _
-    | RegisterCollectionState(_), _
+    | RegisterMapState(_), _
     | ClaimsState(_), _
     | TaskManagerState(_), _
     | PactMapState(_), _
@@ -1184,7 +1162,7 @@ pub fn applies_own_on_sequence(state: ChannelState) -> Bool {
     | OrSetState(_)
     | GSetState(_)
     | TwoPSetState(_)
-    | RegisterCollectionState(_)
+    | RegisterMapState(_)
     | ClaimsState(_)
     | TaskManagerState(_)
     | JsonOtState(_)
@@ -1239,7 +1217,7 @@ pub fn on_leave(
     | OrSetState(_)
     | GSetState(_)
     | TwoPSetState(_)
-    | RegisterCollectionState(_)
+    | RegisterMapState(_)
     | ClaimsState(_)
     | JsonOtState(_)
     | DirectoryState(_)
@@ -1644,18 +1622,10 @@ pub fn ack_local(
           Error(UnexpectedAck("two-p-set ack is missing its local message id"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
-    RegisterCollectionState(kernel), RegisterCollectionOperation(operation) -> {
+    RegisterMapState(kernel), RegisterMapOperation(operation) -> {
       let #(kernel, events, _is_winner) =
-        register_collection_kernel.ack_local(
-          kernel,
-          operation,
-          meta.sequence_number,
-        )
-      Ok(#(
-        RegisterCollectionState(kernel),
-        list.map(events, RegisterCollectionEvent),
-        None,
-      ))
+        register_map_kernel.ack_local(kernel, operation, meta.sequence_number)
+      Ok(#(RegisterMapState(kernel), list.map(events, RegisterMapEvent), None))
     }
     ClaimsState(kernel), ClaimsOperation(operation) ->
       case claims_kernel.ack_local(kernel, operation, meta.sequence_number) {
@@ -1867,7 +1837,7 @@ pub fn ack_local(
     | OrSetState(_), _
     | GSetState(_), _
     | TwoPSetState(_), _
-    | RegisterCollectionState(_), _
+    | RegisterMapState(_), _
     | ClaimsState(_), _
     | TaskManagerState(_), _
     | PactMapState(_), _
@@ -2217,7 +2187,7 @@ pub fn apply_p2p_local(
     | OrSetState(_), _
     | GSetState(_), _
     | TwoPSetState(_), _
-    | RegisterCollectionState(_), _
+    | RegisterMapState(_), _
     | ClaimsState(_), _
     | TaskManagerState(_), _
     | PactMapState(_), _
@@ -2359,7 +2329,7 @@ pub fn merge_p2p_snapshot(
     | OrSetState(_), _
     | GSetState(_), _
     | TwoPSetState(_), _
-    | RegisterCollectionState(_), _
+    | RegisterMapState(_), _
     | ClaimsState(_), _
     | TaskManagerState(_), _
     | PactMapState(_), _
@@ -2434,7 +2404,7 @@ pub fn take_outbound(
     | OrSetState(_)
     | GSetState(_)
     | TwoPSetState(_)
-    | RegisterCollectionState(_)
+    | RegisterMapState(_)
     | ClaimsState(_)
     | TaskManagerState(_)
     | PactMapState(_)
@@ -2481,7 +2451,7 @@ pub fn same_shape(ours: ChannelOperation, echoed: ChannelOperation) -> Bool {
     GSetOperation(ours), GSetOperation(echoed) -> same_g_set_shape(ours, echoed)
     TwoPSetOperation(ours), TwoPSetOperation(echoed) ->
       same_two_p_set_shape(ours, echoed)
-    RegisterCollectionOperation(ours), RegisterCollectionOperation(echoed) ->
+    RegisterMapOperation(ours), RegisterMapOperation(echoed) ->
       ours.key == echoed.key
       && ours.value == echoed.value
       && ours.reference_sequence_number == echoed.reference_sequence_number
@@ -2517,7 +2487,7 @@ pub fn same_shape(ours: ChannelOperation, echoed: ChannelOperation) -> Bool {
     | OrSetOperation(_), _
     | GSetOperation(_), _
     | TwoPSetOperation(_), _
-    | RegisterCollectionOperation(_), _
+    | RegisterMapOperation(_), _
     | ClaimsOperation(_), _
     | TaskManagerOperation(_), _
     | PactMapOperation(_), _
@@ -2754,8 +2724,7 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
     OrSetSnapshot(ours), OrSetSnapshot(echoed) -> ours == echoed
     GSetSnapshot(ours), GSetSnapshot(echoed) -> ours == echoed
     TwoPSetSnapshot(ours), TwoPSetSnapshot(echoed) -> ours == echoed
-    RegisterCollectionSnapshot(ours), RegisterCollectionSnapshot(echoed) ->
-      ours == echoed
+    RegisterMapSnapshot(ours), RegisterMapSnapshot(echoed) -> ours == echoed
     ClaimsSnapshot(ours), ClaimsSnapshot(echoed) -> ours == echoed
     TaskManagerSnapshot(ours), TaskManagerSnapshot(echoed) -> ours == echoed
     PactMapSnapshot(ours), PactMapSnapshot(echoed) ->
@@ -2792,7 +2761,7 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
     | OrSetSnapshot(_), _
     | GSetSnapshot(_), _
     | TwoPSetSnapshot(_), _
-    | RegisterCollectionSnapshot(_), _
+    | RegisterMapSnapshot(_), _
     | ClaimsSnapshot(_), _
     | TaskManagerSnapshot(_), _
     | PactMapSnapshot(_), _
@@ -2887,16 +2856,12 @@ fn handle_values(state: ChannelState) -> List(Json) {
     OrSetState(_) -> []
     GSetState(_) -> []
     TwoPSetState(_) -> []
-    RegisterCollectionState(kernel) ->
-      list.flat_map(
-        register_collection_kernel.summary_registers(kernel),
-        fn(entry) {
-          let #(_, register_collection_kernel.Register(atomic, versions)) =
-            entry
-          [atomic, ..versions]
-          |> list.map(fn(version) { version.value })
-        },
-      )
+    RegisterMapState(kernel) ->
+      list.flat_map(register_map_kernel.summary_registers(kernel), fn(entry) {
+        let #(_, register_map_kernel.Register(atomic, versions)) = entry
+        [atomic, ..versions]
+        |> list.map(fn(version) { version.value })
+      })
     ClaimsState(kernel) ->
       list.append(
         claims_kernel.summary_entries(kernel)
@@ -2947,7 +2912,7 @@ pub fn encode_snapshot(snapshot: Snapshot) -> Result(Json, ChannelError) {
     OrSetSnapshot(state) -> Ok(or_set.to_json(state))
     GSetSnapshot(state) -> Ok(g_set.to_json(state))
     TwoPSetSnapshot(state) -> Ok(two_p_set.to_json(state))
-    RegisterCollectionSnapshot(registers) -> Ok(encode_registers(registers))
+    RegisterMapSnapshot(registers) -> Ok(encode_registers(registers))
     ClaimsSnapshot(entries) -> Ok(encode_claims(entries))
     TaskManagerSnapshot(queues) -> Ok(encode_task_queues(queues))
     PactMapSnapshot(entries) -> Ok(encode_pact_entries(entries))
@@ -3014,10 +2979,10 @@ pub fn snapshot_decoder(
     OrSetChannel -> Ok(or_set_snapshot_decoder())
     GSetChannel -> Ok(g_set_snapshot_decoder())
     TwoPSetChannel -> Ok(two_p_set_snapshot_decoder())
-    RegisterCollectionChannel ->
+    RegisterMapChannel ->
       Ok(
         decode.list(register_entry_decoder())
-        |> decode.map(RegisterCollectionSnapshot),
+        |> decode.map(RegisterMapSnapshot),
       )
     ClaimsChannel ->
       Ok(decode.list(claim_entry_decoder()) |> decode.map(ClaimsSnapshot))
@@ -3280,10 +3245,10 @@ fn fifo_work_queue_job_decoder() -> Decoder(
 }
 
 fn encode_registers(
-  registers: List(#(String, register_collection_kernel.Register)),
+  registers: List(#(String, register_map_kernel.Register)),
 ) -> Json {
   json.array(registers, fn(entry) {
-    let #(key, register_collection_kernel.Register(atomic, versions)) = entry
+    let #(key, register_map_kernel.Register(atomic, versions)) = entry
     json.object([
       #("key", json.string(key)),
       #("atomic", encode_versioned(atomic)),
@@ -3310,31 +3275,24 @@ fn claim_entry_decoder() -> Decoder(#(String, Json, Int)) {
   decode.success(#(key, value, sequence_number))
 }
 
-fn encode_versioned(
-  version: register_collection_kernel.VersionedValue,
-) -> Json {
+fn encode_versioned(version: register_map_kernel.VersionedValue) -> Json {
   json.object([
     #("value", version.value),
     #("sequenceNumber", json.int(version.sequence_number)),
   ])
 }
 
-fn register_entry_decoder() -> Decoder(
-  #(String, register_collection_kernel.Register),
-) {
+fn register_entry_decoder() -> Decoder(#(String, register_map_kernel.Register)) {
   use key <- decode.field("key", decode.string)
   use atomic <- decode.field("atomic", versioned_decoder())
   use versions <- decode.field("versions", decode.list(versioned_decoder()))
-  decode.success(#(key, register_collection_kernel.Register(atomic, versions)))
+  decode.success(#(key, register_map_kernel.Register(atomic, versions)))
 }
 
-fn versioned_decoder() -> Decoder(register_collection_kernel.VersionedValue) {
+fn versioned_decoder() -> Decoder(register_map_kernel.VersionedValue) {
   use value <- decode.field("value", wire.json_value_decoder())
   use sequence_number <- decode.field("sequenceNumber", decode.int)
-  decode.success(register_collection_kernel.VersionedValue(
-    value,
-    sequence_number,
-  ))
+  decode.success(register_map_kernel.VersionedValue(value, sequence_number))
 }
 
 fn or_map_snapshot_decoder() -> Decoder(Snapshot) {

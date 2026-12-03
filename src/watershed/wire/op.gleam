@@ -54,7 +54,7 @@ import watershed/or_map_set_leaf
 import watershed/or_set_kernel.{type OrSetOperation}
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel.{type PnCounterOperation}
-import watershed/register_collection_kernel.{type WriteOperation, Write}
+import watershed/register_map_kernel.{type WriteOperation, Write}
 import watershed/rich_text
 import watershed/rich_text_kernel.{
   type RichTextWireOperation, RichTextWireOperation,
@@ -523,8 +523,8 @@ pub fn encode_channel_operation(
     channel.GSetOperation(operation) -> Ok(encode_g_set_operation(operation))
     channel.TwoPSetOperation(operation) ->
       Ok(encode_two_p_set_operation(operation))
-    channel.RegisterCollectionOperation(operation) ->
-      Ok(encode_register_collection_operation(operation))
+    channel.RegisterMapOperation(operation) ->
+      Ok(encode_register_map_operation(operation))
     channel.ClaimsOperation(operation) -> Ok(encode_claim_operation(operation))
     channel.TaskManagerOperation(operation) ->
       Ok(encode_task_manager_operation(operation))
@@ -588,10 +588,10 @@ pub fn channel_operation_decoder(
       Ok(g_set_operation_decoder() |> decode.map(channel.GSetOperation))
     channel.TwoPSetChannel ->
       Ok(two_p_set_operation_decoder() |> decode.map(channel.TwoPSetOperation))
-    channel.RegisterCollectionChannel ->
+    channel.RegisterMapChannel ->
       Ok(
-        register_collection_operation_decoder()
-        |> decode.map(channel.RegisterCollectionOperation),
+        register_map_operation_decoder()
+        |> decode.map(channel.RegisterMapOperation),
       )
     channel.ClaimsChannel ->
       Ok(claim_operation_decoder() |> decode.map(channel.ClaimsOperation))
@@ -1164,21 +1164,18 @@ pub fn encode_two_p_set_operation(operation: TwoPSetOperation) -> Json {
   }
 }
 
-pub fn encode_register_collection_envelope(
+pub fn encode_register_map_envelope(
   address: String,
   operation: WriteOperation,
 ) -> Result(Json, fluid_container.ContainerError) {
-  encode_channel_envelope(
-    address,
-    channel.RegisterCollectionOperation(operation),
-  )
+  encode_channel_envelope(address, channel.RegisterMapOperation(operation))
 }
 
-pub fn encode_register_collection_operation(operation: WriteOperation) -> Json {
+pub fn encode_register_map_operation(operation: WriteOperation) -> Json {
   case operation {
     Write(key, value, reference_sequence_number) ->
       json.object([
-        #("type", json.string("registerWrite")),
+        #("type", json.string("registerMapWrite")),
         #("key", json.string(key)),
         #(
           "value",
@@ -1941,16 +1938,16 @@ pub fn two_p_set_operation_decoder() -> Decoder(TwoPSetOperation) {
   }
 }
 
-pub fn register_collection_operation_decoder() -> Decoder(WriteOperation) {
+pub fn register_map_operation_decoder() -> Decoder(WriteOperation) {
   use operation_type <- decode.field("type", decode.string)
   case operation_type {
-    "registerWrite" -> {
+    "registerMapWrite" -> {
       use key <- decode.field("key", decode.string)
       use value <- decode.field("value", plain_value_decoder())
       use reference_sequence_number <- decode.field("refSeq", decode.int)
       decode.success(Write(key, value, reference_sequence_number))
     }
-    _ -> decode.failure(Write("", json.null(), 0), "RegisterCollectionOp")
+    _ -> decode.failure(Write("", json.null(), 0), "RegisterMapOp")
   }
 }
 

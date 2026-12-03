@@ -1,6 +1,6 @@
 name = "tournament_bracket_lustre"
 version = "1.0.0"
-description = "Collaborative single-elimination bracket (Lustre SPA) on a watershed RegisterCollection"
+description = "Collaborative single-elimination bracket (Lustre SPA) on a watershed RegisterMap"
 licences = ["MIT"]
 gleam = ">= 1.7.0"
 target = "javascript"

@@ -159,7 +159,7 @@ sections themselves get plain headings — no per-section eyebrows.
 - Astro scoped styles don't reach JS-created elements — use `:global()` for
   anything rendered from `demo.js`.
 - The demo imports the real compiled kernels from
-  `../../../build/dev/javascript/watershed/watershed/{map_kernel,pn_counter_kernel,or_map_kernel,or_set_kernel,g_set_kernel,two_p_set_kernel,claims_kernel,register_collection_kernel,fifo_work_queue_kernel,pact_map_kernel}.mjs`
+  `../../../build/dev/javascript/watershed/watershed/{map_kernel,pn_counter_kernel,or_map_kernel,or_set_kernel,g_set_kernel,two_p_set_kernel,claims_kernel,register_map_kernel,fifo_work_queue_kernel,pact_map_kernel}.mjs`
   plus the runtime counter channel and lattice modules
   (`lattice_counters/{pn_counter,g_counter}`, `lattice_core/replica_id`)
   (`gleam build --target javascript` runs via `predev`/`prebuild`).

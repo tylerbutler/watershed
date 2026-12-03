@@ -314,9 +314,9 @@ const registers: Structure[] = [
     ],
   },
   {
-    id: "registers",
-    name: "RegisterCollection",
-    module: "register_collection_kernel",
+    id: "register-map",
+    name: "RegisterMap",
+    module: "register_map_kernel",
     kind: "DDS",
     onHomepage: true,
     tagline: "Single-value cells you can read as first-writer-wins or most-recent-wins.",
@@ -544,7 +544,7 @@ export const categories: Category[] = [
     tagline: "One shared value that several writers race to set.",
     lede: [
       "A register holds one value. When two writers set it at the same time, there is no neutral meaning of “last,” so each register needs a rule that decides which value survives.",
-      "LWWRegister trusts timestamp and replica identity to select one winner without caring about delivery order. MvRegister refuses the forced choice and keeps concurrent values until a writer who has seen them resolves them. RegisterCollection keeps every server-sequenced version so each read can choose the first uncontested write or the latest one.",
+      "LWWRegister trusts timestamp and replica identity to select one winner without caring about delivery order. MvRegister refuses the forced choice and keeps concurrent values until a writer who has seen them resolves them. RegisterMap keeps every server-sequenced version so each read can choose the first uncontested write or the latest one.",
     ],
     structures: registers,
   },

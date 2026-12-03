@@ -1,12 +1,12 @@
-//// Collaborative single-elimination tournament bracket — `RegisterCollection`.
+//// Collaborative single-elimination tournament bracket — `RegisterMap`.
 ////
 //// Every other example either has no arbitration story (`OrMap`, `GSet`),
 //// arbitrates by quorum (`PactMap`), or arbitrates by ordering
-//// (`FifoWorkQueue`). `RegisterCollection` is the one kind whose entire
+//// (`FifoWorkQueue`). `RegisterMap` is the one kind whose entire
 //// reason to exist is **linearizable CAS per key with retained history of
 //// losers** — the atomic slot only advances to a write that knew the current
 //// atomic version, and every sequenced write is kept as a version even when
-//// it loses (`src/watershed/register_collection_kernel.gleam:1-6`).
+//// it loses (`src/watershed/register_map_kernel.gleam:1-6`).
 ////
 //// The document has one channel: `matches`, a register per bracket match
 //// (`bracket.gleam`), keyed `"r1m1"` .. `"r3m1"`. Anyone connected can report
@@ -22,7 +22,7 @@
 ////
 //// Writes are **non-optimistic**: a submitted result does not appear as the
 //// official winner until its `AtomicChanged` event arrives, unlike every
-//// other example here (`register_collection_kernel`'s docstring: "local
+//// other example here (`register_map_kernel`'s docstring: "local
 //// writes are not visible until their operation sequences"). The UI shows a
 //// "submitted…" state for the gap rather than assuming the write already won.
 ////
@@ -45,12 +45,12 @@ import lustre/element.{type Element}
 import lustre/element/html
 import lustre/event
 
-import watershed.{type Document, type RegisterCollection}
+import watershed.{type Document, type RegisterMap}
 import watershed/browser
 import watershed/presence
 import watershed/presence_js.{type Handle}
-import watershed/register_collection_kernel.{
-  type RegisterEvent, AtomicChanged, VersionChanged,
+import watershed/register_map_kernel.{
+  type RegisterMapEvent, AtomicChanged, VersionChanged,
 }
 import watershed_lustre
 
@@ -107,7 +107,7 @@ type Model {
   Model(
     status: Status,
     document: Option(Document(BracketDocument)),
-    matches: Option(RegisterCollection),
+    matches: Option(RegisterMap),
     /// The `Atomic` (official) result per match key, once reported.
     results: Dict(String, MatchResult),
     /// Every sequenced value per match key, oldest first — including
@@ -132,8 +132,8 @@ type Model {
 type Msg {
   GotHandle(Document(BracketDocument))
   Connected(Result(Nil, String))
-  EnsuredMatches(Result(RegisterCollection, String))
-  MatchesChanged(RegisterEvent)
+  EnsuredMatches(Result(RegisterMap, String))
+  MatchesChanged(RegisterMapEvent)
   ScoreDraftChanged(String, String)
   ReportClicked(match_key: String, winner: String)
   PresenceStarted(Handle(BracketPresence))
@@ -180,11 +180,11 @@ fn init(document: String) -> #(Model, Effect(Msg)) {
 }
 
 /// Bootstrap the one channel this document needs. Unlike the other examples,
-/// there is nothing to seed: an empty register collection *is* the correct
+/// there is nothing to seed: an empty register map *is* the correct
 /// starting state — no match has a result until someone reports one.
 fn bootstrap_effect(document: Document(BracketDocument)) -> Effect(Msg) {
   let root = watershed.root_typed(document)
-  watershed_lustre.ensure_register_collection(
+  watershed_lustre.ensure_register_map(
     document,
     root,
     document_schema.matches(),
@@ -192,8 +192,8 @@ fn bootstrap_effect(document: Document(BracketDocument)) -> Effect(Msg) {
   )
 }
 
-fn subscribe_matches_effect(matches: RegisterCollection) -> Effect(Msg) {
-  watershed_lustre.subscribe_register_collection(matches, MatchesChanged)
+fn subscribe_matches_effect(matches: RegisterMap) -> Effect(Msg) {
+  watershed_lustre.subscribe_register_map(matches, MatchesChanged)
 }
 
 // ── Update ───────────────────────────────────────────────────────────────────
@@ -271,7 +271,7 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
             |> option.from_result
             |> option.unwrap("")
           let value = bracket.to_json(MatchResult(winner:, score:))
-          watershed.register_write(matches, match_key, value)
+          watershed.register_map_write(matches, match_key, value)
           #(
             Model(..model, pending: set.insert(model.pending, match_key))
               |> log_line(
@@ -323,7 +323,7 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
 /// write that won the CAS and is the sole source for `results`. A winning
 /// write emits both events with the same key/value, so `results` never
 /// double-updates and `versions` never double-appends.
-fn apply_register_event(model: Model, event: RegisterEvent) -> Model {
+fn apply_register_event(model: Model, event: RegisterMapEvent) -> Model {
   case event {
     // docs:snippet-start practice-unsettled-atomic
     AtomicChanged(key, value, _local) -> {

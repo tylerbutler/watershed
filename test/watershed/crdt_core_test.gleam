@@ -965,7 +965,7 @@ fn render(state: channel.ChannelState) -> String {
     channel.TextState(kernel) -> text_kernel.value(kernel)
     channel.MapState(_)
     | channel.CounterState(_)
-    | channel.RegisterCollectionState(_)
+    | channel.RegisterMapState(_)
     | channel.ClaimsState(_)
     | channel.TaskManagerState(_)
     | channel.PactMapState(_)

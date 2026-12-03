@@ -63,7 +63,7 @@ after `connected(Ok(Nil))`: a write made during the handshake is not replayed.
 whole-runtime union:
 `subscribe` (map) and `subscribe_directory` / `_counter` / `_pn_counter` /
 `_mv_register` /
-`_or_map` / `_or_set` / `_g_set` / `_two_p_set` / `_register_collection` /
+`_or_map` / `_or_set` / `_g_set` / `_two_p_set` / `_register_map` /
 `_claims` / `_task_manager` / `_pact_map` / `_fifo_work_queue` / `_sequence` /
 `_text` / `_rich_text` / `_json_ot`, plus `subscribe_ripples` for ephemeral
 document ripples.
@@ -180,7 +180,7 @@ the committed entry it captures its `reference_sequence_number` from.
 so a document's nested structure is an `effect.batch` in `init`:
 `ensure_map` / `ensure_directory` / `ensure_counter` / `ensure_or_map` /
 `ensure_or_set` / `ensure_g_set` / `ensure_two_p_set` /
-`ensure_register_collection` / `ensure_claims` / `ensure_task_manager` /
+`ensure_register_map` / `ensure_claims` / `ensure_task_manager` /
 `ensure_pn_counter` / `ensure_pact_map` / `ensure_fifo_work_queue` /
 `ensure_mv_register` /
 `ensure_sequence` / `ensure_text` / `ensure_rich_text` / `ensure_json_ot` /

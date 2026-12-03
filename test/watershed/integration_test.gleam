@@ -2405,7 +2405,7 @@ fn resolve_or_set_key_or_panic(
 
 @target(erlang)
 /// Two clients see each other's writes to distinct keys.
-pub fn register_collection_converges_test() -> Nil {
+pub fn register_map_converges_test() -> Nil {
   case envoy.get("WATERSHED_INTEGRATION") {
     Ok("1") -> run_register_converge_test()
     _ -> io.println("  (skipped: set WATERSHED_INTEGRATION=1 to run live)")
@@ -2414,7 +2414,7 @@ pub fn register_collection_converges_test() -> Nil {
 
 @target(erlang)
 /// Concurrent writes to one key converge to a single atomic value on both.
-pub fn register_collection_concurrent_conflict_test() -> Nil {
+pub fn register_map_concurrent_conflict_test() -> Nil {
   case envoy.get("WATERSHED_INTEGRATION") {
     Ok("1") -> run_register_conflict_test()
     _ -> io.println("  (skipped: set WATERSHED_INTEGRATION=1 to run live)")
@@ -2422,8 +2422,8 @@ pub fn register_collection_concurrent_conflict_test() -> Nil {
 }
 
 @target(erlang)
-/// A fresh client bootstraps a register collection from a summary.
-pub fn register_collection_summary_bootstrap_test() -> Nil {
+/// A fresh client bootstraps a register map from a summary.
+pub fn register_map_summary_bootstrap_test() -> Nil {
   case envoy.get("WATERSHED_INTEGRATION") {
     Ok("1") -> run_register_summary_test()
     _ -> io.println("  (skipped: set WATERSHED_INTEGRATION=1 to run live)")
@@ -2438,23 +2438,19 @@ fn run_register_converge_test() -> Nil {
   let map_a = watershed_beam.root(document_a)
   let map_b = watershed_beam.root(document_b)
 
-  let assert Ok(reg_a) = watershed_beam.create_register_collection(document_a)
-  watershed_beam.register_write(reg_a, "k1", json.string("v1"))
-  watershed_beam.set(
-    map_a,
-    "reg",
-    watershed_beam.register_collection_handle_of(reg_a),
-  )
+  let assert Ok(reg_a) = watershed_beam.create_register_map(document_a)
+  watershed_beam.register_map_write(reg_a, "k1", json.string("v1"))
+  watershed_beam.set(map_a, "reg", watershed_beam.register_map_handle_of(reg_a))
   let reg_b = resolve_register_key_or_panic(document_b, map_b, "reg")
   wait_until(50, fn() {
-    watershed_beam.register_get(reg_b, "k1") == Ok(json.string("v1"))
+    watershed_beam.register_map_get(reg_b, "k1") == Ok(json.string("v1"))
   })
   |> expect.to_be_true()
 
-  watershed_beam.register_write(reg_b, "k2", json.string("v2"))
+  watershed_beam.register_map_write(reg_b, "k2", json.string("v2"))
   wait_until(50, fn() {
-    watershed_beam.register_get(reg_a, "k2") == Ok(json.string("v2"))
-    && watershed_beam.register_get(reg_b, "k1") == Ok(json.string("v1"))
+    watershed_beam.register_map_get(reg_a, "k2") == Ok(json.string("v2"))
+    && watershed_beam.register_map_get(reg_b, "k1") == Ok(json.string("v1"))
   })
   |> expect.to_be_true()
 
@@ -2470,26 +2466,22 @@ fn run_register_conflict_test() -> Nil {
   let map_a = watershed_beam.root(document_a)
   let map_b = watershed_beam.root(document_b)
 
-  let assert Ok(reg_a) = watershed_beam.create_register_collection(document_a)
-  watershed_beam.set(
-    map_a,
-    "reg",
-    watershed_beam.register_collection_handle_of(reg_a),
-  )
+  let assert Ok(reg_a) = watershed_beam.create_register_map(document_a)
+  watershed_beam.set(map_a, "reg", watershed_beam.register_map_handle_of(reg_a))
   let reg_b = resolve_register_key_or_panic(document_b, map_b, "reg")
 
   // Concurrent writes to the same key: the consensus register resolves to a
   // single atomic value, so both clients must agree on the read.
-  watershed_beam.register_write(reg_a, "shared", json.string("from-a"))
-  watershed_beam.register_write(reg_b, "shared", json.string("from-b"))
+  watershed_beam.register_map_write(reg_a, "shared", json.string("from-a"))
+  watershed_beam.register_map_write(reg_b, "shared", json.string("from-b"))
 
   wait_until(50, fn() {
-    let atomic_a = watershed_beam.register_get(reg_a, "shared")
-    let atomic_b = watershed_beam.register_get(reg_b, "shared")
+    let atomic_a = watershed_beam.register_map_get(reg_a, "shared")
+    let atomic_b = watershed_beam.register_map_get(reg_b, "shared")
     atomic_a == atomic_b
     && atomic_a != Error(Nil)
-    && watershed_beam.register_versions(reg_a, "shared")
-    == watershed_beam.register_versions(reg_b, "shared")
+    && watershed_beam.register_map_versions(reg_a, "shared")
+    == watershed_beam.register_map_versions(reg_b, "shared")
   })
   |> expect.to_be_true()
 
@@ -2503,13 +2495,9 @@ fn run_register_summary_test() -> Nil {
   let document_a = connect_or_panic(document_id, "user-a")
   let map_a = watershed_beam.root(document_a)
 
-  let assert Ok(reg_a) = watershed_beam.create_register_collection(document_a)
-  watershed_beam.register_write(reg_a, "persisted", json.string("kept"))
-  watershed_beam.set(
-    map_a,
-    "reg",
-    watershed_beam.register_collection_handle_of(reg_a),
-  )
+  let assert Ok(reg_a) = watershed_beam.create_register_map(document_a)
+  watershed_beam.register_map_write(reg_a, "persisted", json.string("kept"))
+  watershed_beam.set(map_a, "reg", watershed_beam.register_map_handle_of(reg_a))
 
   wait_until(50, fn() { watershed_beam.is_synced(document_a) })
   |> expect.to_be_true()
@@ -2522,7 +2510,8 @@ fn run_register_summary_test() -> Nil {
   let map_c = watershed_beam.root(document_c)
   let reg_c = resolve_register_key_or_panic(document_c, map_c, "reg")
   wait_until(50, fn() {
-    watershed_beam.register_get(reg_c, "persisted") == Ok(json.string("kept"))
+    watershed_beam.register_map_get(reg_c, "persisted")
+    == Ok(json.string("kept"))
   })
   |> expect.to_be_true()
 
@@ -2535,12 +2524,12 @@ fn resolve_register_key_or_panic(
   document: watershed_beam.Document(root),
   map: watershed_beam.SharedMap,
   key: String,
-) -> watershed_beam.RegisterCollection {
+) -> watershed_beam.RegisterMap {
   let resolved =
     wait_until_ok(50, fn() {
       case watershed_beam.get(map, key) {
         Error(Nil) -> Error("key absent")
-        Ok(value) -> watershed_beam.resolve_register_collection(document, value)
+        Ok(value) -> watershed_beam.resolve_register_map(document, value)
       }
     })
   case resolved {
@@ -3260,10 +3249,8 @@ fn run_typed_channel_fields_test() -> Nil {
     schema.channel_field("or_map")
   let or_set_f: schema.ChannelField(FieldDocument, schema.OrSetChannel) =
     schema.channel_field("or_set")
-  let registers_f: schema.ChannelField(
-    FieldDocument,
-    schema.RegisterCollectionChannel,
-  ) = schema.channel_field("registers")
+  let registers_f: schema.ChannelField(FieldDocument, schema.RegisterMapChannel) =
+    schema.channel_field("registers")
   let claims_f: schema.ChannelField(FieldDocument, schema.ClaimsChannel) =
     schema.channel_field("claims")
   let tasks_f: schema.ChannelField(FieldDocument, schema.TaskManagerChannel) =
@@ -3294,10 +3281,9 @@ fn run_typed_channel_fields_test() -> Nil {
   let assert Ok(Nil) = watershed_beam.set_or_map_field(root_a, or_map_f, or_map)
   let assert Ok(or_set) = watershed_beam.create_or_set(document_a)
   let assert Ok(Nil) = watershed_beam.set_or_set_field(root_a, or_set_f, or_set)
-  let assert Ok(registers) =
-    watershed_beam.create_register_collection(document_a)
+  let assert Ok(registers) = watershed_beam.create_register_map(document_a)
   let assert Ok(Nil) =
-    watershed_beam.set_register_collection_field(root_a, registers_f, registers)
+    watershed_beam.set_register_map_field(root_a, registers_f, registers)
   let assert Ok(claims) = watershed_beam.create_claims(document_a)
   let assert Ok(Nil) = watershed_beam.set_claims_field(root_a, claims_f, claims)
   let assert Ok(tasks) = watershed_beam.create_task_manager(document_a)
@@ -3338,11 +3324,7 @@ fn run_typed_channel_fields_test() -> Nil {
     watershed_beam.resolve_or_set_field(document_b, root_b, or_set_f)
   })
   expect_resolves(fn() {
-    watershed_beam.resolve_register_collection_field(
-      document_b,
-      root_b,
-      registers_f,
-    )
+    watershed_beam.resolve_register_map_field(document_b, root_b, registers_f)
   })
   expect_resolves(fn() {
     watershed_beam.resolve_claims_field(document_b, root_b, claims_f)

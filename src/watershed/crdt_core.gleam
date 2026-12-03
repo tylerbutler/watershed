@@ -1314,7 +1314,7 @@ fn init_for(snapshot: Snapshot) -> Result(ChannelInit, P2pError) {
     channel.TextSummary(_) -> Ok(channel.InitText)
     channel.MapSnapshot(_)
     | channel.CounterSnapshot(_)
-    | channel.RegisterCollectionSnapshot(_)
+    | channel.RegisterMapSnapshot(_)
     | channel.ClaimsSnapshot(_)
     | channel.TaskManagerSnapshot(_)
     | channel.PactMapSnapshot(_)

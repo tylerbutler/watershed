@@ -48,7 +48,7 @@ import watershed/map_kernel.{Clear, Delete, Set}
 import watershed/or_map_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
-import watershed/register_collection_kernel
+import watershed/register_map_kernel
 import watershed/sequence_kernel
 import watershed/text_kernel
 import watershed/wire
@@ -2371,32 +2371,60 @@ pub fn summary_blob_mixed_channel_types_round_trip_test() -> Nil {
 // Register collection channels
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub fn register_collection_operation_round_trip_test() -> Nil {
+pub fn register_map_channel_wire_name_test() -> Nil {
+  let registers = channel.RegisterMapChannel
+  channel.type_to_string(registers) |> expect.to_equal("registerMap")
+  channel.string_to_type("registerMap") |> expect.to_equal(Ok(registers))
+  channel.fluid_type_to_string(registers)
+  |> expect.to_equal("org.watershed/registerMap")
+  channel.fluid_string_to_type("org.watershed/registerMap")
+  |> expect.to_equal(Ok(registers))
+  channel.string_to_type("registerCollection") |> expect.to_equal(Error(Nil))
+  channel.fluid_string_to_type("org.watershed/registerCollection")
+  |> expect.to_equal(Error(Nil))
+}
+
+pub fn register_map_operation_wire_name_test() -> Nil {
+  let operation = register_map_kernel.Write("station", json.string("A"), 7)
+  let current =
+    "{\"type\":\"registerMapWrite\",\"key\":\"station\",\"value\":{\"type\":\"Plain\",\"value\":\"A\"},\"refSeq\":7}"
+  let legacy =
+    "{\"type\":\"registerWrite\",\"key\":\"station\",\"value\":{\"type\":\"Plain\",\"value\":\"A\"},\"refSeq\":7}"
+  wire_op.encode_register_map_operation(operation)
+  |> json.to_string
+  |> expect.to_equal(current)
+  let decoder = wire_op.register_map_operation_decoder()
+  parse(current, decoder) |> expect.to_equal(operation)
+  json.parse(legacy, decoder) |> expect.to_be_error
+  Nil
+}
+
+pub fn register_map_operation_round_trip_test() -> Nil {
   let operation =
-    register_collection_kernel.Write(
+    register_map_kernel.Write(
       "station",
       json.string("A"),
       reference_sequence_number: 7,
     )
   let encoded =
-    expect.to_be_ok(wire_op.encode_register_collection_envelope(
+    expect.to_be_ok(wire_op.encode_register_map_envelope(
       "watershed/registers",
       operation,
     ))
     |> json.to_string
-  let decoded = parse(encoded, register_collection_envelope_decoder())
+  let decoded = parse(encoded, register_map_envelope_decoder())
   decoded |> expect.to_equal(#("watershed/registers", operation))
 }
 
-fn register_collection_envelope_decoder() -> decode.Decoder(
-  #(String, register_collection_kernel.WriteOperation),
+fn register_map_envelope_decoder() -> decode.Decoder(
+  #(String, register_map_kernel.WriteOperation),
 ) {
-  routed_payload_decoder(wire_op.register_collection_operation_decoder())
+  routed_payload_decoder(wire_op.register_map_operation_decoder())
 }
 
-pub fn register_collection_channel_operation_stage_two_decode_test() -> Nil {
+pub fn register_map_channel_operation_stage_two_decode_test() -> Nil {
   let operation =
-    register_collection_kernel.Write(
+    register_map_kernel.Write(
       "station",
       json.string("A"),
       reference_sequence_number: 7,
@@ -2404,7 +2432,7 @@ pub fn register_collection_channel_operation_stage_two_decode_test() -> Nil {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/registers",
-      channel.RegisterCollectionOperation(operation),
+      channel.RegisterMapOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
@@ -2414,10 +2442,10 @@ pub fn register_collection_channel_operation_stage_two_decode_test() -> Nil {
       decode.run(
         payload,
         checked.value(wire_op.channel_operation_decoder(
-          channel.RegisterCollectionChannel,
+          channel.RegisterMapChannel,
         )),
       )
-      |> expect.to_equal(Ok(channel.RegisterCollectionOperation(operation)))
+      |> expect.to_equal(Ok(channel.RegisterMapOperation(operation)))
       decode.run(
         payload,
         checked.value(wire_op.channel_operation_decoder(channel.MapChannel)),
@@ -2431,20 +2459,20 @@ pub fn register_collection_channel_operation_stage_two_decode_test() -> Nil {
       Nil
     }
     Ok(wire_op.AttachOperation(..)) | Error(_) ->
-      panic as "register collection channel op decode failed"
+      panic as "register map channel op decode failed"
   }
 }
 
-pub fn register_collection_snapshot_round_trip_test() -> Nil {
-  let version = register_collection_kernel.VersionedValue(json.string("A"), 5)
+pub fn register_map_snapshot_round_trip_test() -> Nil {
+  let version = register_map_kernel.VersionedValue(json.string("A"), 5)
   let snapshot =
-    channel.RegisterCollectionSnapshot([
-      #("station", register_collection_kernel.Register(version, [version])),
+    channel.RegisterMapSnapshot([
+      #("station", register_map_kernel.Register(version, [version])),
     ])
   let encoded =
     expect.to_be_ok(wire_op.encode_attach("watershed/registers", snapshot))
     |> json.to_string
-  string_contains(encoded, "\"type\":\"org.watershed/registerCollection\"")
+  string_contains(encoded, "\"type\":\"org.watershed/registerMap\"")
   |> expect.to_be_true()
   let dynamic = parse(encoded, decode.dynamic)
   case wire_op.decode_operation_contents(dynamic) {
@@ -2453,7 +2481,7 @@ pub fn register_collection_snapshot_round_trip_test() -> Nil {
       decoded |> expect.to_equal(snapshot)
     }
     Ok(wire_op.ChannelOperation(..)) | Error(_) ->
-      panic as "register collection attach decode failed"
+      panic as "register map attach decode failed"
   }
 }
 

@@ -147,7 +147,7 @@ pub type OrSetChannel
 
 pub type ClaimsChannel
 
-pub type RegisterCollectionChannel
+pub type RegisterMapChannel
 
 pub type TaskManagerChannel
 

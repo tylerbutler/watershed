@@ -7,28 +7,24 @@ import gleeunit/should
 
 import tournament_bracket_lustre/bracket
 import tournament_bracket_lustre/document_schema
-import watershed.{type Document, type RegisterCollection}
-import watershed/register_collection_kernel.{Atomic}
+import watershed.{type Document, type RegisterMap}
+import watershed/register_map_kernel.{Atomic}
 import watershed/sluice_js.{type Sluice}
 
 pub fn main() -> Nil {
   gleeunit.main()
 }
 
-fn room(name: String) -> #(Sluice, RegisterCollection, RegisterCollection) {
+fn room(name: String) -> #(Sluice, RegisterMap, RegisterMap) {
   let sluice = sluice_js.start(tenant: "default", document: name)
   let document_a = sluice_js.connect(sluice, "user-a")
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
   let root_a = watershed.root_typed(document_a)
-  let assert Ok(matches) = watershed.create_register_collection(document_a)
+  let assert Ok(matches) = watershed.create_register_map(document_a)
   let assert Ok(Nil) =
-    watershed.set_register_collection_field(
-      root_a,
-      document_schema.matches(),
-      matches,
-    )
+    watershed.set_register_map_field(root_a, document_schema.matches(), matches)
   sluice_js.settle(sluice)
 
   #(sluice, matches, matches_for(document_b))
@@ -36,10 +32,10 @@ fn room(name: String) -> #(Sluice, RegisterCollection, RegisterCollection) {
 
 fn matches_for(
   document: Document(document_schema.BracketDocument),
-) -> RegisterCollection {
+) -> RegisterMap {
   let root = watershed.root_typed(document)
   let assert Ok(Some(matches)) =
-    watershed.resolve_register_collection_field(
+    watershed.resolve_register_map_field(
       document,
       root,
       document_schema.matches(),
@@ -48,12 +44,12 @@ fn matches_for(
 }
 
 fn report(
-  matches: RegisterCollection,
+  matches: RegisterMap,
   key: String,
   winner: String,
   score: String,
 ) -> Nil {
-  watershed.register_write(
+  watershed.register_map_write(
     matches,
     key,
     bracket.to_json(bracket.MatchResult(winner:, score:)),
@@ -61,20 +57,17 @@ fn report(
 }
 
 fn official(
-  matches: RegisterCollection,
+  matches: RegisterMap,
   key: String,
 ) -> option.Option(bracket.MatchResult) {
-  case watershed.register_read(matches, key, Atomic) {
+  case watershed.register_map_read(matches, key, Atomic) {
     Ok(value) -> Some(bracket.from_json(value))
     Error(_) -> option.None
   }
 }
 
-fn versions(
-  matches: RegisterCollection,
-  key: String,
-) -> List(bracket.MatchResult) {
-  case watershed.register_versions(matches, key) {
+fn versions(matches: RegisterMap, key: String) -> List(bracket.MatchResult) {
+  case watershed.register_map_versions(matches, key) {
     Ok(values) -> list.map(values, bracket.from_json)
     Error(_) -> []
   }
@@ -110,7 +103,7 @@ pub fn full_bracket_converges_to_the_same_champion_test() -> Nil {
 /// The demo's payoff scenario: two clients report the *same* match
 /// concurrently with different results. Both must converge on the same
 /// atomic winner (whichever write the CAS settles on), and the loser's
-/// submission must still be retrievable via `register_versions` — a
+/// submission must still be retrievable via `register_map_versions` — a
 /// sequenced write is never silently discarded, only out-voted for the
 /// atomic slot.
 pub fn concurrent_conflicting_reports_converge_on_one_official_winner_test() -> Nil {

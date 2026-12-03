@@ -33,7 +33,7 @@ import watershed/fluid_ids
 import watershed/handle
 import watershed/map_kernel.{Delete, Set, ValueChanged}
 import watershed/or_map_kernel
-import watershed/register_collection_kernel
+import watershed/register_map_kernel
 import watershed/rich_text
 import watershed/rich_text_kernel
 import watershed/runtime_core.{type Core}
@@ -480,7 +480,7 @@ fn decode_outbound_contents(
             decode.run(
               contents,
               checked.value(wire_op.channel_operation_decoder(
-                channel.RegisterCollectionChannel,
+                channel.RegisterMapChannel,
               )),
             ),
             decode.run(
@@ -4051,7 +4051,7 @@ fn register_operation_message(
   client_id client_id: String,
   sequence_number sequence_number: Int,
   client_sequence_number client_sequence_number: Int,
-  operation operation: register_collection_kernel.WriteOperation,
+  operation operation: register_map_kernel.WriteOperation,
 ) -> types.SequencedDocumentMessage(Dynamic) {
   sequenced_message(
     client_id: Some(client_id),
@@ -4059,10 +4059,7 @@ fn register_operation_message(
     client_sequence_number: client_sequence_number,
     message_type: "op",
     contents: json_to_dynamic(
-      expect.to_be_ok(wire_op.encode_register_collection_envelope(
-        address,
-        operation,
-      )),
+      expect.to_be_ok(wire_op.encode_register_map_envelope(address, operation)),
     ),
   )
 }
@@ -4072,7 +4069,7 @@ fn register_attach_message(
   sequence_number sequence_number: Int,
   client_sequence_number client_sequence_number: Int,
   address address: String,
-  registers registers: List(#(String, register_collection_kernel.Register)),
+  registers registers: List(#(String, register_map_kernel.Register)),
 ) -> types.SequencedDocumentMessage(Dynamic) {
   sequenced_message(
     client_id: Some(client_id),
@@ -4082,7 +4079,7 @@ fn register_attach_message(
     contents: json_to_dynamic(
       expect.to_be_ok(wire_op.encode_attach(
         address,
-        channel.RegisterCollectionSnapshot(registers),
+        channel.RegisterMapSnapshot(registers),
       )),
     ),
   )
@@ -4091,8 +4088,8 @@ fn register_attach_message(
 fn register_version(
   value: Json,
   sequence_number: Int,
-) -> register_collection_kernel.VersionedValue {
-  register_collection_kernel.VersionedValue(value, sequence_number)
+) -> register_map_kernel.VersionedValue {
+  register_map_kernel.VersionedValue(value, sequence_number)
 }
 
 pub fn detached_register_write_produces_no_outbound_test() -> Nil {
@@ -4101,12 +4098,12 @@ pub fn detached_register_write_produces_no_outbound_test() -> Nil {
     runtime_core.create_detached(
       core,
       "watershed/registers",
-      channel.InitRegisterCollection,
+      channel.InitRegisterMap,
     )
     |> expect.to_be_ok
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.register_write(
+    runtime_core.register_map_write(
       core,
       "watershed/registers",
       "station",
@@ -4116,7 +4113,7 @@ pub fn detached_register_write_produces_no_outbound_test() -> Nil {
   |> expect.to_equal([
     #(
       "watershed/registers",
-      channel.RegisterCollectionEvent(register_collection_kernel.AtomicChanged(
+      channel.RegisterMapEvent(register_map_kernel.AtomicChanged(
         "station",
         json.string("A"),
         True,
@@ -4124,7 +4121,7 @@ pub fn detached_register_write_produces_no_outbound_test() -> Nil {
     ),
     #(
       "watershed/registers",
-      channel.RegisterCollectionEvent(register_collection_kernel.VersionChanged(
+      channel.RegisterMapEvent(register_map_kernel.VersionChanged(
         "station",
         json.string("A"),
         True,
@@ -4132,16 +4129,16 @@ pub fn detached_register_write_produces_no_outbound_test() -> Nil {
     ),
   ])
   outbound |> expect.to_equal([])
-  runtime_core.register_read(
+  runtime_core.register_map_read(
     core,
     "watershed/registers",
     "station",
-    register_collection_kernel.Atomic,
+    register_map_kernel.Atomic,
   )
   |> expect.to_equal(Ok(json.string("A")))
 }
 
-pub fn register_collection_attached_write_round_trips_test() -> Nil {
+pub fn register_map_attached_write_round_trips_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let #(core, _) =
     apply_tagged(
@@ -4156,7 +4153,7 @@ pub fn register_collection_attached_write_round_trips_test() -> Nil {
     )
 
   let assert Ok(#(core, events, [outbound])) =
-    runtime_core.register_write(
+    runtime_core.register_map_write(
       core,
       "watershed/registers",
       "station",
@@ -4166,19 +4163,17 @@ pub fn register_collection_attached_write_round_trips_test() -> Nil {
   decode_outbound_contents(outbound)
   |> expect.to_equal(DecodedChannelOperation(
     address: "watershed/registers",
-    operation: channel.RegisterCollectionOperation(
-      register_collection_kernel.Write(
-        "station",
-        json.string("A"),
-        reference_sequence_number: 2,
-      ),
-    ),
+    operation: channel.RegisterMapOperation(register_map_kernel.Write(
+      "station",
+      json.string("A"),
+      reference_sequence_number: 2,
+    )),
   ))
-  runtime_core.register_read(
+  runtime_core.register_map_read(
     core,
     "watershed/registers",
     "station",
-    register_collection_kernel.Atomic,
+    register_map_kernel.Atomic,
   )
   |> expect.to_equal(Error(Nil))
 
@@ -4190,7 +4185,7 @@ pub fn register_collection_attached_write_round_trips_test() -> Nil {
         client_id: our_client_id,
         sequence_number: 3,
         client_sequence_number: 1,
-        operation: register_collection_kernel.Write(
+        operation: register_map_kernel.Write(
           "station",
           json.string("A"),
           reference_sequence_number: 2,
@@ -4201,7 +4196,7 @@ pub fn register_collection_attached_write_round_trips_test() -> Nil {
   |> expect.to_equal([
     #(
       "watershed/registers",
-      channel.RegisterCollectionEvent(register_collection_kernel.AtomicChanged(
+      channel.RegisterMapEvent(register_map_kernel.AtomicChanged(
         "station",
         json.string("A"),
         True,
@@ -4209,24 +4204,24 @@ pub fn register_collection_attached_write_round_trips_test() -> Nil {
     ),
     #(
       "watershed/registers",
-      channel.RegisterCollectionEvent(register_collection_kernel.VersionChanged(
+      channel.RegisterMapEvent(register_map_kernel.VersionChanged(
         "station",
         json.string("A"),
         True,
       )),
     ),
   ])
-  runtime_core.register_read(
+  runtime_core.register_map_read(
     core,
     "watershed/registers",
     "station",
-    register_collection_kernel.Atomic,
+    register_map_kernel.Atomic,
   )
   |> expect.to_equal(Ok(json.string("A")))
   core.in_flight |> expect.to_equal([])
 }
 
-pub fn register_collection_ack_with_wrong_shape_is_fatal_test() -> Nil {
+pub fn register_map_ack_with_wrong_shape_is_fatal_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let #(core, _) =
     apply_tagged(
@@ -4240,7 +4235,7 @@ pub fn register_collection_ack_with_wrong_shape_is_fatal_test() -> Nil {
       ),
     )
   let assert Ok(#(core, _, [_])) =
-    runtime_core.register_write(
+    runtime_core.register_map_write(
       core,
       "watershed/registers",
       "station",
@@ -4254,7 +4249,7 @@ pub fn register_collection_ack_with_wrong_shape_is_fatal_test() -> Nil {
       client_id: our_client_id,
       sequence_number: 3,
       client_sequence_number: 1,
-      operation: register_collection_kernel.Write(
+      operation: register_map_kernel.Write(
         "station",
         json.string("B"),
         reference_sequence_number: 2,
@@ -4264,7 +4259,7 @@ pub fn register_collection_ack_with_wrong_shape_is_fatal_test() -> Nil {
   |> expect_error(is_ack_mismatch)
 }
 
-pub fn bootstrap_from_summary_with_register_collection_test() -> Nil {
+pub fn bootstrap_from_summary_with_register_map_test() -> Nil {
   let version = register_version(json.string("Survey"), 5)
   let summary =
     runtime_core.Summary(
@@ -4273,11 +4268,8 @@ pub fn bootstrap_from_summary_with_register_collection_test() -> Nil {
         #("watershed/root", channel.MapSnapshot([])),
         #(
           "watershed/registers",
-          channel.RegisterCollectionSnapshot([
-            #(
-              "station",
-              register_collection_kernel.Register(version, [version]),
-            ),
+          channel.RegisterMapSnapshot([
+            #("station", register_map_kernel.Register(version, [version])),
           ]),
         ),
       ],
@@ -4290,11 +4282,11 @@ pub fn bootstrap_from_summary_with_register_collection_test() -> Nil {
     Ok(runtime_core.MissingPrefix(..)) | Error(_) ->
       panic as "expected summary bootstrap to complete"
   }
-  runtime_core.register_read(
+  runtime_core.register_map_read(
     core,
     "watershed/registers",
     "station",
-    register_collection_kernel.Atomic,
+    register_map_kernel.Atomic,
   )
   |> expect.to_equal(Ok(json.string("Survey")))
 
@@ -4306,7 +4298,7 @@ pub fn bootstrap_from_summary_with_register_collection_test() -> Nil {
         client_id: other_client_id,
         sequence_number: 6,
         client_sequence_number: 1,
-        operation: register_collection_kernel.Write(
+        operation: register_map_kernel.Write(
           "station",
           json.string("Remote"),
           reference_sequence_number: 5,
@@ -4317,7 +4309,7 @@ pub fn bootstrap_from_summary_with_register_collection_test() -> Nil {
   |> expect.to_equal([
     #(
       "watershed/registers",
-      channel.RegisterCollectionEvent(register_collection_kernel.AtomicChanged(
+      channel.RegisterMapEvent(register_map_kernel.AtomicChanged(
         "station",
         json.string("Remote"),
         False,
@@ -4325,14 +4317,14 @@ pub fn bootstrap_from_summary_with_register_collection_test() -> Nil {
     ),
     #(
       "watershed/registers",
-      channel.RegisterCollectionEvent(register_collection_kernel.VersionChanged(
+      channel.RegisterMapEvent(register_map_kernel.VersionChanged(
         "station",
         json.string("Remote"),
         False,
       )),
     ),
   ])
-  runtime_core.register_versions(core, "watershed/registers", "station")
+  runtime_core.register_map_versions(core, "watershed/registers", "station")
   |> expect.to_equal(Ok([json.string("Remote")]))
 }
 

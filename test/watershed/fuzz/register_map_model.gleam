@@ -12,17 +12,15 @@ import qcheck
 import watershed/fuzz/kernel_fuzz.{
   type KernelModel, type LogEntry, Capabilities, KernelModel,
 }
-import watershed/register_collection_kernel.{
-  type Register, type RegisterState, Register, VersionedValue, Write,
+import watershed/register_map_kernel.{
+  type Register, type RegisterMapState, Register, VersionedValue, Write,
 }
 
 pub type WriteCommand {
   WriteCommand(key: String, value: Json, reference_sequence_number: Int)
 }
 
-fn to_write(
-  command: WriteCommand,
-) -> register_collection_kernel.WriteOperation {
+fn to_write(command: WriteCommand) -> register_map_kernel.WriteOperation {
   Write(command.key, command.value, command.reference_sequence_number)
 }
 
@@ -57,12 +55,12 @@ fn operation_generator() -> qcheck.Generator(WriteCommand) {
 }
 
 fn submit(
-  state: RegisterState,
+  state: RegisterMapState,
   command: WriteCommand,
   meta: kernel_fuzz.SubmitMeta,
-) -> #(RegisterState, option.Option(WriteCommand)) {
+) -> #(RegisterMapState, option.Option(WriteCommand)) {
   let operation =
-    register_collection_kernel.write(
+    register_map_kernel.write(
       state,
       command.key,
       command.value,
@@ -79,12 +77,12 @@ fn submit(
 }
 
 fn apply_remote(
-  state: RegisterState,
+  state: RegisterMapState,
   command: WriteCommand,
   meta: kernel_fuzz.SequencedMeta,
-) -> Result(RegisterState, String) {
+) -> Result(RegisterMapState, String) {
   let #(state, _events) =
-    register_collection_kernel.apply_remote(
+    register_map_kernel.apply_remote(
       state,
       to_write(command),
       meta.sequence_number,
@@ -93,12 +91,12 @@ fn apply_remote(
 }
 
 fn ack_local(
-  state: RegisterState,
+  state: RegisterMapState,
   command: WriteCommand,
   meta: kernel_fuzz.SequencedMeta,
-) -> Result(RegisterState, String) {
+) -> Result(RegisterMapState, String) {
   let #(state, _events, _outcome) =
-    register_collection_kernel.ack_local(
+    register_map_kernel.ack_local(
       state,
       to_write(command),
       meta.sequence_number,
@@ -139,25 +137,26 @@ fn oracle(entries: List(LogEntry(WriteCommand))) -> List(#(String, Register)) {
   |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
 }
 
-fn load_from_synced(state: RegisterState, _id: Int) -> RegisterState {
-  register_collection_kernel.from_summary(
-    register_collection_kernel.summary_registers(state),
-  )
+fn load_from_synced(state: RegisterMapState, _id: Int) -> RegisterMapState {
+  register_map_kernel.from_summary(register_map_kernel.summary_registers(state))
 }
 
-fn rollback(state: RegisterState, command: WriteCommand) -> RegisterState {
+fn rollback(
+  state: RegisterMapState,
+  command: WriteCommand,
+) -> RegisterMapState {
   let #(state, _outcome) =
-    register_collection_kernel.rollback(state, to_write(command))
+    register_map_kernel.rollback(state, to_write(command))
   state
 }
 
 fn apply_stashed(
-  state: RegisterState,
+  state: RegisterMapState,
   command: WriteCommand,
   _meta: kernel_fuzz.SubmitMeta,
-) -> #(RegisterState, WriteCommand) {
+) -> #(RegisterMapState, WriteCommand) {
   let #(state, operation) =
-    register_collection_kernel.apply_stashed_operation(state, to_write(command))
+    register_map_kernel.apply_stashed_operation(state, to_write(command))
   #(
     state,
     WriteCommand(
@@ -169,17 +168,17 @@ fn apply_stashed(
 }
 
 pub fn model() -> KernelModel(
-  RegisterState,
+  RegisterMapState,
   WriteCommand,
   List(#(String, Register)),
 ) {
   KernelModel(
-    name: "register_collection",
-    init: fn(_id) { register_collection_kernel.new() },
+    name: "register_map",
+    init: fn(_id) { register_map_kernel.new() },
     submit: submit,
     apply_remote: apply_remote,
     ack_local: ack_local,
-    observe: register_collection_kernel.summary_registers,
+    observe: register_map_kernel.summary_registers,
     gen_operation: operation_generator(),
     check: None,
     canonicalize: None,

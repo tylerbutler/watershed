@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** Rename `RegisterCollection` to `RegisterMap` on both targets
+  and in the Lustre adapter. Use `register_map_*` for register operations.
+  The new `registerMap` and `registerMapWrite` wire tags are not compatible
+  with old clients or saved register maps.
+
 - **Breaking:** Rename `OrderedCollection` to `FifoWorkQueue` on both targets
   and in the Lustre adapter. Use `fifo_work_queue_*` for queue operations,
   including `fifo_work_queue_items` to read queued items. The channel and

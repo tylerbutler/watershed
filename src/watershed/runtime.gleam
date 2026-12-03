@@ -84,7 +84,7 @@ import watershed/pact_map_kernel
 @target(javascript)
 import watershed/recovery
 @target(javascript)
-import watershed/register_collection_kernel.{type ReadPolicy}
+import watershed/register_map_kernel.{type ReadPolicy}
 @target(javascript)
 import watershed/rich_text
 @target(javascript)
@@ -1828,25 +1828,25 @@ pub fn two_p_set_values(runtime: Runtime, address: String) -> List(String) {
 }
 
 @target(javascript)
-pub fn register_write(
+pub fn register_map_write(
   runtime: Runtime,
   address: String,
   key: String,
   value: Json,
 ) -> Nil {
   edit(runtime.cell, fn(core) {
-    runtime_core.register_write(core, address, key, value)
+    runtime_core.register_map_write(core, address, key, value)
   })
 }
 
 @target(javascript)
-pub fn register_read(
+pub fn register_map_read(
   runtime: Runtime,
   address: String,
   key: String,
   policy: ReadPolicy,
 ) -> Result(Json, Nil) {
-  read(runtime.cell, Error(Nil), runtime_core.register_read(
+  read(runtime.cell, Error(Nil), runtime_core.register_map_read(
     _,
     address,
     key,
@@ -1855,17 +1855,21 @@ pub fn register_read(
 }
 
 @target(javascript)
-pub fn register_versions(
+pub fn register_map_versions(
   runtime: Runtime,
   address: String,
   key: String,
 ) -> Result(List(Json), Nil) {
-  read(runtime.cell, Error(Nil), runtime_core.register_versions(_, address, key))
+  read(runtime.cell, Error(Nil), runtime_core.register_map_versions(
+    _,
+    address,
+    key,
+  ))
 }
 
 @target(javascript)
-pub fn register_keys(runtime: Runtime, address: String) -> List(String) {
-  read(runtime.cell, [], runtime_core.register_keys(_, address))
+pub fn register_map_keys(runtime: Runtime, address: String) -> List(String) {
+  read(runtime.cell, [], runtime_core.register_map_keys(_, address))
 }
 
 @target(javascript)
@@ -2276,12 +2280,8 @@ pub fn create_two_p_set(runtime: Runtime) -> Result(String, String) {
 }
 
 @target(javascript)
-pub fn create_register_collection(runtime: Runtime) -> Result(String, String) {
-  create_channel(
-    runtime,
-    channel.InitRegisterCollection,
-    "create_register_collection",
-  )
+pub fn create_register_map(runtime: Runtime) -> Result(String, String) {
+  create_channel(runtime, channel.InitRegisterMap, "create_register_map")
 }
 
 @target(javascript)

@@ -2,7 +2,7 @@
 ////
 //// This module is deliberately independent of watershed: the only
 //// collaborative state in this demo is *match results*, one per key in a
-//// `RegisterCollection` (see `document_schema.matches`). Which seed plays
+//// `RegisterMap` (see `document_schema.matches`). Which seed plays
 //// which seed, and which match's winner advances into which later match, is a
 //// fixed table — the same for every room, every connection, forever — so it is
 //// plain data here rather than something stored in the document.
@@ -10,7 +10,7 @@
 //// Fixed 8-player single-elimination: 4 quarterfinals -> 2 semifinals -> 1
 //// final, 7 matches total. Seeds pair up in adjacent order (1v2, 3v4, 5v6,
 //// 7v8) rather than a reseeded bracket (1v8, 4v5, ...) — reseeding is a
-//// nicety this demo does not need to earn its point about `RegisterCollection`.
+//// nicety this demo does not need to earn its point about `RegisterMap`.
 
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode.{type Decoder}
@@ -35,7 +35,7 @@ pub type MatchId {
   MatchId(round: Round, index: Int)
 }
 
-/// The `RegisterCollection` key for a match. `"r1m1"` .. `"r1m4"` for the
+/// The `RegisterMap` key for a match. `"r1m1"` .. `"r1m4"` for the
 /// quarterfinals, `"r2m1"` / `"r2m2"` for the semifinals, `"r3m1"` for the
 /// final — 7 keys, matching the plan's data model exactly.
 pub fn match_key(id: MatchId) -> String {
@@ -199,9 +199,9 @@ pub fn slot_label(slot: Slot) -> String {
 
 // ── MatchResult codec ─────────────────────────────────────────────────────────
 //
-// A RegisterCollection holds arbitrary gleam/json values, so a match result
+// A RegisterMap holds arbitrary gleam/json values, so a match result
 // crosses the wire as one JSON object with both fields — never one field at a
-// time. The two fields must always change together in a single register_write,
+// time. The two fields must always change together in a single register_map_write,
 // so there is no window where a winner is recorded without a score or vice
 // versa:
 //

@@ -11,8 +11,8 @@ import gleam/option.{Some}
 
 import tournament_bracket_lustre/bracket
 import tournament_bracket_lustre/document_schema
-import watershed.{type Document, type RegisterCollection, WatershedConfig}
-import watershed/register_collection_kernel.{Atomic}
+import watershed.{type Document, type RegisterMap, WatershedConfig}
+import watershed/register_map_kernel.{Atomic}
 
 const url = "ws://localhost:4000/socket/websocket?vsn=2.0.0"
 
@@ -203,12 +203,9 @@ fn bootstrap(
   report_phase(matches_a, matches_b)
 }
 
-fn report_phase(
-  matches_a: RegisterCollection,
-  matches_b: RegisterCollection,
-) -> Nil {
+fn report_phase(matches_a: RegisterMap, matches_b: RegisterMap) -> Nil {
   log("smoke: A reports the first quarterfinal")
-  watershed.register_write(
+  watershed.register_map_write(
     matches_a,
     "r1m1",
     bracket.to_json(bracket.MatchResult("Alaric", "3-1")),
@@ -230,9 +227,9 @@ fn report_phase(
 fn ensure_matches(
   document: Document(document_schema.BracketDocument),
   who: String,
-  then: fn(RegisterCollection) -> Nil,
+  then: fn(RegisterMap) -> Nil,
 ) -> Nil {
-  watershed.ensure_register_collection(
+  watershed.ensure_register_map(
     document,
     watershed.root_typed(document),
     document_schema.matches(),
@@ -254,10 +251,10 @@ fn root_channel_field_present(
 }
 
 fn official(
-  matches: RegisterCollection,
+  matches: RegisterMap,
   key: String,
 ) -> option.Option(bracket.MatchResult) {
-  case watershed.register_read(matches, key, Atomic) {
+  case watershed.register_map_read(matches, key, Atomic) {
     Ok(value) -> Some(bracket.from_json(value))
     Error(_) -> option.None
   }

@@ -113,7 +113,7 @@ import watershed/pact_map_kernel
 @target(javascript)
 import watershed/pn_counter_kernel
 @target(javascript)
-import watershed/register_collection_kernel.{type ReadPolicy, Atomic}
+import watershed/register_map_kernel.{type ReadPolicy, Atomic}
 @target(javascript)
 import watershed/rich_text
 @target(javascript)
@@ -209,8 +209,8 @@ pub opaque type OrSet {
 }
 
 @target(javascript)
-pub opaque type RegisterCollection {
-  RegisterCollection(runtime: runtime.Runtime, address: String)
+pub opaque type RegisterMap {
+  RegisterMap(runtime: runtime.Runtime, address: String)
 }
 
 @target(javascript)
@@ -1269,27 +1269,27 @@ pub fn resolve_text_field(
 
 @target(javascript)
 /// Store a handle to `collection` under a typed channel field.
-pub fn set_register_collection_field(
+pub fn set_register_map_field(
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RegisterCollectionChannel),
-  collection: RegisterCollection,
+  field: ChannelField(s, schema.RegisterMapChannel),
+  collection: RegisterMap,
 ) -> Result(Nil, String) {
   put_channel_field(
     typed_map,
     field,
     collection.runtime,
-    register_collection_handle_of(collection),
+    register_map_handle_of(collection),
   )
 }
 
 @target(javascript)
-/// Resolve the register collection referenced by a typed channel field.
-pub fn resolve_register_collection_field(
+/// Resolve the register map referenced by a typed channel field.
+pub fn resolve_register_map_field(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RegisterCollectionChannel),
-) -> Result(Option(RegisterCollection), String) {
-  get_channel_field(document, typed_map, field, resolve_register_collection)
+  field: ChannelField(s, schema.RegisterMapChannel),
+) -> Result(Option(RegisterMap), String) {
+  get_channel_field(document, typed_map, field, resolve_register_map)
 }
 
 @target(javascript)
@@ -1824,22 +1824,22 @@ pub fn ensure_text(
 }
 
 @target(javascript)
-/// Make sure that a register collection exists under `field`.
-pub fn ensure_register_collection(
+/// Make sure that a register map exists under `field`.
+pub fn ensure_register_map(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RegisterCollectionChannel),
-  done: fn(Result(RegisterCollection, String)) -> Nil,
+  field: ChannelField(s, schema.RegisterMapChannel),
+  done: fn(Result(RegisterMap, String)) -> Nil,
 ) -> Nil {
   ensure_channel(
     document,
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use registers <- result.try(create_register_collection(document))
-      set_register_collection_field(typed_map, field, registers)
+      use registers <- result.try(create_register_map(document))
+      set_register_map_field(typed_map, field, registers)
     },
-    fn() { resolve_register_collection_field(document, typed_map, field) },
+    fn() { resolve_register_map_field(document, typed_map, field) },
     done,
   )
 }
@@ -2237,7 +2237,7 @@ pub fn subscribe_counter(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -2381,7 +2381,7 @@ pub fn subscribe_or_map(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -2461,7 +2461,7 @@ pub fn subscribe_or_set(
     | channel.OrMapEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -2581,7 +2581,7 @@ pub fn subscribe_sequence(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -2761,7 +2761,7 @@ pub fn subscribe_text(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -2779,78 +2779,78 @@ pub fn subscribe_text(
 // ── Register collections ─────────────────────────────────────────────────────
 
 @target(javascript)
-pub fn create_register_collection(
+pub fn create_register_map(
   document: Document(root),
-) -> Result(RegisterCollection, String) {
-  runtime.create_register_collection(document.runtime)
+) -> Result(RegisterMap, String) {
+  runtime.create_register_map(document.runtime)
   |> result.map(fn(address) {
-    RegisterCollection(runtime: document.runtime, address: address)
+    RegisterMap(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
-pub fn register_collection_handle_of(collection: RegisterCollection) -> Json {
+pub fn register_map_handle_of(collection: RegisterMap) -> Json {
   handle.encode_handle(collection.address)
 }
 
 @target(javascript)
-pub fn resolve_register_collection(
+pub fn resolve_register_map(
   document: Document(root),
   value: Json,
-) -> Result(RegisterCollection, String) {
+) -> Result(RegisterMap, String) {
   runtime.resolve_typed_handle(
     document.runtime,
     value,
-    channel.RegisterCollectionChannel,
+    channel.RegisterMapChannel,
   )
   |> result.map(fn(address) {
-    RegisterCollection(runtime: document.runtime, address: address)
+    RegisterMap(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
-pub fn register_write(
-  collection: RegisterCollection,
+pub fn register_map_write(
+  collection: RegisterMap,
   key: String,
   value: Json,
 ) -> Nil {
-  runtime.register_write(collection.runtime, collection.address, key, value)
+  runtime.register_map_write(collection.runtime, collection.address, key, value)
 }
 
 @target(javascript)
-pub fn register_read(
-  collection: RegisterCollection,
+pub fn register_map_read(
+  collection: RegisterMap,
   key: String,
   policy: ReadPolicy,
 ) -> Result(Json, Nil) {
-  runtime.register_read(collection.runtime, collection.address, key, policy)
+  runtime.register_map_read(collection.runtime, collection.address, key, policy)
 }
 
 @target(javascript)
-pub fn register_get(
-  collection: RegisterCollection,
+pub fn register_map_get(
+  collection: RegisterMap,
   key: String,
 ) -> Result(Json, Nil) {
-  register_read(collection, key, Atomic)
+  register_map_read(collection, key, Atomic)
 }
 
 @target(javascript)
-pub fn register_versions(
-  collection: RegisterCollection,
+pub fn register_map_versions(
+  collection: RegisterMap,
   key: String,
 ) -> Result(List(Json), Nil) {
-  runtime.register_versions(collection.runtime, collection.address, key)
+  runtime.register_map_versions(collection.runtime, collection.address, key)
 }
 
 @target(javascript)
-pub fn register_keys(collection: RegisterCollection) -> List(String) {
-  runtime.register_keys(collection.runtime, collection.address)
+pub fn register_map_keys(collection: RegisterMap) -> List(String) {
+  runtime.register_map_keys(collection.runtime, collection.address)
 }
 
 @target(javascript)
-pub fn subscribe_register_collection(
-  collection: RegisterCollection,
-  handler: fn(register_collection_kernel.RegisterEvent) -> Nil,
+pub fn subscribe_register_map(
+  collection: RegisterMap,
+  handler: fn(register_map_kernel.RegisterMapEvent) -> Nil,
 ) -> SubscriptionToken {
   use event <- subscribe_narrowed(
     collection.runtime,
@@ -2859,7 +2859,7 @@ pub fn subscribe_register_collection(
   )
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
-    channel.RegisterCollectionEvent(inner) -> Some(inner)
+    channel.RegisterMapEvent(inner) -> Some(inner)
     channel.MapEvent(_)
     | channel.CounterEvent(_)
     | channel.PnCounterEvent(_)
@@ -2956,7 +2956,7 @@ pub fn subscribe_claims(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
@@ -3057,7 +3057,7 @@ pub fn subscribe_task_manager(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
@@ -3142,7 +3142,7 @@ pub fn subscribe_pn_counter(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3223,7 +3223,7 @@ pub fn subscribe_g_counter(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3356,7 +3356,7 @@ pub fn subscribe_lww_map(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3446,7 +3446,7 @@ pub fn subscribe_lww_register(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3543,7 +3543,7 @@ pub fn subscribe_pact_map(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.JsonOtEvent(_)
@@ -3744,7 +3744,7 @@ pub fn subscribe_fifo_work_queue(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3826,7 +3826,7 @@ pub fn subscribe_json_ot(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3914,7 +3914,7 @@ pub fn subscribe_rich_text(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -3998,7 +3998,7 @@ pub fn subscribe_g_set(
     | channel.OrMapEvent(_)
     | channel.OrSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -4093,7 +4093,7 @@ pub fn subscribe_two_p_set(
     | channel.OrMapEvent(_)
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -4274,7 +4274,7 @@ pub fn subscribe_directory(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -4595,7 +4595,7 @@ pub fn subscribe(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -4653,7 +4653,7 @@ fn field_change(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
@@ -4819,7 +4819,7 @@ pub fn subscribe_mv_register(
     | channel.OrSetEvent(_)
     | channel.GSetEvent(_)
     | channel.TwoPSetEvent(_)
-    | channel.RegisterCollectionEvent(_)
+    | channel.RegisterMapEvent(_)
     | channel.ClaimsEvent(_)
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)

@@ -63,7 +63,7 @@ import watershed/summary_policy
 import watershed.{
   type Claims, type Document, type FifoWorkQueue, type GCounter, type GSet,
   type JsonOt, type LwwMap, type LwwRegister, type MvRegister, type OrMap,
-  type OrSet, type PactMap, type PnCounter, type RegisterCollection, type Ripple,
+  type OrSet, type PactMap, type PnCounter, type RegisterMap, type Ripple,
   type SharedCounter, type SharedDirectory, type SharedMap, type SharedRichText,
   type SharedSequence, type SharedText, type TaskManager, type TwoPSet,
   type TypedMap, type WatershedConfig, WatershedConfig,
@@ -84,7 +84,7 @@ import watershed/or_map_kernel.{type OrMapMode}
 import watershed/or_set_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
-import watershed/register_collection_kernel
+import watershed/register_map_kernel
 import watershed/rich_text_kernel
 import watershed/runtime
 import watershed/schema.{
@@ -410,14 +410,14 @@ pub fn fifo_work_queue_acquire(
   Nil
 }
 
-/// Subscribe to a register collection channel.
-pub fn subscribe_register_collection(
-  collection: RegisterCollection,
-  to_msg to_msg: fn(register_collection_kernel.RegisterEvent) -> msg,
+/// Subscribe to a register map channel.
+pub fn subscribe_register_map(
+  collection: RegisterMap,
+  to_msg to_msg: fn(register_map_kernel.RegisterMapEvent) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
   let _ =
-    watershed.subscribe_register_collection(collection, fn(event) {
+    watershed.subscribe_register_map(collection, fn(event) {
       queue_microtask(fn() { dispatch(to_msg(event)) })
     })
   Nil
@@ -745,15 +745,15 @@ pub fn ensure_two_p_set(
   })
 }
 
-/// Make sure that a register collection exists under `field`.
-pub fn ensure_register_collection(
+/// Make sure that a register map exists under `field`.
+pub fn ensure_register_map(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RegisterCollectionChannel),
-  to_msg to_msg: fn(Result(RegisterCollection, String)) -> msg,
+  field: ChannelField(s, schema.RegisterMapChannel),
+  to_msg to_msg: fn(Result(RegisterMap, String)) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
-  watershed.ensure_register_collection(document, typed_map, field, fn(result) {
+  watershed.ensure_register_map(document, typed_map, field, fn(result) {
     queue_microtask(fn() { dispatch(to_msg(result)) })
   })
 }

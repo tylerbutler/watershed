@@ -25,7 +25,7 @@ import * as orMapKernel from "../../../../tools/website-runtime/build/dev/javasc
 import * as orSetKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/or_set_kernel.mjs";
 import * as pactKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/pact_map_kernel.mjs";
 import * as pnKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/pn_counter_kernel.mjs";
-import * as registerKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/register_collection_kernel.mjs";
+import * as registerMapKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/register_map_kernel.mjs";
 import * as richText from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/rich_text.mjs";
 import * as runtime from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/runtime.mjs";
 import * as sluice from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/sluice_js.mjs";
@@ -68,7 +68,7 @@ export {
   pactKernel,
   pnKernel,
   pnLattice,
-  registerKernel,
+  registerMapKernel,
   replicaId,
   richText,
   runtime,

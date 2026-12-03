@@ -68,7 +68,7 @@ const pnFillSteps = [2, 6];
 // between plates and selects the matching view. All kernels stay live.
 const ALL_VIEWS = [
   "map", "lww-map", "counter", "gcounter", "pn", "ormap", "or-map-mv-register", "orset", "gset",
-  "twopset", "claims", "registers", "fifo-work-queue", "tasks", "pact", "lww-register", "mv-register",
+  "twopset", "claims", "register-map", "fifo-work-queue", "tasks", "pact", "lww-register", "mv-register",
 ] as const;
 
 interface Props {
@@ -109,7 +109,7 @@ const PICKER_CELLS = [
   { value: "gset", label: "G-set", kind: "CRDT" },
   { value: "twopset", label: "2P-set", kind: "CRDT" },
   { value: "claims", label: "Claims", kind: "DDS" },
-  { value: "registers", label: "Registers", kind: "DDS" },
+  { value: "register-map", label: "RegisterMap", kind: "DDS" },
   { value: "fifo-work-queue", label: "FifoWorkQueue", kind: "DDS" },
   { value: "tasks", label: "TaskManager", kind: "DDS" },
   { value: "pact", label: "PactMap", kind: "DDS" },
@@ -338,7 +338,7 @@ const PICKER_CELLS = [
       become active again. Race a re-place against a retire: both replicas keep
       the tombstone, and duplicate retire deltas are absorbed.
     </p>
-    <p class="merge-rule" data-merge-rule="registers" hidden={initial !== "registers"}>
+    <p class="merge-rule" data-merge-rule="register-map" hidden={initial !== "register-map"}>
       <strong>Merge rule: atomic plus retained versions.</strong> A write that
       knew the current atomic sequence wins the linearizable slot. Concurrent
       losers still append a version, so LWW reads can intentionally diverge from
@@ -841,9 +841,9 @@ const PICKER_CELLS = [
               ))}
             </tbody>
           </table>
-          <table class="gauge-table register-table dds-registers">
+          <table class="gauge-table register-table dds-register-map">
             <caption class="visually-hidden">
-              RegisterCollection replica on {c.name}
+              RegisterMap replica on {c.name}
             </caption>
             <thead>
               <tr>
@@ -858,20 +858,20 @@ const PICKER_CELLS = [
                 <tr data-key={r.key}>
                   <th scope="row">
                     <code>{r.key}</code>
-                    <span class="annot register-note" data-register-note></span>
+                    <span class="annot register-note" data-register-map-note></span>
                   </th>
                   <td class="register-value">
-                    <output data-register-atomic>{r.atomic}</output>
+                    <output data-register-map-atomic>{r.atomic}</output>
                   </td>
                   <td class="register-value">
-                    <output data-register-lww>{r.lww}</output>
-                    <span class="annot register-versions" data-register-versions>
+                    <output data-register-map-lww>{r.lww}</output>
+                    <span class="annot register-versions" data-register-map-versions>
                     </span>
                   </td>
                   <td class="gauge-actions register-actions">
                     <button
                       type="button"
-                      data-register-write
+                      data-register-map-write
                       aria-label={`Revise ${r.key} on ${c.name}`}
                       disabled
                     >
@@ -1137,7 +1137,7 @@ const PICKER_CELLS = [
       <code>mv_register_kernel</code>,
       <code>or_map_kernel</code>, <code>or_set_kernel</code>,
       <code>g_set_kernel</code>, <code>two_p_set_kernel</code>,
-      <code>claims_kernel</code>, <code>register_collection_kernel</code>,
+      <code>claims_kernel</code>, <code>register_map_kernel</code>,
       <code>fifo_work_queue_kernel</code>, <code>task_manager_kernel</code>,
       and <code>pact_map_kernel</code> in your browser. The rest of the page
       works fine without it.
@@ -1504,7 +1504,7 @@ const PICKER_CELLS = [
   .dds-picker label:has(input[value="map"]) b,
   .dds-picker label:has(input[value="counter"]) b,
   .dds-picker label:has(input[value="claims"]) b,
-  .dds-picker label:has(input[value="registers"]) b,
+  .dds-picker label:has(input[value="register-map"]) b,
   .dds-picker label:has(input[value="fifo-work-queue"]) b,
   .dds-picker label:has(input[value="tasks"]) b,
   .dds-picker label:has(input[value="pact"]) b {
@@ -1841,7 +1841,7 @@ const PICKER_CELLS = [
   .rig[data-dds="map"] .dds-gset,
   .rig[data-dds="map"] .dds-twopset,
   .rig[data-dds="map"] .dds-claims,
-  .rig[data-dds="map"] .dds-registers,
+  .rig[data-dds="map"] .dds-register-map,
   .rig[data-dds="map"] .dds-fifo-work-queue,
   .rig[data-dds="map"] .dds-tasks,
   .rig[data-dds="map"] .dds-pact,
@@ -1853,7 +1853,7 @@ const PICKER_CELLS = [
   .rig[data-dds="counter"] .dds-gset,
   .rig[data-dds="counter"] .dds-twopset,
   .rig[data-dds="counter"] .dds-claims,
-  .rig[data-dds="counter"] .dds-registers,
+  .rig[data-dds="counter"] .dds-register-map,
   .rig[data-dds="counter"] .dds-fifo-work-queue,
   .rig[data-dds="counter"] .dds-tasks,
   .rig[data-dds="counter"] .dds-pact,
@@ -1865,7 +1865,7 @@ const PICKER_CELLS = [
   .rig[data-dds="gcounter"] .dds-gset,
   .rig[data-dds="gcounter"] .dds-twopset,
   .rig[data-dds="gcounter"] .dds-claims,
-  .rig[data-dds="gcounter"] .dds-registers,
+  .rig[data-dds="gcounter"] .dds-register-map,
   .rig[data-dds="gcounter"] .dds-fifo-work-queue,
   .rig[data-dds="gcounter"] .dds-tasks,
   .rig[data-dds="gcounter"] .dds-pact,
@@ -1877,7 +1877,7 @@ const PICKER_CELLS = [
   .rig[data-dds="pn"] .dds-gset,
   .rig[data-dds="pn"] .dds-twopset,
   .rig[data-dds="pn"] .dds-claims,
-  .rig[data-dds="pn"] .dds-registers,
+  .rig[data-dds="pn"] .dds-register-map,
   .rig[data-dds="pn"] .dds-fifo-work-queue,
   .rig[data-dds="pn"] .dds-tasks,
   .rig[data-dds="pn"] .dds-pact,
@@ -1889,7 +1889,7 @@ const PICKER_CELLS = [
   .rig[data-dds="ormap"] .dds-gset,
   .rig[data-dds="ormap"] .dds-twopset,
   .rig[data-dds="ormap"] .dds-claims,
-  .rig[data-dds="ormap"] .dds-registers,
+  .rig[data-dds="ormap"] .dds-register-map,
   .rig[data-dds="ormap"] .dds-fifo-work-queue,
   .rig[data-dds="ormap"] .dds-tasks,
   .rig[data-dds="ormap"] .dds-pact,
@@ -1909,7 +1909,7 @@ const PICKER_CELLS = [
   .rig[data-dds="gset"] .dds-orset,
   .rig[data-dds="gset"] .dds-twopset,
   .rig[data-dds="gset"] .dds-claims,
-  .rig[data-dds="gset"] .dds-registers,
+  .rig[data-dds="gset"] .dds-register-map,
   .rig[data-dds="gset"] .dds-fifo-work-queue,
   .rig[data-dds="gset"] .dds-tasks,
   .rig[data-dds="gset"] .dds-pact,
@@ -1921,11 +1921,11 @@ const PICKER_CELLS = [
   .rig[data-dds="twopset"] .dds-orset,
   .rig[data-dds="twopset"] .dds-gset,
   .rig[data-dds="twopset"] .dds-claims,
-  .rig[data-dds="twopset"] .dds-registers,
+  .rig[data-dds="twopset"] .dds-register-map,
   .rig[data-dds="twopset"] .dds-fifo-work-queue,
   .rig[data-dds="twopset"] .dds-tasks,
   .rig[data-dds="twopset"] .dds-pact,
-  .rig[data-dds="orset"] .dds-registers,
+  .rig[data-dds="orset"] .dds-register-map,
   .rig[data-dds="orset"] .dds-fifo-work-queue,
   .rig[data-dds="orset"] .dds-tasks,
   .rig[data-dds="orset"] .dds-pact,
@@ -1937,22 +1937,22 @@ const PICKER_CELLS = [
   .rig[data-dds="claims"] .dds-orset,
   .rig[data-dds="claims"] .dds-gset,
   .rig[data-dds="claims"] .dds-twopset,
-  .rig[data-dds="claims"] .dds-registers,
+  .rig[data-dds="claims"] .dds-register-map,
   .rig[data-dds="claims"] .dds-fifo-work-queue,
   .rig[data-dds="claims"] .dds-tasks,
   .rig[data-dds="claims"] .dds-pact,
-  .rig[data-dds="registers"] .dds-map,
-  .rig[data-dds="registers"] .dds-counter,
-  .rig[data-dds="registers"] .dds-gcounter,
-  .rig[data-dds="registers"] .dds-pn,
-  .rig[data-dds="registers"] .dds-ormap,
-  .rig[data-dds="registers"] .dds-orset,
-  .rig[data-dds="registers"] .dds-gset,
-  .rig[data-dds="registers"] .dds-twopset,
-  .rig[data-dds="registers"] .dds-claims,
-  .rig[data-dds="registers"] .dds-fifo-work-queue,
-  .rig[data-dds="registers"] .dds-tasks,
-  .rig[data-dds="registers"] .dds-pact,
+  .rig[data-dds="register-map"] .dds-map,
+  .rig[data-dds="register-map"] .dds-counter,
+  .rig[data-dds="register-map"] .dds-gcounter,
+  .rig[data-dds="register-map"] .dds-pn,
+  .rig[data-dds="register-map"] .dds-ormap,
+  .rig[data-dds="register-map"] .dds-orset,
+  .rig[data-dds="register-map"] .dds-gset,
+  .rig[data-dds="register-map"] .dds-twopset,
+  .rig[data-dds="register-map"] .dds-claims,
+  .rig[data-dds="register-map"] .dds-fifo-work-queue,
+  .rig[data-dds="register-map"] .dds-tasks,
+  .rig[data-dds="register-map"] .dds-pact,
   .rig[data-dds="fifo-work-queue"] .dds-map,
   .rig[data-dds="fifo-work-queue"] .dds-counter,
   .rig[data-dds="fifo-work-queue"] .dds-gcounter,
@@ -1962,7 +1962,7 @@ const PICKER_CELLS = [
   .rig[data-dds="fifo-work-queue"] .dds-gset,
   .rig[data-dds="fifo-work-queue"] .dds-twopset,
   .rig[data-dds="fifo-work-queue"] .dds-claims,
-  .rig[data-dds="fifo-work-queue"] .dds-registers,
+  .rig[data-dds="fifo-work-queue"] .dds-register-map,
   .rig[data-dds="fifo-work-queue"] .dds-tasks,
   .rig[data-dds="fifo-work-queue"] .dds-pact,
   .rig[data-dds="tasks"] .dds-map,
@@ -1974,7 +1974,7 @@ const PICKER_CELLS = [
   .rig[data-dds="tasks"] .dds-gset,
   .rig[data-dds="tasks"] .dds-twopset,
   .rig[data-dds="tasks"] .dds-claims,
-  .rig[data-dds="tasks"] .dds-registers,
+  .rig[data-dds="tasks"] .dds-register-map,
   .rig[data-dds="tasks"] .dds-fifo-work-queue,
   .rig[data-dds="tasks"] .dds-pact,
   .rig[data-dds="pact"] .dds-map,
@@ -1986,7 +1986,7 @@ const PICKER_CELLS = [
   .rig[data-dds="pact"] .dds-gset,
   .rig[data-dds="pact"] .dds-twopset,
   .rig[data-dds="pact"] .dds-claims,
-  .rig[data-dds="pact"] .dds-registers,
+  .rig[data-dds="pact"] .dds-register-map,
   .rig[data-dds="pact"] .dds-fifo-work-queue,
   .rig[data-dds="pact"] .dds-tasks {
     display: none;

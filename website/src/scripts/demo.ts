@@ -16,7 +16,7 @@ import { orSetKernel } from "./demo/generated-runtime.ts";
 import { gSetKernel } from "./demo/generated-runtime.ts";
 import { twoPSetKernel } from "./demo/generated-runtime.ts";
 import { claimsKernel } from "./demo/generated-runtime.ts";
-import { registerKernel } from "./demo/generated-runtime.ts";
+import { registerMapKernel } from "./demo/generated-runtime.ts";
 import { fifoWorkQueueKernel } from "./demo/generated-runtime.ts";
 import { taskManagerKernel } from "./demo/generated-runtime.ts";
 import { pactKernel } from "./demo/generated-runtime.ts";
@@ -63,7 +63,7 @@ type DdsId =
   | "gset"
   | "twopset"
   | "claims"
-  | "registers"
+  | "register-map"
   | "fifo-work-queue"
   | "tasks"
   | "pact";
@@ -107,7 +107,7 @@ type OperationByDds = {
   gset: gSetKernel.GSetOperation$;
   twopset: twoPSetKernel.TwoPSetOperation$;
   claims: claimsKernel.ClaimOperation$;
-  registers: registerKernel.WriteOperation$;
+  "register-map": registerMapKernel.WriteOperation$;
   "fifo-work-queue": fifoWorkQueueKernel.FifoWorkQueueOperation$;
   tasks: TaskDemoOperation;
   pact: pactKernel.PactMapOperation$;
@@ -150,7 +150,7 @@ interface DemoClient extends SeqClient {
   gset: ResultValue<ReturnType<typeof gSetKernel.from_summary>>;
   twopset: ResultValue<ReturnType<typeof twoPSetKernel.from_summary>>;
   claims: ReturnType<typeof claimsBaseline>;
-  registers: ReturnType<typeof registersBaseline>;
+  registerMap: ReturnType<typeof registerMapBaseline>;
   fifoWorkQueue: ReturnType<typeof fifoWorkQueueBaseline>;
   taskmanager: ReturnType<typeof taskManagerBaseline>;
   pact: ReturnType<typeof pactBaseline>;
@@ -174,7 +174,7 @@ const DDS_IDS: readonly DdsId[] = [
   "gset",
   "twopset",
   "claims",
-  "registers",
+  "register-map",
   "fifo-work-queue",
   "tasks",
   "pact",
@@ -574,11 +574,11 @@ function claimsBaseline(): claimsKernel.ClaimsState$ {
   );
 }
 
-function registersBaseline(): registerKernel.RegisterState$ {
-  const version = new registerKernel.VersionedValue(json.string("Survey"), 0);
-  return registerKernel.from_summary(
+function registerMapBaseline(): registerMapKernel.RegisterMapState$ {
+  const version = new registerMapKernel.VersionedValue(json.string("Survey"), 0);
+  return registerMapKernel.from_summary(
     toList([
-      ["north-bench", new registerKernel.Register(version, toList([version]))],
+      ["north-bench", new registerMapKernel.Register(version, toList([version]))],
     ]),
   );
 }
@@ -669,7 +669,7 @@ function readClaimant(
 }
 
 function readJsonString(
-  value: ReturnType<typeof registerKernel.read>,
+  value: ReturnType<typeof registerMapKernel.read>,
 ): string | null {
   const contained = resultValue(value);
   return contained === null ? null : JSON.parse(json.to_string(contained));
@@ -760,7 +760,7 @@ function describeOp({ ddsId, op }: OperationEnvelope): string {
     // why the sequencer accepts or rejects the claim.
     return `claim ${op.key} → ${JSON.parse(json.to_string(op.value))} (ref ${op.reference_sequence_number})`;
   }
-  if (ddsId === "registers") {
+  if (ddsId === "register-map") {
     return `revise ${op.key} → ${JSON.parse(json.to_string(op.value))} (ref ${op.reference_sequence_number})`;
   }
   if (ddsId === "fifo-work-queue") {
@@ -898,7 +898,7 @@ export function initDemo(): void {
       gset: gsetState,
       twopset,
       claims: claimsBaseline(),
-      registers: registersBaseline(),
+      registerMap: registerMapBaseline(),
       fifoWorkQueue: fifoWorkQueueBaseline(),
       taskmanager: taskManagerBaseline(),
       pact: pactBaseline(),
@@ -946,7 +946,7 @@ export function initDemo(): void {
     "ormap",
     "or-map-mv-register",
     "claims",
-    "registers",
+    "register-map",
     "fifo-work-queue",
     "tasks",
     "pact",
@@ -1001,7 +1001,7 @@ export function initDemo(): void {
   let lastTwoPSet: LastOperation<"twopset"> | null = null; // the most recently *sequenced* 2P-set op
   let claimsEpoch = 0; // bumped by reset so in-flight claims are dropped
   let twoPSetEpoch = 0; // 2P-set reset reloads because tombstones cannot shrink
-  let registersEpoch = 0; // same guard for out-of-band register-sheet reset
+  let registerMapEpoch = 0; // same guard for out-of-band register-sheet reset
   let fifoWorkQueueEpoch = 0; // FIFO work queue resets also drop in-flight ops
   let taskEpoch = 0; // task-manager resets drop outstanding queue ops
   let pactEpoch = 0; // pact-map resets drop outstanding proposals/accepts
@@ -1009,8 +1009,8 @@ export function initDemo(): void {
   let fifoWorkQueueAddSerial = 0;
   let taskMessageSerial = 0;
   const claimNotes: Record<ClientId, Record<string, string>> = { a: {}, b: {}, c: {} }; // per-slot margin notes (lost, refused)
-  const registerNotes: Record<ClientId, Record<string, string>> = { a: {}, b: {}, c: {} };
-  const registerPending: Record<ClientId, Set<string>> = { a: new Set(), b: new Set(), c: new Set() };
+  const registerMapNotes: Record<ClientId, Record<string, string>> = { a: {}, b: {}, c: {} };
+  const registerMapPending: Record<ClientId, Set<string>> = { a: new Set(), b: new Set(), c: new Set() };
   const fifoWorkQueueNotes: Record<ClientId, string> = { a: "", b: "", c: "" };
   const fifoWorkQueuePending: Record<ClientId, Set<string>> = { a: new Set(), b: new Set(), c: new Set() };
   const taskNotes: Record<ClientId, Record<string, string>> = { a: {}, b: {}, c: {} };
@@ -1474,42 +1474,42 @@ export function initDemo(): void {
     }
   }
 
-  function registerVersions(
-    state: registerKernel.RegisterState$,
+  function registerMapVersions(
+    state: registerMapKernel.RegisterMapState$,
     key: string,
   ): string[] {
-    const versions = resultValue(registerKernel.read_versions(state, key));
+    const versions = resultValue(registerMapKernel.read_versions(state, key));
     if (versions === null) return [];
     return versions
       .toArray()
       .map((value) => JSON.parse(json.to_string(value)));
   }
 
-  function renderRegisters(client: DemoClient): void {
+  function renderRegisterMap(client: DemoClient): void {
     for (const key of REGISTERS) {
       const row = required<HTMLTableRowElement>(
         client.el,
-        `.dds-registers tr[data-key="${key}"]`,
+        `.dds-register-map tr[data-key="${key}"]`,
       );
       const atomic = readJsonString(
-        registerKernel.read(client.registers, key, new registerKernel.Atomic()),
+        registerMapKernel.read(client.registerMap, key, new registerMapKernel.Atomic()),
       );
       const lww = readJsonString(
-        registerKernel.read(client.registers, key, new registerKernel.Lww()),
+        registerMapKernel.read(client.registerMap, key, new registerMapKernel.Lww()),
       );
-      const versions = registerVersions(client.registers, key);
-      const filed = registerPending[client.id].has(key);
-      required<HTMLElement>(row, "[data-register-atomic]").textContent =
+      const versions = registerMapVersions(client.registerMap, key);
+      const filed = registerMapPending[client.id].has(key);
+      required<HTMLElement>(row, "[data-register-map-atomic]").textContent =
         atomic ?? "—";
-      required<HTMLElement>(row, "[data-register-lww]").textContent =
+      required<HTMLElement>(row, "[data-register-map-lww]").textContent =
         lww ?? "—";
       row.classList.toggle("filed", filed);
-      required<HTMLElement>(row, "[data-register-note]").textContent = filed
+      required<HTMLElement>(row, "[data-register-map-note]").textContent = filed
         ? "revision filed · atomic outcome unknown"
-        : (registerNotes[client.id][key] ?? "");
-      required<HTMLElement>(row, "[data-register-versions]").textContent =
+        : (registerMapNotes[client.id][key] ?? "");
+      required<HTMLElement>(row, "[data-register-map-versions]").textContent =
         versions.length > 1 ? `${versions.length} concurrent versions` : "";
-      required<HTMLButtonElement>(row, "[data-register-write]").disabled =
+      required<HTMLButtonElement>(row, "[data-register-map-write]").disabled =
         filed;
     }
   }
@@ -1716,8 +1716,8 @@ export function initDemo(): void {
       case "counter":
         count = counterPending(client).count;
         break;
-      case "registers":
-        count = registerPending[client.id].size;
+      case "register-map":
+        count = registerMapPending[client.id].size;
         break;
       case "fifo-work-queue":
         count = fifoWorkQueuePending[client.id].size;
@@ -1785,7 +1785,7 @@ export function initDemo(): void {
     if (present.has("gset")) renderGSet(client);
     if (present.has("twopset")) renderTwoPSet(client);
     if (present.has("claims")) renderClaims(client);
-    if (present.has("registers")) renderRegisters(client);
+    if (present.has("register-map")) renderRegisterMap(client);
     if (present.has("fifo-work-queue")) renderFifoWorkQueue(client);
     if (present.has("tasks")) renderTaskManager(client);
     if (present.has("pact")) renderPact(client);
@@ -1808,7 +1808,7 @@ export function initDemo(): void {
       total += client.gset.pending.toArray().length;
       total += client.twopset.pending.toArray().length;
       total += gdict.size(client.claims.pending);
-      total += registerPending[client.id].size;
+      total += registerMapPending[client.id].size;
       total += fifoWorkQueuePending[client.id].size;
       total += taskPendingKeys(client.taskmanager).size;
       total += pactPending[client.id].size;
@@ -1842,7 +1842,7 @@ export function initDemo(): void {
       gSetSnapshot(client.gset),
       twoPSetSnapshot(client.twopset),
       claimsSnapshot(client.claims),
-      registerSnapshot(client.registers),
+      registerMapSnapshot(client.registerMap),
       fifoWorkQueueSnapshot(client.fifoWorkQueue),
       taskManagerSnapshot(client.taskmanager),
       pactSnapshot(client.pact),
@@ -1918,8 +1918,8 @@ export function initDemo(): void {
     ];
   }
 
-  function registerSnapshot(state: registerKernel.RegisterState$) {
-    return registerKernel
+  function registerMapSnapshot(state: registerMapKernel.RegisterMapState$) {
+    return registerMapKernel
       .summary_registers(state)
       .toArray()
       .map(([key, register]) => [
@@ -2202,21 +2202,21 @@ export function initDemo(): void {
         const [next] = claimsKernel.apply_remote(target.claims, op, seq);
         target.claims = next;
       }
-    } else if (ddsId === "registers") {
+    } else if (ddsId === "register-map") {
       if (target.id === originId) {
-        const [next, _events, isWinner] = registerKernel.ack_local(
-          target.registers,
+        const [next, _events, isWinner] = registerMapKernel.ack_local(
+          target.registerMap,
           op,
           seq,
         );
-        target.registers = next;
-        registerPending[target.id].delete(op.key);
-        registerNotes[target.id][op.key] = isWinner
+        target.registerMap = next;
+        registerMapPending[target.id].delete(op.key);
+        registerMapNotes[target.id][op.key] = isWinner
           ? "atomic winner"
           : "atomic lost · version retained";
       } else {
-        const [next] = registerKernel.apply_remote(target.registers, op, seq);
-        target.registers = next;
+        const [next] = registerMapKernel.apply_remote(target.registerMap, op, seq);
+        target.registerMap = next;
       }
     } else if (ddsId === "fifo-work-queue") {
       if (target.id === originId) {
@@ -2390,8 +2390,8 @@ export function initDemo(): void {
         ? claimsEpoch
         : ddsId === "twopset"
           ? twoPSetEpoch
-        : ddsId === "registers"
-          ? registersEpoch
+        : ddsId === "register-map"
+          ? registerMapEpoch
         : ddsId === "fifo-work-queue"
           ? fifoWorkQueueEpoch
         : ddsId === "tasks"
@@ -2768,17 +2768,17 @@ export function initDemo(): void {
 
   function localRegisterWrite(clientId: ClientId, key: string): void {
     const client = clients[clientId];
-    const op = registerKernel.write(
-      client.registers,
+    const op = registerMapKernel.write(
+      client.registerMap,
       key,
       json.string(REGISTER_VALUES[clientId]),
       client.lastSeq,
     );
-    registerPending[clientId].add(key);
-    registerNotes[clientId][key] = "revision filed";
+    registerMapPending[clientId].add(key);
+    registerMapNotes[clientId][key] = "revision filed";
     // Non-optimistic: the atomic/LWW values move only when sequenced (ink).
-    fieldNotes.trackChange("registers", client.el, true, () => render(client));
-    submit(clientId, { ddsId: "registers", op });
+    fieldNotes.trackChange("register-map", client.el, true, () => render(client));
+    submit(clientId, { ddsId: "register-map", op });
   }
 
   function localFifoWorkQueueAdd(clientId: ClientId): void {
@@ -2944,12 +2944,12 @@ export function initDemo(): void {
     renderStatus();
   }
 
-  function resetRegisters() {
-    registersEpoch += 1;
+  function resetRegisterMap() {
+    registerMapEpoch += 1;
     for (const client of Object.values(clients)) {
-      client.registers = registersBaseline();
-      registerNotes[client.id] = {};
-      registerPending[client.id].clear();
+      client.registerMap = registerMapBaseline();
+      registerMapNotes[client.id] = {};
+      registerMapPending[client.id].clear();
       render(client);
     }
     renderStatus();
@@ -3474,7 +3474,7 @@ export function initDemo(): void {
         return;
       }
       const registerBtn = target.closest<HTMLButtonElement>(
-        "button[data-register-write]",
+        "button[data-register-map-write]",
       );
       if (registerBtn) {
         hasInteracted = true;
@@ -3664,7 +3664,7 @@ export function initDemo(): void {
     gset: "Race two permanent marks",
     twopset: "Race retire against re-place",
     claims: "Race two claims for one slot",
-    registers: "Race two revisions for one register",
+    "register-map": "Race two revisions for one register",
     "fifo-work-queue": "Race two acquires for one queued task",
     tasks: "Race two volunteers for one task",
     pact: "Race two pact proposals",
@@ -3683,7 +3683,7 @@ export function initDemo(): void {
     gset: "Ensure the permanent benchmark registry includes its surveyed baseline",
     twopset: "Reload the retired marker ledger from the surveyed tombstone baseline",
     claims: "Tear off a fresh claim sheet, reloading all replicas from the baseline summary",
-    registers: "Reload all register collections from the surveyed baseline summary",
+    "register-map": "Reload all register maps from the surveyed baseline summary",
     "fifo-work-queue": "Reload all FIFO work queues from the queued-task baseline summary",
     tasks: "Reload all task managers from the crew baseline summary",
     pact: "Reload all pact maps from the accepted datum baseline summary",
@@ -3936,7 +3936,7 @@ export function initDemo(): void {
       }
       localClaim("a", key);
       localClaim("b", key);
-    } else if (activeDds === "registers") {
+    } else if (activeDds === "register-map") {
       localRegisterWrite("a", "gate-setpoint");
       localRegisterWrite("b", "gate-setpoint");
     } else if (activeDds === "fifo-work-queue") {
@@ -4028,8 +4028,8 @@ export function initDemo(): void {
       resetClaims();
     } else if (activeDds === "twopset") {
       resetTwoPSet();
-    } else if (activeDds === "registers") {
-      resetRegisters();
+    } else if (activeDds === "register-map") {
+      resetRegisterMap();
     } else if (activeDds === "fifo-work-queue") {
       resetFifoWorkQueue();
     } else if (activeDds === "tasks") {

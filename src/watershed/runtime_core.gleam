@@ -52,7 +52,7 @@ import watershed/or_map_kernel
 import watershed/or_set_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
-import watershed/register_collection_kernel
+import watershed/register_map_kernel
 import watershed/rich_text
 import watershed/rich_text_kernel
 import watershed/sequence_kernel
@@ -10550,7 +10550,7 @@ pub fn two_p_set_remove(
   }
 }
 
-pub fn register_write(
+pub fn register_map_write(
   core: Core,
   address: String,
   key: String,
@@ -10559,19 +10559,15 @@ pub fn register_write(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  case locate_register_collection(core, address) {
+  case locate_register_map(core, address) {
     Error(core_error) -> Error(core_error)
     Ok(Detached(kernel)) -> {
       let #(kernel, events) =
-        register_collection_kernel.write_detached(kernel, key, value)
+        register_map_kernel.write_detached(kernel, key, value)
       Ok(
         #(
-          put_detached_channel(
-            core,
-            address,
-            channel.RegisterCollectionState(kernel),
-          ),
-          tag_register_collection_events(address, events),
+          put_detached_channel(core, address, channel.RegisterMapState(kernel)),
+          tag_register_map_events(address, events),
           [],
         ),
       )
@@ -10584,12 +10580,12 @@ pub fn register_write(
         address,
         value,
       ))
-      use located <- result.try(locate_register_collection(core, address))
+      use located <- result.try(locate_register_map(core, address))
       let kernel = case located {
         Detached(kernel) | Attached(kernel) -> kernel
       }
       let operation =
-        register_collection_kernel.write(
+        register_map_kernel.write(
           kernel,
           key,
           value,
@@ -10598,9 +10594,9 @@ pub fn register_write(
       use #(core, events, outbound) <- result.try(stamp_attached(
         core,
         address,
-        channel.RegisterCollectionState(kernel),
+        channel.RegisterMapState(kernel),
         [],
-        channel.RegisterCollectionOperation(operation),
+        channel.RegisterMapOperation(operation),
         channel.NoMeta,
       ))
       Ok(#(core, events, list.append(attach_outbound, outbound)))
@@ -11143,18 +11139,18 @@ fn locate_two_p_set(
   }
 }
 
-fn locate_register_collection(
+fn locate_register_map(
   core: Core,
   address: String,
-) -> Result(Located(register_collection_kernel.RegisterState), CoreError) {
+) -> Result(Located(register_map_kernel.RegisterMapState), CoreError) {
   use located <- result.try(locate_channel(core, address))
   case located {
-    Detached(channel.RegisterCollectionState(kernel)) -> Ok(Detached(kernel))
-    Attached(channel.RegisterCollectionState(kernel)) -> Ok(Attached(kernel))
+    Detached(channel.RegisterMapState(kernel)) -> Ok(Detached(kernel))
+    Attached(channel.RegisterMapState(kernel)) -> Ok(Attached(kernel))
     Detached(other) | Attached(other) ->
       Error(WrongChannelType(
         address,
-        expected: channel.RegisterCollectionChannel,
+        expected: channel.RegisterMapChannel,
         actual: channel.channel_type(other),
       ))
   }
@@ -12329,13 +12325,11 @@ fn tag_two_p_set_events(
   list.map(events, fn(event) { #(address, channel.TwoPSetEvent(event)) })
 }
 
-fn tag_register_collection_events(
+fn tag_register_map_events(
   address: String,
-  events: List(register_collection_kernel.RegisterEvent),
+  events: List(register_map_kernel.RegisterMapEvent),
 ) -> List(#(String, ChannelEvent)) {
-  list.map(events, fn(event) {
-    #(address, channel.RegisterCollectionEvent(event))
-  })
+  list.map(events, fn(event) { #(address, channel.RegisterMapEvent(event)) })
 }
 
 fn tag_task_manager_events(
@@ -12816,35 +12810,34 @@ pub fn directory_has_subdirectory(
   }
 }
 
-pub fn register_read(
+pub fn register_map_read(
   core: Core,
   address: String,
   key: String,
-  policy: register_collection_kernel.ReadPolicy,
+  policy: register_map_kernel.ReadPolicy,
 ) -> Result(Json, Nil) {
   case find_channel(core, address) {
-    Ok(channel.RegisterCollectionState(kernel)) ->
-      register_collection_kernel.read(kernel, key, policy)
+    Ok(channel.RegisterMapState(kernel)) ->
+      register_map_kernel.read(kernel, key, policy)
     Ok(_) | Error(Nil) -> Error(Nil)
   }
 }
 
-pub fn register_versions(
+pub fn register_map_versions(
   core: Core,
   address: String,
   key: String,
 ) -> Result(List(Json), Nil) {
   case find_channel(core, address) {
-    Ok(channel.RegisterCollectionState(kernel)) ->
-      register_collection_kernel.read_versions(kernel, key)
+    Ok(channel.RegisterMapState(kernel)) ->
+      register_map_kernel.read_versions(kernel, key)
     Ok(_) | Error(Nil) -> Error(Nil)
   }
 }
 
-pub fn register_keys(core: Core, address: String) -> List(String) {
+pub fn register_map_keys(core: Core, address: String) -> List(String) {
   case find_channel(core, address) {
-    Ok(channel.RegisterCollectionState(kernel)) ->
-      register_collection_kernel.keys(kernel)
+    Ok(channel.RegisterMapState(kernel)) -> register_map_kernel.keys(kernel)
     Ok(_) | Error(Nil) -> []
   }
 }
