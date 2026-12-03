@@ -157,7 +157,8 @@ fn roundtrip(core: runtime_core.Core) -> runtime_core.Core {
   |> expect.to_be_ok()
 }
 
-const compressed_tree = "compression-tree-chunked-store/compression-tree-chunked-tree"
+const compressed_tree =
+  "compression-tree-chunked-store/compression-tree-chunked-tree"
 
 fn apply_envelopes(
   core: runtime_core.Core,

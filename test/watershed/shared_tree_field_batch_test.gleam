@@ -30,7 +30,8 @@ const points_type = "org.watershed.shared-tree.m3.Points"
 
 const root_type = "org.watershed.shared-tree.m3.Root"
 
-const identifier_container_type = "org.watershed.shared-tree.identifiers.Container"
+const identifier_container_type =
+  "org.watershed.shared-tree.identifiers.Container"
 
 const identifier_map_type = "org.watershed.shared-tree.identifiers.Map"
 

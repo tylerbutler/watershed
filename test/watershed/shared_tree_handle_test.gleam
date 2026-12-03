@@ -19,9 +19,11 @@ import watershed/tree/shared_change
 import watershed/tree/types
 import watershed/tree_kernel
 
-const handle_schema = "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.handle\":{\"kind\":{\"leaf\":3}}},\"root\":{\"kind\":\"Value\",\"types\":[\"com.fluidframework.leaf.handle\"]}}"
+const handle_schema =
+  "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.handle\":{\"kind\":{\"leaf\":3}}},\"root\":{\"kind\":\"Value\",\"types\":[\"com.fluidframework.leaf.handle\"]}}"
 
-const string_schema = "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.string\":{\"kind\":{\"leaf\":1}}},\"root\":{\"kind\":\"Value\",\"types\":[\"com.fluidframework.leaf.string\"]}}"
+const string_schema =
+  "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.string\":{\"kind\":{\"leaf\":1}}},\"root\":{\"kind\":\"Value\",\"types\":[\"com.fluidframework.leaf.string\"]}}"
 
 pub fn shared_tree_handle_leaf_schema_and_field_batch_test() {
   let assert Ok(stored) = schema.stored_from_string(handle_schema)

@@ -6,7 +6,8 @@ import watershed/tree/fixtures
 import watershed/tree/forest_fixture
 import watershed/tree/types
 
-const optional_string_schema = "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.string\":{\"kind\":{\"leaf\":1}}},\"root\":{\"kind\":\"Optional\",\"types\":[\"com.fluidframework.leaf.string\"]}}"
+const optional_string_schema =
+  "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.string\":{\"kind\":{\"leaf\":1}}},\"root\":{\"kind\":\"Optional\",\"types\":[\"com.fluidframework.leaf.string\"]}}"
 
 fn array(values: List(json.Json)) -> json.Json {
   json.array(values, fn(value) { value })

@@ -17,7 +17,8 @@ import watershed/tree/types.{
 
 const max_safe_integer = 9_007_199_254_740_991
 
-const string_schema = "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.string\":{\"kind\":{\"leaf\":1}}},\"root\":{\"kind\":\"Optional\",\"types\":[\"com.fluidframework.leaf.string\"]}}"
+const string_schema =
+  "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.string\":{\"kind\":{\"leaf\":1}}},\"root\":{\"kind\":\"Optional\",\"types\":[\"com.fluidframework.leaf.string\"]}}"
 
 type Revisions {
   Revisions(first: Int, second: Int, inverse: Int, replacement: Int)

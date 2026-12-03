@@ -35,13 +35,16 @@ import watershed/wire/fluid_summary
 
 const fixture_path = "test/fixtures/shared_tree/cases/tree-codecs.json"
 
-const map_fixture_path = "test/fixtures/shared_tree/cases/map-history-codecs.json"
+const map_fixture_path =
+  "test/fixtures/shared_tree/cases/map-history-codecs.json"
 
 const array_fixture_path = "test/fixtures/shared_tree/cases/array-codecs.json"
 
-const array_schema_fixture_path = "test/fixtures/shared_tree/cases/array-schema-content.json"
+const array_schema_fixture_path =
+  "test/fixtures/shared_tree/cases/array-schema-content.json"
 
-const identifier_fixture_path = "test/fixtures/shared_tree/cases/identifier-persistence.json"
+const identifier_fixture_path =
+  "test/fixtures/shared_tree/cases/identifier-persistence.json"
 
 const reference_commit = "c3c5bf0ecd313362e83fe8a02b7d39e7e0736960"
 

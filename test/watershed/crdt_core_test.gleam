@@ -1455,7 +1455,8 @@ pub fn converged_peers_share_a_digest_for_every_eligible_kind_test() -> Nil {
   let #(mesh, set) = crdt_sim.create(mesh, "peer-b", channel.InitOrSet)
   let #(mesh, grow) = crdt_sim.create(mesh, "peer-c", channel.InitGSet)
   let #(mesh, two_p) = crdt_sim.create(mesh, "peer-c", channel.InitTwoPSet)
-  let #(mesh, list_of) = crdt_sim.create(mesh, "peer-a", channel.InitSequenceCrdt)
+  let #(mesh, list_of) =
+    crdt_sim.create(mesh, "peer-a", channel.InitSequenceCrdt)
   let #(mesh, prose) = crdt_sim.create(mesh, "peer-b", channel.InitTextCrdt)
   let mesh = crdt_sim.settle(mesh)
 
@@ -1897,7 +1898,8 @@ const empty_forwardings = "\"forwardings\":[]"
 /// Six entries, chosen because the Erlang and JavaScript `Dict`
 /// implementations really do iterate them in different orders — without
 /// the projection's ordering the two targets hash different bytes.
-const fixture_forwardings = "\"forwardings\":[{\"id\":{\"replica_id\":\"peer-alpha\",\"counter\":3},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"peer-beta\",\"counter\":11},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"peer-gamma\",\"counter\":2},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"zeta\",\"counter\":1},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"delta\",\"counter\":7},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"omega\",\"counter\":5},\"left\":null,\"right\":null}]"
+const fixture_forwardings =
+  "\"forwardings\":[{\"id\":{\"replica_id\":\"peer-alpha\",\"counter\":3},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"peer-beta\",\"counter\":11},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"peer-gamma\",\"counter\":2},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"zeta\",\"counter\":1},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"delta\",\"counter\":7},\"left\":null,\"right\":null},{\"id\":{\"replica_id\":\"omega\",\"counter\":5},\"left\":null,\"right\":null}]"
 
 /// An oversize snapshot is refused on its byte length, before the parser
 /// ever sees it, and leaves the document untouched.

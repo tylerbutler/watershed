@@ -109,7 +109,8 @@ pub fn generate_single_range_test() {
 /// The formatter puts a blank line on each side of a directive line that
 /// stands between two items. The fixture has the same shape as a formatted
 /// module, so the test proves the seam collapses to one blank line.
-const whole_file_source = "//// Module documentation.
+const whole_file_source =
+  "//// Module documentation.
 ////
 //// A second line of module documentation.
 
@@ -128,7 +129,8 @@ pub fn other() {
 }
 "
 
-const whole_file_expected = "//// Module documentation.
+const whole_file_expected =
+  "//// Module documentation.
 ////
 //// A second line of module documentation.
 

@@ -19,7 +19,8 @@ import watershed/tree/types as tree_types
 import watershed/tree/undo_fixture
 import watershed/tree_kernel
 
-const reference = "\"reference\":{\"package\":\"@fluidframework/tree\",\"version\":\"3.1.0\",\"commit\":\"c3c5bf0ecd313362e83fe8a02b7d39e7e0736960\"}"
+const reference =
+  "\"reference\":{\"package\":\"@fluidframework/tree\",\"version\":\"3.1.0\",\"commit\":\"c3c5bf0ecd313362e83fe8a02b7d39e7e0736960\"}"
 
 fn manifest(cases: String) -> String {
   "{\"formatVersion\":1," <> reference <> ",\"cases\":" <> cases <> "}"
