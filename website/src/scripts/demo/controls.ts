@@ -12,6 +12,7 @@
 
 const LINK_LATENCY_MS = 1000;
 const JITTER_MS = 100;
+export const DEFAULT_PLAYBACK_SPEED = 0.5;
 
 export interface LatencyControls {
   /** Modelled per-hop latency in ms, jittered when the toggle is on. */
@@ -37,7 +38,7 @@ export function createLatencyControls(
     paceInput,
     paceOut,
     varianceToggle,
-    defaultSpeed = 1,
+    defaultSpeed = DEFAULT_PLAYBACK_SPEED,
   } = opts;
 
   let animSpeed = paceInput ? Number(paceInput.value) : defaultSpeed;

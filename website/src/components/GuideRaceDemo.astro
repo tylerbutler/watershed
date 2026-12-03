@@ -1,4 +1,6 @@
 ---
+import { DEFAULT_PLAYBACK_SPEED } from "../scripts/demo/controls";
+
 interface Props {
   notesOnly?: boolean;
 }
@@ -89,12 +91,12 @@ const clients = [
         min="0.25"
         max="2"
         step="0.25"
-        value="1"
+        value={DEFAULT_PLAYBACK_SPEED}
         data-guide-race-pace
         title="Playback only; does not affect simulated ordering."
         disabled
       />
-      <output data-guide-race-pace-out>1×</output>
+      <output data-guide-race-pace-out>{DEFAULT_PLAYBACK_SPEED}×</output>
     </label>
     <label class="gr-toggle">
       <input

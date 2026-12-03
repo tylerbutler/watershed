@@ -64,6 +64,28 @@ test("demo sequencers use water blue", { timeout: 120_000 }, async (t) => {
   }
 });
 
+test("demo playback starts at half speed and remains adjustable", { timeout: 120_000 }, async (t) => {
+  const browser = await launchBrowserTest(t);
+  const page = await browser.newPage();
+  const slider = 'input[type="range"]:not([disabled])';
+  const playback = () => page.$eval(slider, (input) => [
+    input.value,
+    input.closest("label").querySelector("output").textContent.trim(),
+  ]);
+
+  for (const path of ["/", ...demos.map(([path]) => path)]) {
+    await t.test(path, async () => {
+      const response = await page.goto(new URL(path, base).href);
+      assert.equal(response?.status(), 200);
+      await page.waitForSelector(slider);
+      assert.deepEqual(await playback(), ["0.5", "0.5×"]);
+      await page.focus(slider);
+      await page.keyboard.press("ArrowRight");
+      assert.deepEqual(await playback(), ["0.75", "0.75×"]);
+    });
+  }
+});
+
 test("dedicated demos execute compiled Gleam and converge", { timeout: 120_000 }, async (t) => {
   const browser = await launchBrowserTest(t);
 
