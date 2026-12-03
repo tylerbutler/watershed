@@ -107,7 +107,7 @@ merge rule, optimistic behaviour, and what it is best for.
 | Sets | `OR-Set`, `G-Set`, `2P-Set` | membership: re-addable, add-only, or permanent removal |
 | Sequences | `SharedSequence`, `SharedText` | ordered lists with `move`, and plain text many people type into |
 | Transforms | `JSON OT`, `SharedRichText` | one JSON document, or Quill-style rich text with formatting |
-| Coordination | `Claims`, `TaskManager`, `Ordered collection`, `Register collection`, `Pact map` | ownership, work queues, and quorum agreement |
+| Coordination | `Claims`, `TaskManager`, `FifoWorkQueue`, `Register collection`, `Pact map` | ownership, work queues, and quorum agreement |
 
 Each has matching `create_*`, `ensure_*`, mutation, read, and `subscribe_*`
 functions on both the Erlang (`watershed_beam`) and JavaScript (`watershed`)

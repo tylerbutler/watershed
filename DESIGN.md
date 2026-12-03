@@ -159,7 +159,7 @@ sections themselves get plain headings — no per-section eyebrows.
 - Astro scoped styles don't reach JS-created elements — use `:global()` for
   anything rendered from `demo.js`.
 - The demo imports the real compiled kernels from
-  `../../../build/dev/javascript/watershed/watershed/{map_kernel,pn_counter_kernel,or_map_kernel,or_set_kernel,g_set_kernel,two_p_set_kernel,claims_kernel,register_collection_kernel,ordered_collection_kernel,pact_map_kernel}.mjs`
+  `../../../build/dev/javascript/watershed/watershed/{map_kernel,pn_counter_kernel,or_map_kernel,or_set_kernel,g_set_kernel,two_p_set_kernel,claims_kernel,register_collection_kernel,fifo_work_queue_kernel,pact_map_kernel}.mjs`
   plus the runtime counter channel and lattice modules
   (`lattice_counters/{pn_counter,g_counter}`, `lattice_core/replica_id`)
   (`gleam build --target javascript` runs via `predev`/`prebuild`).
@@ -169,7 +169,7 @@ sections themselves get plain headings — no per-section eyebrows.
   640px) swaps the replica view between the shared map (gauge table), the
   shared counter, the G-counter inspection tally, the PN counter, the OR-map
   stockpile ledger, OR-set markers, G-set permanent benchmarks, 2P-set retired markers, claims, registers,
-  ordered collection, TaskManager, and pact map; all kernels stay live
+  FIFO work queue, TaskManager, and pact map; all kernels stay live
   regardless of which is shown. Counter-family pending state is a *delta*,
   annotated in magenta beside the value
   (`Δ +8 unsequenced`). The race button relabels per structure — map races
@@ -228,7 +228,7 @@ sections themselves get plain headings — no per-section eyebrows.
   by an epoch counter that makes the sequencer drop claims still in flight
   (otherwise a reset mid-flight would commit on one replica and fail to ack
   on the other).
-- The ordered collection is framed as a **task queue**: queued work prints in
+- The FIFO work queue is framed as a **task queue**: queued work prints in
   FIFO order, acquired jobs move into a held-job row with their owner (`A`/`B`),
   and add/acquire/complete/release are non-optimistic until sequenced. Its race
   reloads a one-item queue, then both clients acquire; the first SN holds the

@@ -29,7 +29,7 @@ fn channel_cases() -> List(#(channel.ChannelType, Bool)) {
     #(channel.PactMapChannel, False),
     #(channel.JsonOtChannel, False),
     #(channel.DirectoryChannel, False),
-    #(channel.OrderedCollectionChannel, False),
+    #(channel.FifoWorkQueueChannel, False),
     #(channel.SequenceChannel, True),
     #(channel.RichTextChannel, False),
     #(channel.TextChannel, True),
@@ -132,7 +132,7 @@ pub fn unsupported_create_paths_are_rejected_test() -> Nil {
     channel.InitPactMap,
     channel.InitJsonOt,
     channel.InitDirectory,
-    channel.InitOrderedCollection,
+    channel.InitFifoWorkQueue,
     channel.InitRichText,
   ]
   |> list.each(fn(init) {

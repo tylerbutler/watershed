@@ -3278,10 +3278,8 @@ fn run_typed_channel_fields_test() -> Nil {
     schema.channel_field("pn_counter")
   let pact_map_f: schema.ChannelField(FieldDocument, schema.PactMapChannel) =
     schema.channel_field("pact_map")
-  let ordered_f: schema.ChannelField(
-    FieldDocument,
-    schema.OrderedCollectionChannel,
-  ) = schema.channel_field("ordered")
+  let queue_f: schema.ChannelField(FieldDocument, schema.FifoWorkQueueChannel) =
+    schema.channel_field("work_queue")
 
   // A creates one channel of every kind and stores each typed handle.
   let assert Ok(child_map) = watershed_beam.create_map(document_a)
@@ -3319,9 +3317,9 @@ fn run_typed_channel_fields_test() -> Nil {
   let assert Ok(pact_map) = watershed_beam.create_pact_map(document_a)
   let assert Ok(Nil) =
     watershed_beam.set_pact_map_field(root_a, pact_map_f, pact_map)
-  let assert Ok(ordered) = watershed_beam.create_ordered_collection(document_a)
+  let assert Ok(queue) = watershed_beam.create_fifo_work_queue(document_a)
   let assert Ok(Nil) =
-    watershed_beam.set_ordered_collection_field(root_a, ordered_f, ordered)
+    watershed_beam.set_fifo_work_queue_field(root_a, queue_f, queue)
 
   // B resolves every kind once the handles arrive.
   expect_resolves(fn() {
@@ -3368,11 +3366,7 @@ fn run_typed_channel_fields_test() -> Nil {
     watershed_beam.resolve_pact_map_field(document_b, root_b, pact_map_f)
   })
   expect_resolves(fn() {
-    watershed_beam.resolve_ordered_collection_field(
-      document_b,
-      root_b,
-      ordered_f,
-    )
+    watershed_beam.resolve_fifo_work_queue_field(document_b, root_b, queue_f)
   })
 
   // An absent key is Ok(None), not an error.
@@ -3395,15 +3389,11 @@ fn run_typed_channel_fields_test() -> Nil {
   wait_until(50, fn() { watershed_beam.pn_counter_value(pn_counter_b) == Ok(3) })
   |> expect.to_be_true()
 
-  // An enqueue on the ordered collection is observed by B.
-  watershed_beam.ordered_add(ordered, json.string("job-1"))
-  let assert Ok(Some(ordered_b)) =
-    watershed_beam.resolve_ordered_collection_field(
-      document_b,
-      root_b,
-      ordered_f,
-    )
-  wait_until(50, fn() { watershed_beam.ordered_size(ordered_b) == Ok(1) })
+  // An enqueue on the FIFO work queue is observed by B.
+  watershed_beam.fifo_work_queue_add(queue, json.string("job-1"))
+  let assert Ok(Some(queue_b)) =
+    watershed_beam.resolve_fifo_work_queue_field(document_b, root_b, queue_f)
+  wait_until(50, fn() { watershed_beam.fifo_work_queue_size(queue_b) == Ok(1) })
   |> expect.to_be_true()
 
   watershed_beam.close(document_a)
@@ -3574,11 +3564,11 @@ fn run_narrowed_subscriptions_test() -> Nil {
     "votes",
     watershed_beam.pn_counter_handle_of(counter_a),
   )
-  let assert Ok(queue_a) = watershed_beam.create_ordered_collection(document_a)
+  let assert Ok(queue_a) = watershed_beam.create_fifo_work_queue(document_a)
   watershed_beam.set(
     watershed_beam.root(document_a),
     "jobs",
-    watershed_beam.ordered_collection_handle_of(queue_a),
+    watershed_beam.fifo_work_queue_handle_of(queue_a),
   )
   let assert Ok(pact_a) = watershed_beam.create_pact_map(document_a)
   watershed_beam.set(
@@ -3594,17 +3584,17 @@ fn run_narrowed_subscriptions_test() -> Nil {
     })
   let assert Ok(queue_b) =
     wait_until_ok(50, fn() {
-      resolve_at(document_b, "jobs", watershed_beam.resolve_ordered_collection)
+      resolve_at(document_b, "jobs", watershed_beam.resolve_fifo_work_queue)
     })
   let assert Ok(pact_b) =
     wait_until_ok(50, fn() { resolve_at(document_b, "tempo", resolve_pact_map) })
 
   let counter_events = watershed_beam.subscribe_pn_counter(counter_b)
-  let queue_events = watershed_beam.subscribe_ordered_collection(queue_b)
+  let queue_events = watershed_beam.subscribe_fifo_work_queue(queue_b)
   let pact_events = watershed_beam.subscribe_pact_map(pact_b)
 
   watershed_beam.pn_counter_update(counter_a, -3)
-  watershed_beam.ordered_add(queue_a, json.string("job1"))
+  watershed_beam.fifo_work_queue_add(queue_a, json.string("job1"))
   watershed_beam.pact_map_set(pact_a, "bpm", json.int(120))
 
   // Each `case` is exhaustive over its own kernel's event type alone, which is
@@ -3619,7 +3609,7 @@ fn run_narrowed_subscriptions_test() -> Nil {
 
   case process.receive(from: queue_events, within: 5000) {
     Ok(_event) -> Nil
-    Error(_) -> panic as "timed out waiting for an ordered-collection event"
+    Error(_) -> panic as "timed out waiting for a FIFO work queue event"
   }
 
   // The PactMap transitions are the protocol: pending on sequencing, accepted

@@ -21,9 +21,9 @@ import gleam/json.{type Json}
 import gleam/list
 
 import watershed.{
-  type Document, type OrderedCollection, type TaskManager, WatershedConfig,
+  type Document, type FifoWorkQueue, type TaskManager, WatershedConfig,
 }
-import watershed/ordered_collection_kernel.{AcquiredItem}
+import watershed/fifo_work_queue_kernel.{AcquiredItem}
 import watershed/transport_js
 
 import work_queue_lustre/document_schema
@@ -102,17 +102,17 @@ fn bootstrap(
 /// through consensus and completes it.
 fn dispatch_phase(
   document_a: Document(document_schema.Dispatch),
-  queue_a: OrderedCollection,
+  queue_a: FifoWorkQueue,
   roles_a: TaskManager,
-  queue_b: OrderedCollection,
+  queue_b: FifoWorkQueue,
   roles_b: TaskManager,
 ) -> Nil {
   log("smoke: A volunteers as dispatcher and adds a job")
   let _ = watershed.volunteer_for_task(roles_a, role)
-  watershed.ordered_add(queue_a, job("job-1"))
+  watershed.fifo_work_queue_add(queue_a, job("job-1"))
 
   use seeded <- wait_until(20, fn() {
-    watershed.ordered_queue(queue_b) == [job("job-1")]
+    watershed.fifo_work_queue_items(queue_b) == [job("job-1")]
     && watershed.task_assigned(roles_a, role)
   })
   case seeded {
@@ -121,13 +121,13 @@ fn dispatch_phase(
       log("smoke: B claims the job")
       let outcomes = transport_js.new_cell([])
       let _id =
-        watershed.ordered_acquire_with_outcome(queue_b, fn(outcome) {
+        watershed.fifo_work_queue_acquire_with_outcome(queue_b, fn(outcome) {
           transport_js.set_cell(outcomes, [outcome])
         })
       use claimed <- wait_until(20, fn() {
         case transport_js.get_cell(outcomes) {
           [AcquiredItem(acquire_id, _)] -> {
-            watershed.ordered_complete(queue_b, acquire_id)
+            watershed.fifo_work_queue_complete(queue_b, acquire_id)
             True
           }
           _ -> False
@@ -137,9 +137,9 @@ fn dispatch_phase(
         False -> fail("B's claim never resolved to AcquiredItem")
         True -> {
           use cleared <- wait_until(20, fn() {
-            watershed.ordered_size(queue_a) == Ok(0)
-            && watershed.ordered_jobs(queue_a) == []
-            && watershed.ordered_jobs(queue_b) == []
+            watershed.fifo_work_queue_size(queue_a) == Ok(0)
+            && watershed.fifo_work_queue_jobs(queue_a) == []
+            && watershed.fifo_work_queue_jobs(queue_b) == []
           })
           case cleared {
             False -> fail("the completed job never left both replicas")
@@ -156,18 +156,18 @@ fn dispatch_phase(
 /// return the job and hand over the role.
 fn kill_phase(
   document_a: Document(document_schema.Dispatch),
-  queue_a: OrderedCollection,
+  queue_a: FifoWorkQueue,
   roles_a: TaskManager,
-  queue_b: OrderedCollection,
+  queue_b: FifoWorkQueue,
   roles_b: TaskManager,
 ) -> Nil {
   log("smoke: B queues as backup; A takes a job and dies mid-work")
   let _ = watershed.volunteer_for_task(roles_b, role)
-  watershed.ordered_add(queue_a, job("job-2"))
-  let _id = watershed.ordered_acquire(queue_a)
+  watershed.fifo_work_queue_add(queue_a, job("job-2"))
+  let _id = watershed.fifo_work_queue_acquire(queue_a)
 
   use held <- wait_until(20, fn() {
-    watershed.ordered_jobs(queue_b) != []
+    watershed.fifo_work_queue_jobs(queue_b) != []
     && watershed.task_queued(roles_b, role)
   })
   case held {
@@ -181,8 +181,8 @@ fn kill_phase(
       let _ = queue_a
 
       use recovered <- wait_until(leave_poll_attempts, fn() {
-        watershed.ordered_queue(queue_b) == [job("job-2")]
-        && watershed.ordered_jobs(queue_b) == []
+        watershed.fifo_work_queue_items(queue_b) == [job("job-2")]
+        && watershed.fifo_work_queue_jobs(queue_b) == []
         && watershed.task_assigned(roles_b, role)
       })
       case recovered {
@@ -190,9 +190,13 @@ fn kill_phase(
           fail(
             "the server's leave never returned the job and the role to B "
             <> "(queue="
-            <> int.to_string(list.length(watershed.ordered_queue(queue_b)))
+            <> int.to_string(
+              list.length(watershed.fifo_work_queue_items(queue_b)),
+            )
             <> " jobs="
-            <> int.to_string(list.length(watershed.ordered_jobs(queue_b)))
+            <> int.to_string(
+              list.length(watershed.fifo_work_queue_jobs(queue_b)),
+            )
             <> " dispatcher="
             <> bool_to_string(watershed.task_assigned(roles_b, role))
             <> ")",
@@ -214,9 +218,9 @@ fn kill_phase(
 fn ensure_queue(
   document: Document(document_schema.Dispatch),
   who: String,
-  then: fn(OrderedCollection) -> Nil,
+  then: fn(FifoWorkQueue) -> Nil,
 ) -> Nil {
-  watershed.ensure_ordered_collection(
+  watershed.ensure_fifo_work_queue(
     document,
     watershed.root_typed(document),
     document_schema.queue(),

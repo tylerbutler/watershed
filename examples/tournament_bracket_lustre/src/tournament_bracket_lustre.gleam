@@ -2,7 +2,7 @@
 ////
 //// Every other example either has no arbitration story (`OrMap`, `GSet`),
 //// arbitrates by quorum (`PactMap`), or arbitrates by ordering
-//// (`OrderedCollection`). `RegisterCollection` is the one kind whose entire
+//// (`FifoWorkQueue`). `RegisterCollection` is the one kind whose entire
 //// reason to exist is **linearizable CAS per key with retained history of
 //// losers** — the atomic slot only advances to a write that knew the current
 //// atomic version, and every sequenced write is kept as a version even when

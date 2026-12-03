@@ -83,6 +83,8 @@ import watershed/counter_kernel
 @target(javascript)
 import watershed/directory_kernel
 @target(javascript)
+import watershed/fifo_work_queue_kernel
+@target(javascript)
 import watershed/g_counter_kernel
 @target(javascript)
 import watershed/g_set_kernel
@@ -106,8 +108,6 @@ import watershed/mv_register_kernel
 import watershed/or_map_kernel.{type OrMapMode, type OrMapValue}
 @target(javascript)
 import watershed/or_set_kernel
-@target(javascript)
-import watershed/ordered_collection_kernel
 @target(javascript)
 import watershed/pact_map_kernel
 @target(javascript)
@@ -249,8 +249,8 @@ pub opaque type PactMap {
 }
 
 @target(javascript)
-pub opaque type OrderedCollection {
-  OrderedCollection(runtime: runtime.Runtime, address: String)
+pub opaque type FifoWorkQueue {
+  FifoWorkQueue(runtime: runtime.Runtime, address: String)
 }
 
 @target(javascript)
@@ -1439,27 +1439,27 @@ pub fn resolve_pact_map_field(
 
 @target(javascript)
 /// Store a handle to `collection` under a typed channel field.
-pub fn set_ordered_collection_field(
+pub fn set_fifo_work_queue_field(
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.OrderedCollectionChannel),
-  collection: OrderedCollection,
+  field: ChannelField(s, schema.FifoWorkQueueChannel),
+  collection: FifoWorkQueue,
 ) -> Result(Nil, String) {
   put_channel_field(
     typed_map,
     field,
     collection.runtime,
-    ordered_collection_handle_of(collection),
+    fifo_work_queue_handle_of(collection),
   )
 }
 
 @target(javascript)
-/// Resolve the ordered collection referenced by a typed channel field.
-pub fn resolve_ordered_collection_field(
+/// Resolve the FIFO work queue referenced by a typed channel field.
+pub fn resolve_fifo_work_queue_field(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.OrderedCollectionChannel),
-) -> Result(Option(OrderedCollection), String) {
-  get_channel_field(document, typed_map, field, resolve_ordered_collection)
+  field: ChannelField(s, schema.FifoWorkQueueChannel),
+) -> Result(Option(FifoWorkQueue), String) {
+  get_channel_field(document, typed_map, field, resolve_fifo_work_queue)
 }
 
 @target(javascript)
@@ -1974,22 +1974,22 @@ pub fn ensure_pact_map(
 }
 
 @target(javascript)
-/// Make sure that an ordered collection exists under `field`.
-pub fn ensure_ordered_collection(
+/// Make sure that a FIFO work queue exists under `field`.
+pub fn ensure_fifo_work_queue(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.OrderedCollectionChannel),
-  done: fn(Result(OrderedCollection, String)) -> Nil,
+  field: ChannelField(s, schema.FifoWorkQueueChannel),
+  done: fn(Result(FifoWorkQueue, String)) -> Nil,
 ) -> Nil {
   ensure_channel(
     document,
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use collection <- result.try(create_ordered_collection(document))
-      set_ordered_collection_field(typed_map, field, collection)
+      use collection <- result.try(create_fifo_work_queue(document))
+      set_fifo_work_queue_field(typed_map, field, collection)
     },
-    fn() { resolve_ordered_collection_field(document, typed_map, field) },
+    fn() { resolve_fifo_work_queue_field(document, typed_map, field) },
     done,
   )
 }
@@ -2243,7 +2243,7 @@ pub fn subscribe_counter(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -2387,7 +2387,7 @@ pub fn subscribe_or_map(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -2467,7 +2467,7 @@ pub fn subscribe_or_set(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -2587,7 +2587,7 @@ pub fn subscribe_sequence(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
     | channel.TreeEvent(_)
@@ -2767,7 +2767,7 @@ pub fn subscribe_text(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TreeEvent(_)
@@ -2874,7 +2874,7 @@ pub fn subscribe_register_collection(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -2961,7 +2961,7 @@ pub fn subscribe_claims(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -3062,7 +3062,7 @@ pub fn subscribe_task_manager(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -3148,7 +3148,7 @@ pub fn subscribe_pn_counter(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -3229,7 +3229,7 @@ pub fn subscribe_g_counter(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -3362,7 +3362,7 @@ pub fn subscribe_lww_map(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -3452,7 +3452,7 @@ pub fn subscribe_lww_register(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -3548,7 +3548,7 @@ pub fn subscribe_pact_map(
     | channel.TaskManagerEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -3605,55 +3605,55 @@ pub fn pact_map_get_with_details(
   runtime.pact_map_get_with_details(pact_map.runtime, pact_map.address, key)
 }
 
-// ── Ordered collections ──────────────────────────────────────────────────────
+// ── fifo work queues ──────────────────────────────────────────────────────
 
 @target(javascript)
-/// Create a new ConsensusOrderedCollection channel. The detached lifecycle is
+/// Create a new FifoWorkQueue channel. The detached lifecycle is
 /// the same as for `create_map`.
-pub fn create_ordered_collection(
+pub fn create_fifo_work_queue(
   document: Document(root),
-) -> Result(OrderedCollection, String) {
-  runtime.create_ordered_collection(document.runtime)
+) -> Result(FifoWorkQueue, String) {
+  runtime.create_fifo_work_queue(document.runtime)
   |> result.map(fn(address) {
-    OrderedCollection(runtime: document.runtime, address: address)
+    FifoWorkQueue(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
-pub fn ordered_collection_handle_of(collection: OrderedCollection) -> Json {
+pub fn fifo_work_queue_handle_of(collection: FifoWorkQueue) -> Json {
   handle.encode_handle(collection.address)
 }
 
 @target(javascript)
-pub fn resolve_ordered_collection(
+pub fn resolve_fifo_work_queue(
   document: Document(root),
   value: Json,
-) -> Result(OrderedCollection, String) {
+) -> Result(FifoWorkQueue, String) {
   runtime.resolve_typed_handle(
     document.runtime,
     value,
-    channel.OrderedCollectionChannel,
+    channel.FifoWorkQueueChannel,
   )
   |> result.map(fn(address) {
-    OrderedCollection(runtime: document.runtime, address: address)
+    FifoWorkQueue(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
 /// Add `value` at the end of the collection.
-pub fn ordered_add(collection: OrderedCollection, value: Json) -> Nil {
-  runtime.ordered_add(collection.runtime, collection.address, value)
+pub fn fifo_work_queue_add(collection: FifoWorkQueue, value: Json) -> Nil {
+  runtime.fifo_work_queue_add(collection.runtime, collection.address, value)
 }
 
 @target(javascript)
 /// Acquire the head item, and return the acquire id. A later `complete` call or
 /// `release` call uses that id.
-pub fn ordered_acquire(collection: OrderedCollection) -> String {
-  runtime.ordered_acquire(collection.runtime, collection.address)
+pub fn fifo_work_queue_acquire(collection: FifoWorkQueue) -> String {
+  runtime.fifo_work_queue_acquire(collection.runtime, collection.address)
 }
 
 @target(javascript)
-/// The same as `ordered_acquire`, and the function also reports the consensus
+/// The same as `fifo_work_queue_acquire`, and the function also reports the consensus
 /// outcome of the acquire.
 ///
 /// `on_outcome` runs exactly one time. It gives `AcquiredItem` when this client
@@ -3661,11 +3661,11 @@ pub fn ordered_acquire(collection: OrderedCollection) -> String {
 /// operation sequenced. An acquire that loses emits no event, so `QueueEmpty`
 /// is the only signal that a loser receives. It gives `Aborted` when the
 /// document closes while the acquire is still in flight.
-pub fn ordered_acquire_with_outcome(
-  collection: OrderedCollection,
-  on_outcome: fn(ordered_collection_kernel.AcquireOutcome) -> Nil,
+pub fn fifo_work_queue_acquire_with_outcome(
+  collection: FifoWorkQueue,
+  on_outcome: fn(fifo_work_queue_kernel.AcquireOutcome) -> Nil,
 ) -> String {
-  runtime.ordered_acquire_with_outcome(
+  runtime.fifo_work_queue_acquire_with_outcome(
     collection.runtime,
     collection.address,
     on_outcome,
@@ -3674,50 +3674,58 @@ pub fn ordered_acquire_with_outcome(
 
 @target(javascript)
 /// Complete an acquired item, and remove it permanently.
-pub fn ordered_complete(
-  collection: OrderedCollection,
+pub fn fifo_work_queue_complete(
+  collection: FifoWorkQueue,
   acquire_id: String,
 ) -> Nil {
-  runtime.ordered_complete(collection.runtime, collection.address, acquire_id)
+  runtime.fifo_work_queue_complete(
+    collection.runtime,
+    collection.address,
+    acquire_id,
+  )
 }
 
 @target(javascript)
 /// Release an acquired item back to the collection, for another consumer.
-pub fn ordered_release(
-  collection: OrderedCollection,
+pub fn fifo_work_queue_release(
+  collection: FifoWorkQueue,
   acquire_id: String,
 ) -> Nil {
-  runtime.ordered_release(collection.runtime, collection.address, acquire_id)
+  runtime.fifo_work_queue_release(
+    collection.runtime,
+    collection.address,
+    acquire_id,
+  )
 }
 
 @target(javascript)
 /// The number of items in the collection now. The result is `Error(Nil)` when the
-/// address does not name an ordered-collection channel.
-pub fn ordered_size(collection: OrderedCollection) -> Result(Int, Nil) {
-  runtime.ordered_size(collection.runtime, collection.address)
+/// address does not name a FIFO work queue channel.
+pub fn fifo_work_queue_size(collection: FifoWorkQueue) -> Result(Int, Nil) {
+  runtime.fifo_work_queue_size(collection.runtime, collection.address)
 }
 
 @target(javascript)
 /// The values in the queue, which no client acquired yet, front first.
-pub fn ordered_queue(collection: OrderedCollection) -> List(Json) {
-  runtime.ordered_queue(collection.runtime, collection.address)
+pub fn fifo_work_queue_items(collection: FifoWorkQueue) -> List(Json) {
+  runtime.fifo_work_queue_items(collection.runtime, collection.address)
 }
 
 @target(javascript)
 /// The jobs that clients hold now, keyed by acquire id and sorted by that id.
-pub fn ordered_jobs(
-  collection: OrderedCollection,
-) -> List(#(String, ordered_collection_kernel.JobEntry)) {
-  runtime.ordered_jobs(collection.runtime, collection.address)
+pub fn fifo_work_queue_jobs(
+  collection: FifoWorkQueue,
+) -> List(#(String, fifo_work_queue_kernel.JobEntry)) {
+  runtime.fifo_work_queue_jobs(collection.runtime, collection.address)
 }
 
 @target(javascript)
-/// Register a callback for the queue events of this ordered collection. Those
+/// Register a callback for the queue events of this FIFO work queue. Those
 /// events report an item that a client added, acquired, or completed, and an
 /// item that the kernel released again after a client left.
-pub fn subscribe_ordered_collection(
-  collection: OrderedCollection,
-  handler: fn(ordered_collection_kernel.OrderedEvent) -> Nil,
+pub fn subscribe_fifo_work_queue(
+  collection: FifoWorkQueue,
+  handler: fn(fifo_work_queue_kernel.FifoWorkQueueEvent) -> Nil,
 ) -> SubscriptionToken {
   use event <- subscribe_narrowed(
     collection.runtime,
@@ -3726,7 +3734,7 @@ pub fn subscribe_ordered_collection(
   )
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
-    channel.OrderedCollectionEvent(inner) -> Some(inner)
+    channel.FifoWorkQueueEvent(inner) -> Some(inner)
     channel.MapEvent(_)
     | channel.CounterEvent(_)
     | channel.PnCounterEvent(_)
@@ -3823,7 +3831,7 @@ pub fn subscribe_json_ot(
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -3912,7 +3920,7 @@ pub fn subscribe_rich_text(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.TextEvent(_)
     | channel.TreeEvent(_)
@@ -3996,7 +4004,7 @@ pub fn subscribe_g_set(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -4091,7 +4099,7 @@ pub fn subscribe_two_p_set(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -4271,7 +4279,7 @@ pub fn subscribe_directory(
     | channel.TaskManagerEvent(_)
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -4593,7 +4601,7 @@ pub fn subscribe(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -4651,7 +4659,7 @@ fn field_change(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)
@@ -4817,7 +4825,7 @@ pub fn subscribe_mv_register(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.OrderedCollectionEvent(_)
+    | channel.FifoWorkQueueEvent(_)
     | channel.SequenceEvent(_)
     | channel.RichTextEvent(_)
     | channel.TextEvent(_)

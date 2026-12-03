@@ -8,7 +8,7 @@ Status reconciled against the repository on 2026-09-08:
 - `docs/plans/2026-08-08-pixel-canvas-demo-plan.md` — `OrMap` register mode, **shipped**
 - `docs/plans/2026-08-08-retro-board-demo-plan.md` — `OrMap` both modes + `SharedSequence` + presence, **shipped**
 - `docs/plans/2026-08-08-grocery-triptych-demo-plan.md` — `GSet` | `TwoPSet` | `OrSet`, **shipped, GT1–GT6**, `examples/grocery_triptych_lustre/`
-- `docs/plans/2026-08-08-work-queue-demo-plan.md` — `OrderedCollection` + `TaskManager`, **shipped, WQ1–WQ7**, `examples/work_queue_lustre/`
+- `docs/plans/2026-08-08-work-queue-demo-plan.md` — `FifoWorkQueue` + `TaskManager`, **shipped, WQ1–WQ7**, `examples/work_queue_lustre/`
 - `docs/plans/2026-08-08-drum-machine-demo-plan.md` — `OrSet` + `PactMap`, **shipped, DM1–DM7**
 - `docs/plans/2026-08-19-json-workspace-demo-plan.md` — `SharedDirectory` + `JsonOt` + presence, **shipped, JW1–JW7**, `examples/json_workspace_lustre/`; retired the "one site only" row's directory/JSON OT entry
 - `docs/plans/2026-08-19-rfc-room-demo-plan.md` — `SharedRichText` + `PactMap` + presence, **open**; Project Room has reusable rich-document and Quill modules, but not the RFC draft-to-publication workflow
@@ -30,7 +30,7 @@ Coverage across `examples/` and the website demos as of 2026-08-08, updated 2026
 
 | State | Kinds |
 |---|---|
-| Well demoed | `SharedMap`, typed maps, `SharedSequence`, `SharedText`, `SharedCounter`, presence, ripples, `OrSet`, `GSet`, `TwoPSet`, `OrderedCollection`, `TaskManager`, `PactMap`, `RegisterCollection`, `OrMap` (pixel canvas, retro board), `PnCounter` (clap counter), `Claims` (sudoku, release checklist), `SharedDirectory` + `JsonOt` (JSON workspace) |
+| Well demoed | `SharedMap`, typed maps, `SharedSequence`, `SharedText`, `SharedCounter`, presence, ripples, `OrSet`, `GSet`, `TwoPSet`, `FifoWorkQueue`, `TaskManager`, `PactMap`, `RegisterCollection`, `OrMap` (pixel canvas, retro board), `PnCounter` (clap counter), `Claims` (sudoku, release checklist), `SharedDirectory` + `JsonOt` (JSON workspace) |
 | Reusable example code; standalone app pending | `SharedRichText` (Project Room headless component and Quill bridge; RFC publishing room still open) |
 | Website conflict-resolution demo | `MvRegister` (shared revision slate, with typed sequenced and CRDT samples) |
 | **No demo** | none |
@@ -42,7 +42,7 @@ Coverage across `examples/` and the website demos as of 2026-08-08, updated 2026
 Both of these were mis-assumed during the brainstorm that produced this list, and both would have produced a broken plan:
 
 1. **`PactMap` is a quorum protocol, not a last-writer-wins map.** A set becomes *pending* with a frozen signoff list captured from the connected quorum, and only becomes accepted once that list drains via accept ops or membership leaves (`src/watershed/pact_map_kernel.gleam:1-5`). It is wrong for anything wanting fast uncoordinated writes, and right for "this setting changes only when the room agrees".
-2. **`TaskManager` and `OrderedCollection` are consensus primitives, not collections you store things in.** `TaskManager` is a lock queue over named roles; `OrderedCollection` is a non-optimistic FIFO job queue with `acquire`/`complete`/`release`. Neither is a card store. See the work-queue plan for the full argument.
+2. **`TaskManager` and `FifoWorkQueue` are consensus primitives, not collections you store things in.** `TaskManager` is a lock queue over named roles; `FifoWorkQueue` is a non-optimistic FIFO job queue with `acquire`/`complete`/`release`. Neither is a card store. See the work-queue plan for the full argument.
 
 ## Known gaps
 

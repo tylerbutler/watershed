@@ -971,7 +971,7 @@ fn render(state: channel.ChannelState) -> String {
     | channel.PactMapState(_)
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
-    | channel.OrderedCollectionState(_)
+    | channel.FifoWorkQueueState(_)
     | channel.RichTextState(_)
     | channel.TreeState(_) ->
       channel.type_to_string(channel.channel_type(state))

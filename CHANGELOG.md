@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** Rename `OrderedCollection` to `FifoWorkQueue` on both targets
+  and in the Lustre adapter. Use `fifo_work_queue_*` for queue operations,
+  including `fifo_work_queue_items` to read queued items. The channel and
+  operation wire tags change; old clients and saved queues are not compatible.
+
 - Add optional argument labels to SharedTree schema-authoring builders, so
   declarations can name their factory, type, element, property, and projection
   functions at call sites. Existing positional calls remain supported.

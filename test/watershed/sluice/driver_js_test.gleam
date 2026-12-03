@@ -25,7 +25,7 @@ import watershed
 @target(javascript)
 import watershed/client_id
 @target(javascript)
-import watershed/ordered_collection_kernel
+import watershed/fifo_work_queue_kernel
 @target(javascript)
 import watershed/pact_map_kernel
 @target(javascript)
@@ -1021,34 +1021,33 @@ pub fn subscribe_pact_map_observes_both_transitions_test() -> Nil {
 }
 
 @target(javascript)
-/// An ordered-collection subscriber sees a peer's append land on the queue.
-pub fn subscribe_ordered_collection_observes_a_peer_add_test() -> Nil {
+/// A FIFO work queue subscriber sees a peer's append land on the queue.
+pub fn subscribe_fifo_work_queue_observes_a_peer_add_test() -> Nil {
   let sluice =
     sluice_js.start(tenant: "default", document: "ordered-subscribe-js")
   let document_a = sluice_js.connect(sluice, "user-a")
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
-  let assert Ok(queue_a) = watershed.create_ordered_collection(document_a)
+  let assert Ok(queue_a) = watershed.create_fifo_work_queue(document_a)
   watershed.set(
     watershed.root(document_a),
     "jobs",
-    watershed.ordered_collection_handle_of(queue_a),
+    watershed.fifo_work_queue_handle_of(queue_a),
   )
   sluice_js.settle(sluice)
   let assert Ok(handle) = watershed.get(watershed.root(document_b), "jobs")
-  let assert Ok(queue_b) =
-    watershed.resolve_ordered_collection(document_b, handle)
+  let assert Ok(queue_b) = watershed.resolve_fifo_work_queue(document_b, handle)
 
   let seen = transport_js.new_cell([])
-  watershed.subscribe_ordered_collection(queue_b, fn(event) {
+  watershed.subscribe_fifo_work_queue(queue_b, fn(event) {
     transport_js.set_cell(seen, [event, ..transport_js.get_cell(seen)])
   })
-  watershed.ordered_add(queue_a, json.string("job1"))
+  watershed.fifo_work_queue_add(queue_a, json.string("job1"))
   sluice_js.settle(sluice)
 
   { !list.is_empty(transport_js.get_cell(seen)) } |> expect.to_be_true()
-  watershed.ordered_size(queue_b) |> expect.to_equal(Ok(1))
+  watershed.fifo_work_queue_size(queue_b) |> expect.to_equal(Ok(1))
 }
 
 @target(javascript)
@@ -1058,30 +1057,29 @@ pub fn subscribe_ordered_collection_observes_a_peer_add_test() -> Nil {
 /// a release surfaces as `Added(newly_added: False)` rather than a distinct
 /// event, which is the shape the work-queue demo renders "job returned to
 /// queue" from.
-pub fn subscribe_ordered_collection_observes_the_full_lifecycle_test() -> Nil {
+pub fn subscribe_fifo_work_queue_observes_the_full_lifecycle_test() -> Nil {
   let sluice =
     sluice_js.start(tenant: "default", document: "ordered-lifecycle-js")
   let document_a = sluice_js.connect(sluice, "user-a")
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
-  let assert Ok(queue_a) = watershed.create_ordered_collection(document_a)
+  let assert Ok(queue_a) = watershed.create_fifo_work_queue(document_a)
   watershed.set(
     watershed.root(document_a),
     "jobs",
-    watershed.ordered_collection_handle_of(queue_a),
+    watershed.fifo_work_queue_handle_of(queue_a),
   )
   sluice_js.settle(sluice)
   let assert Ok(handle) = watershed.get(watershed.root(document_b), "jobs")
-  let assert Ok(queue_b) =
-    watershed.resolve_ordered_collection(document_b, handle)
+  let assert Ok(queue_b) = watershed.resolve_fifo_work_queue(document_b, handle)
 
   let seen_a = transport_js.new_cell([])
-  watershed.subscribe_ordered_collection(queue_a, fn(event) {
+  watershed.subscribe_fifo_work_queue(queue_a, fn(event) {
     transport_js.set_cell(seen_a, [event, ..transport_js.get_cell(seen_a)])
   })
   let seen_b = transport_js.new_cell([])
-  watershed.subscribe_ordered_collection(queue_b, fn(event) {
+  watershed.subscribe_fifo_work_queue(queue_b, fn(event) {
     transport_js.set_cell(seen_b, [event, ..transport_js.get_cell(seen_b)])
   })
 
@@ -1089,11 +1087,11 @@ pub fn subscribe_ordered_collection_observes_the_full_lifecycle_test() -> Nil {
   let assert Some(id_a) = watershed.client_id(document_a)
   let owner = Some(client_id.to_int(id_a))
 
-  watershed.ordered_add(queue_a, job)
+  watershed.fifo_work_queue_add(queue_a, job)
   sluice_js.settle(sluice)
-  watershed.ordered_size(queue_b) |> expect.to_equal(Ok(1))
-  watershed.ordered_queue(queue_b) |> expect.to_equal([job])
-  watershed.ordered_jobs(queue_b) |> expect.to_equal([])
+  watershed.fifo_work_queue_size(queue_b) |> expect.to_equal(Ok(1))
+  watershed.fifo_work_queue_items(queue_b) |> expect.to_equal([job])
+  watershed.fifo_work_queue_jobs(queue_b) |> expect.to_equal([])
 
   let outcomes = transport_js.new_cell([])
   let on_outcome = fn(outcome) {
@@ -1101,50 +1099,50 @@ pub fn subscribe_ordered_collection_observes_the_full_lifecycle_test() -> Nil {
   }
 
   let first_acquire =
-    watershed.ordered_acquire_with_outcome(queue_a, on_outcome)
+    watershed.fifo_work_queue_acquire_with_outcome(queue_a, on_outcome)
   sluice_js.settle(sluice)
-  watershed.ordered_size(queue_b) |> expect.to_equal(Ok(0))
-  watershed.ordered_queue(queue_b) |> expect.to_equal([])
-  watershed.ordered_jobs(queue_b)
+  watershed.fifo_work_queue_size(queue_b) |> expect.to_equal(Ok(0))
+  watershed.fifo_work_queue_items(queue_b) |> expect.to_equal([])
+  watershed.fifo_work_queue_jobs(queue_b)
   |> expect.to_equal([
-    #(first_acquire, ordered_collection_kernel.JobEntry(job, owner)),
+    #(first_acquire, fifo_work_queue_kernel.JobEntry(job, owner)),
   ])
   transport_js.get_cell(outcomes)
   |> expect.to_equal([
-    ordered_collection_kernel.AcquiredItem(first_acquire, job),
+    fifo_work_queue_kernel.AcquiredItem(first_acquire, job),
   ])
 
-  watershed.ordered_release(queue_a, first_acquire)
+  watershed.fifo_work_queue_release(queue_a, first_acquire)
   sluice_js.settle(sluice)
-  watershed.ordered_size(queue_b) |> expect.to_equal(Ok(1))
-  watershed.ordered_jobs(queue_b) |> expect.to_equal([])
+  watershed.fifo_work_queue_size(queue_b) |> expect.to_equal(Ok(1))
+  watershed.fifo_work_queue_jobs(queue_b) |> expect.to_equal([])
 
-  let second_acquire = watershed.ordered_acquire(queue_a)
+  let second_acquire = watershed.fifo_work_queue_acquire(queue_a)
   sluice_js.settle(sluice)
-  watershed.ordered_complete(queue_a, second_acquire)
+  watershed.fifo_work_queue_complete(queue_a, second_acquire)
   sluice_js.settle(sluice)
-  watershed.ordered_size(queue_b) |> expect.to_equal(Ok(0))
-  watershed.ordered_queue(queue_b) |> expect.to_equal([])
-  watershed.ordered_jobs(queue_b) |> expect.to_equal([])
+  watershed.fifo_work_queue_size(queue_b) |> expect.to_equal(Ok(0))
+  watershed.fifo_work_queue_items(queue_b) |> expect.to_equal([])
+  watershed.fifo_work_queue_jobs(queue_b) |> expect.to_equal([])
 
   // An acquire that sequences against a drained queue resolves `QueueEmpty` —
   // and emits no event, which is why the outcome channel exists at all.
   let _losing_acquire =
-    watershed.ordered_acquire_with_outcome(queue_a, on_outcome)
+    watershed.fifo_work_queue_acquire_with_outcome(queue_a, on_outcome)
   sluice_js.settle(sluice)
   transport_js.get_cell(outcomes)
   |> expect.to_equal([
-    ordered_collection_kernel.QueueEmpty,
-    ordered_collection_kernel.AcquiredItem(first_acquire, job),
+    fifo_work_queue_kernel.QueueEmpty,
+    fifo_work_queue_kernel.AcquiredItem(first_acquire, job),
   ])
 
   let lifecycle = fn(local) {
     [
-      ordered_collection_kernel.Added(job, True, local),
-      ordered_collection_kernel.Acquired(job, owner, local),
-      ordered_collection_kernel.Added(job, False, local),
-      ordered_collection_kernel.Acquired(job, owner, local),
-      ordered_collection_kernel.Completed(job, local),
+      fifo_work_queue_kernel.Added(job, True, local),
+      fifo_work_queue_kernel.Acquired(job, owner, local),
+      fifo_work_queue_kernel.Added(job, False, local),
+      fifo_work_queue_kernel.Acquired(job, owner, local),
+      fifo_work_queue_kernel.Completed(job, local),
     ]
   }
   transport_js.get_cell(seen_a)

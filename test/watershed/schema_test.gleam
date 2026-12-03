@@ -110,8 +110,8 @@ pub fn pact_map_channel_field_test() -> Nil {
   schema.channel_field_key(config) |> expect.to_equal("config")
 }
 
-pub fn ordered_collection_channel_field_test() -> Nil {
-  let jobs: schema.ChannelField(Player, schema.OrderedCollectionChannel) =
+pub fn fifo_work_queue_channel_field_test() -> Nil {
+  let jobs: schema.ChannelField(Player, schema.FifoWorkQueueChannel) =
     schema.channel_field("jobs")
   schema.channel_field_key(jobs) |> expect.to_equal("jobs")
 }

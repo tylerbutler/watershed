@@ -111,7 +111,7 @@ export function createFieldNotes({ rig, prefersReducedMotion, duration }) {
     "or-map-mv-register": ["[data-or-map-mv-register-entries]", "[data-or-map-mv-register-confirmed]"],
     claims: ["[data-holder]"],
     registers: ["[data-register-atomic]", "[data-register-lww]"],
-    ordered: ["[data-ordered-queue]", "[data-ordered-jobs]"],
+    "fifo-work-queue": ["[data-fifo-work-queue-items]", "[data-fifo-work-queue-jobs]"],
     tasks: ["[data-task-assignee]", "[data-task-waiters]"],
     pact: ["[data-pact-accepted]", "[data-pact-pending]"],
   };
@@ -277,11 +277,11 @@ export function createFieldNotes({ rig, prefersReducedMotion, duration }) {
         "Registers — atomic wins, losers retained as versions. A revision files without changing the slot: watch the atomic and LWW values flash ink as the op is sequenced and applied. A write that knew the current atomic sequence wins; concurrent losers still append a version, so LWW can diverge from atomic.",
       );
     },
-    // Ordered collection is non-optimistic: adds and acquires take effect only in
+    // FIFO work queue is non-optimistic: adds and acquires take effect only in
     // server order, so the queue and held jobs flash ink as each op is sequenced.
-    ordered() {
+    "fifo-work-queue"() {
       setNote(
-        "OrderedCollection — FIFO by sequence. Adds enter the queue in server order and acquires take the front item: watch the queue and held-jobs values flash ink as each op is sequenced and applied. A racing acquire may come back empty because the earlier SN already took the front.",
+        "FifoWorkQueue — FIFO by sequence. Adds enter the queue in server order and acquires take the front item: watch the queue and held-jobs values flash ink as each op is sequenced and applied. A racing acquire may come back empty because the earlier SN already took the front.",
       );
     },
     // TaskManager is optimistic: volunteering assigns locally before the op is

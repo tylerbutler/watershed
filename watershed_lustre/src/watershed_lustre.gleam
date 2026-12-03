@@ -61,17 +61,18 @@ import watershed/presence_js
 import watershed/summary_policy
 
 import watershed.{
-  type Claims, type Document, type GCounter, type GSet, type JsonOt, type LwwMap,
-  type LwwRegister, type MvRegister, type OrMap, type OrSet,
-  type OrderedCollection, type PactMap, type PnCounter, type RegisterCollection,
-  type Ripple, type SharedCounter, type SharedDirectory, type SharedMap,
-  type SharedRichText, type SharedSequence, type SharedText, type TaskManager,
-  type TwoPSet, type TypedMap, type WatershedConfig, WatershedConfig,
+  type Claims, type Document, type FifoWorkQueue, type GCounter, type GSet,
+  type JsonOt, type LwwMap, type LwwRegister, type MvRegister, type OrMap,
+  type OrSet, type PactMap, type PnCounter, type RegisterCollection, type Ripple,
+  type SharedCounter, type SharedDirectory, type SharedMap, type SharedRichText,
+  type SharedSequence, type SharedText, type TaskManager, type TwoPSet,
+  type TypedMap, type WatershedConfig, WatershedConfig,
 }
 import watershed/claim_outcome_js
 import watershed/claims_kernel
 import watershed/counter_kernel
 import watershed/directory_kernel
+import watershed/fifo_work_queue_kernel
 import watershed/g_counter_kernel
 import watershed/g_set_kernel
 import watershed/json_ot_kernel
@@ -81,7 +82,6 @@ import watershed/map_kernel
 import watershed/mv_register_kernel
 import watershed/or_map_kernel.{type OrMapMode}
 import watershed/or_set_kernel
-import watershed/ordered_collection_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
 import watershed/register_collection_kernel
@@ -373,20 +373,20 @@ pub fn subscribe_pact_map(
   Nil
 }
 
-/// Subscribe to the queue events of an ordered collection.
-pub fn subscribe_ordered_collection(
-  collection: OrderedCollection,
-  to_msg to_msg: fn(ordered_collection_kernel.OrderedEvent) -> msg,
+/// Subscribe to the queue events of a FIFO work queue.
+pub fn subscribe_fifo_work_queue(
+  collection: FifoWorkQueue,
+  to_msg to_msg: fn(fifo_work_queue_kernel.FifoWorkQueueEvent) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
   let _ =
-    watershed.subscribe_ordered_collection(collection, fn(event) {
+    watershed.subscribe_fifo_work_queue(collection, fn(event) {
       queue_microtask(fn() { dispatch(to_msg(event)) })
     })
   Nil
 }
 
-/// Acquire the head of an ordered collection, and deliver the consensus outcome
+/// Acquire the head of a FIFO work queue, and deliver the consensus outcome
 /// as a message.
 ///
 /// The outcome is `AcquiredItem` when this client won the head. That message
@@ -398,13 +398,13 @@ pub fn subscribe_ordered_collection(
 ///
 /// The queue is not optimistic. Nothing changes until the operation sequences,
 /// so render the interval as pending.
-pub fn ordered_acquire(
-  collection: OrderedCollection,
-  to_msg to_msg: fn(ordered_collection_kernel.AcquireOutcome) -> msg,
+pub fn fifo_work_queue_acquire(
+  collection: FifoWorkQueue,
+  to_msg to_msg: fn(fifo_work_queue_kernel.AcquireOutcome) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
   let _acquire_id =
-    watershed.ordered_acquire_with_outcome(collection, fn(outcome) {
+    watershed.fifo_work_queue_acquire_with_outcome(collection, fn(outcome) {
       queue_microtask(fn() { dispatch(to_msg(outcome)) })
     })
   Nil
@@ -864,15 +864,15 @@ pub fn ensure_pact_map(
   })
 }
 
-/// Make sure that an ordered collection exists under `field`.
-pub fn ensure_ordered_collection(
+/// Make sure that a FIFO work queue exists under `field`.
+pub fn ensure_fifo_work_queue(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.OrderedCollectionChannel),
-  to_msg to_msg: fn(Result(OrderedCollection, String)) -> msg,
+  field: ChannelField(s, schema.FifoWorkQueueChannel),
+  to_msg to_msg: fn(Result(FifoWorkQueue, String)) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
-  watershed.ensure_ordered_collection(document, typed_map, field, fn(result) {
+  watershed.ensure_fifo_work_queue(document, typed_map, field, fn(result) {
     queue_microtask(fn() { dispatch(to_msg(result)) })
   })
 }

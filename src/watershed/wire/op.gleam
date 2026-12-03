@@ -38,6 +38,7 @@ import watershed/channel
 import watershed/claims_kernel.{type ClaimOperation, Claim}
 import watershed/counter_kernel.{type CounterOperation, Increment}
 import watershed/directory_kernel.{type DirectoryOperation}
+import watershed/fifo_work_queue_kernel.{type FifoWorkQueueOperation}
 import watershed/fluid_ids
 import watershed/g_counter_kernel.{type GCounterOperation}
 import watershed/g_set_kernel.{type GSetOperation}
@@ -51,7 +52,6 @@ import watershed/mv_register_kernel.{type MvRegisterOperation}
 import watershed/or_map_kernel.{type OrMapOperation}
 import watershed/or_map_set_leaf
 import watershed/or_set_kernel.{type OrSetOperation}
-import watershed/ordered_collection_kernel.{type OrderedOperation}
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel.{type PnCounterOperation}
 import watershed/register_collection_kernel.{type WriteOperation, Write}
@@ -534,8 +534,8 @@ pub fn encode_channel_operation(
       Ok(encode_directory_operation(operation, message_id))
     channel.PactMapOperation(operation) ->
       Ok(encode_pact_map_operation(operation))
-    channel.OrderedCollectionOperation(operation) ->
-      Ok(encode_ordered_operation(operation))
+    channel.FifoWorkQueueOperation(operation) ->
+      Ok(encode_fifo_work_queue_operation(operation))
     channel.SequenceOperation(operation) ->
       Ok(encode_sequence_operation(operation))
     channel.RichTextOperation(operation) ->
@@ -605,10 +605,10 @@ pub fn channel_operation_decoder(
     channel.DirectoryChannel -> Ok(directory_operation_decoder())
     channel.PactMapChannel ->
       Ok(pact_map_operation_decoder() |> decode.map(channel.PactMapOperation))
-    channel.OrderedCollectionChannel ->
+    channel.FifoWorkQueueChannel ->
       Ok(
-        ordered_operation_decoder()
-        |> decode.map(channel.OrderedCollectionOperation),
+        fifo_work_queue_operation_decoder()
+        |> decode.map(channel.FifoWorkQueueOperation),
       )
     channel.SequenceChannel ->
       Ok(sequence_operation_decoder() |> decode.map(channel.SequenceOperation))
@@ -1442,70 +1442,78 @@ fn pact_map_value_decoder() -> Decoder(option.Option(Json)) {
   }
 }
 
-/// The routed Fluid container envelope around an ordered-collection
+/// The routed Fluid container envelope around a FIFO work queue
 /// operation.
-pub fn encode_ordered_envelope(
+pub fn encode_fifo_work_queue_envelope(
   address: String,
-  operation: OrderedOperation,
+  operation: FifoWorkQueueOperation,
 ) -> Result(Json, fluid_container.ContainerError) {
-  encode_channel_envelope(
-    address,
-    channel.OrderedCollectionOperation(operation),
-  )
+  encode_channel_envelope(address, channel.FifoWorkQueueOperation(operation))
 }
 
-pub fn encode_ordered_operation(operation: OrderedOperation) -> Json {
+pub fn encode_fifo_work_queue_operation(
+  operation: FifoWorkQueueOperation,
+) -> Json {
   case operation {
-    ordered_collection_kernel.Add(value) ->
-      json.object([#("type", json.string("orderedAdd")), #("value", value)])
-    ordered_collection_kernel.Acquire(acquire_id) ->
+    fifo_work_queue_kernel.Add(value) ->
       json.object([
-        #("type", json.string("orderedAcquire")),
+        #("type", json.string("fifoWorkQueueAdd")),
+        #("value", value),
+      ])
+    fifo_work_queue_kernel.Acquire(acquire_id) ->
+      json.object([
+        #("type", json.string("fifoWorkQueueAcquire")),
         #("acquireId", json.string(acquire_id)),
       ])
-    ordered_collection_kernel.Complete(acquire_id) ->
+    fifo_work_queue_kernel.Complete(acquire_id) ->
       json.object([
-        #("type", json.string("orderedComplete")),
+        #("type", json.string("fifoWorkQueueComplete")),
         #("acquireId", json.string(acquire_id)),
       ])
-    ordered_collection_kernel.Release(acquire_id) ->
+    fifo_work_queue_kernel.Release(acquire_id) ->
       json.object([
-        #("type", json.string("orderedRelease")),
+        #("type", json.string("fifoWorkQueueRelease")),
         #("acquireId", json.string(acquire_id)),
       ])
   }
 }
 
-pub fn decode_ordered_envelope(
+pub fn decode_fifo_work_queue_envelope(
   contents: Dynamic,
-) -> Result(#(String, OrderedOperation), List(decode.DecodeError)) {
-  decode.run(contents, ordered_envelope_decoder())
+) -> Result(#(String, FifoWorkQueueOperation), List(decode.DecodeError)) {
+  decode.run(contents, fifo_work_queue_envelope_decoder())
 }
 
-pub fn ordered_envelope_decoder() -> Decoder(#(String, OrderedOperation)) {
-  routed_operation_decoder(ordered_operation_decoder())
+pub fn fifo_work_queue_envelope_decoder() -> Decoder(
+  #(String, FifoWorkQueueOperation),
+) {
+  routed_operation_decoder(fifo_work_queue_operation_decoder())
 }
 
-pub fn ordered_operation_decoder() -> Decoder(OrderedOperation) {
+pub fn fifo_work_queue_operation_decoder() -> Decoder(FifoWorkQueueOperation) {
   use operation_type <- decode.field("type", decode.string)
   case operation_type {
-    "orderedAdd" -> {
+    "fifoWorkQueueAdd" -> {
       use value <- decode.field("value", wire.json_value_decoder())
-      decode.success(ordered_collection_kernel.Add(value))
+      decode.success(fifo_work_queue_kernel.Add(value))
     }
-    "orderedAcquire" -> {
+    "fifoWorkQueueAcquire" -> {
       use acquire_id <- decode.field("acquireId", decode.string)
-      decode.success(ordered_collection_kernel.Acquire(acquire_id))
+      decode.success(fifo_work_queue_kernel.Acquire(acquire_id))
     }
-    "orderedComplete" -> {
+    "fifoWorkQueueComplete" -> {
       use acquire_id <- decode.field("acquireId", decode.string)
-      decode.success(ordered_collection_kernel.Complete(acquire_id))
+      decode.success(fifo_work_queue_kernel.Complete(acquire_id))
     }
-    "orderedRelease" -> {
+    "fifoWorkQueueRelease" -> {
       use acquire_id <- decode.field("acquireId", decode.string)
-      decode.success(ordered_collection_kernel.Release(acquire_id))
+      decode.success(fifo_work_queue_kernel.Release(acquire_id))
     }
-    _ -> decode.failure(ordered_collection_kernel.Acquire(""), "OrderedOp")
+    _ ->
+      decode.failure(
+        fifo_work_queue_kernel.Acquire(""),
+        "FifoWorkQueueOperation",
+      )
   }
 }
 

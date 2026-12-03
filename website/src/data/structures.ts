@@ -455,9 +455,9 @@ const coordination: Structure[] = [
     ],
   },
   {
-    id: "ordered",
-    name: "OrderedCollection",
-    module: "ordered_collection_kernel",
+    id: "fifo-work-queue",
+    name: "FifoWorkQueue",
+    module: "fifo_work_queue_kernel",
     kind: "DDS",
     onHomepage: true,
     tagline: "A shared queue where the first client to grab an item holds it.",
@@ -465,7 +465,7 @@ const coordination: Structure[] = [
     optimistic: "queue changes stay hidden until the server confirms them",
     summary: "the queue and who holds what reload intact",
     how: [
-      "An ordered collection is a shared FIFO queue. Items are added, and clients acquire (dequeue) them; add, acquire, complete, and release are non-optimistic and resolve strictly in sequence order.",
+      "Clients add items to the shared queue and acquire them from the front. Adds, acquires, completions, and releases apply only when sequenced.",
       "When two clients race to acquire the same item, the first sequenced acquire holds it and the second resolves empty. The server order is the sole arbiter, so an item is never double-held.",
     ],
     useCases: [

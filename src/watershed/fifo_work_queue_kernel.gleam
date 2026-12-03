@@ -13,8 +13,8 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 
-pub type OrderedState {
-  OrderedState(
+pub type FifoWorkQueueState {
+  FifoWorkQueueState(
     /// FIFO queue. The head is the front, which is the next item to remove.
     queue: List(Json),
     /// acquireId to held item. The owner is the client id that acquired the
@@ -27,14 +27,14 @@ pub type JobEntry {
   JobEntry(value: Json, owner: Option(Int))
 }
 
-pub type OrderedOperation {
+pub type FifoWorkQueueOperation {
   Add(value: Json)
   Acquire(acquire_id: String)
   Complete(acquire_id: String)
   Release(acquire_id: String)
 }
 
-pub type OrderedEvent {
+pub type FifoWorkQueueEvent {
   /// `newly_added` separates a new add from a release that returns an item to
   /// the queue.
   Added(value: Json, newly_added: Bool, local: Bool)
@@ -54,93 +54,93 @@ pub type AcquireOutcome {
   Aborted
 }
 
-pub fn new() -> OrderedState {
-  OrderedState(queue: [], jobs: dict.new())
+pub fn new() -> FifoWorkQueueState {
+  FifoWorkQueueState(queue: [], jobs: dict.new())
 }
 
 pub fn from_summary(
   queue: List(Json),
   jobs: List(#(String, JobEntry)),
-) -> OrderedState {
-  OrderedState(queue: queue, jobs: jobs_to_dict(jobs))
+) -> FifoWorkQueueState {
+  FifoWorkQueueState(queue: queue, jobs: jobs_to_dict(jobs))
 }
 
-pub fn summary_queue(state: OrderedState) -> List(Json) {
+pub fn summary_queue(state: FifoWorkQueueState) -> List(Json) {
   state.queue
 }
 
-pub fn summary_jobs(state: OrderedState) -> List(#(String, JobEntry)) {
+pub fn summary_jobs(state: FifoWorkQueueState) -> List(#(String, JobEntry)) {
   sorted_jobs(state)
 }
 
-pub fn size(state: OrderedState) -> Int {
+pub fn size(state: FifoWorkQueueState) -> Int {
   list.length(state.queue)
 }
 
-pub fn add(_state: OrderedState, value: Json) -> OrderedOperation {
+pub fn add(_state: FifoWorkQueueState, value: Json) -> FifoWorkQueueOperation {
   Add(value)
 }
 
-pub fn acquire(acquire_id: String) -> OrderedOperation {
+pub fn acquire(acquire_id: String) -> FifoWorkQueueOperation {
   Acquire(acquire_id)
 }
 
-pub fn complete(acquire_id: String) -> OrderedOperation {
+pub fn complete(acquire_id: String) -> FifoWorkQueueOperation {
   Complete(acquire_id)
 }
 
-pub fn release(acquire_id: String) -> OrderedOperation {
+pub fn release(acquire_id: String) -> FifoWorkQueueOperation {
   Release(acquire_id)
 }
 
 pub fn add_detached(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   value: Json,
-) -> #(OrderedState, List(OrderedEvent)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent)) {
   apply_add_core(state, value, True, True)
 }
 
 pub fn acquire_detached(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   acquire_id: String,
-) -> #(OrderedState, List(OrderedEvent), AcquireOutcome) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent), AcquireOutcome) {
   ack_local_acquire(state, acquire_id, None)
 }
 
 pub fn apply_add(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   value: Json,
-) -> #(OrderedState, List(OrderedEvent)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent)) {
   apply_add_core(state, value, True, False)
 }
 
 pub fn apply_acquire(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   acquire_id: String,
   author: Option(Int),
-) -> #(OrderedState, List(OrderedEvent), Option(Json)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent), Option(Json)) {
   apply_acquire_core(state, acquire_id, author, False)
 }
 
 pub fn apply_complete(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   acquire_id: String,
-) -> #(OrderedState, List(OrderedEvent)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent)) {
   apply_complete_core(state, acquire_id, False)
 }
 
 pub fn apply_release(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   acquire_id: String,
-) -> #(OrderedState, List(OrderedEvent)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent)) {
   apply_release_core(state, acquire_id, False)
 }
 
 pub fn apply_remote(
-  state: OrderedState,
-  operation: OrderedOperation,
+  state: FifoWorkQueueState,
+  operation: FifoWorkQueueOperation,
   author: Int,
-) -> #(OrderedState, List(OrderedEvent)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent)) {
   case operation {
     Add(value) -> apply_add_core(state, value, True, False)
     Acquire(acquire_id) -> {
@@ -154,10 +154,10 @@ pub fn apply_remote(
 }
 
 pub fn ack_local(
-  state: OrderedState,
-  operation: OrderedOperation,
+  state: FifoWorkQueueState,
+  operation: FifoWorkQueueOperation,
   author: Int,
-) -> #(OrderedState, List(OrderedEvent), Option(AcquireOutcome)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent), Option(AcquireOutcome)) {
   case operation {
     Add(value) -> {
       let #(state, events) = apply_add_core(state, value, True, True)
@@ -180,10 +180,10 @@ pub fn ack_local(
 }
 
 pub fn ack_local_acquire(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   acquire_id: String,
   author: Option(Int),
-) -> #(OrderedState, List(OrderedEvent), AcquireOutcome) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent), AcquireOutcome) {
   let #(state, events, value) =
     apply_acquire_core(state, acquire_id, author, True)
   let outcome = case value {
@@ -194,9 +194,9 @@ pub fn ack_local_acquire(
 }
 
 pub fn remove_client(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   owner: Option(Int),
-) -> #(OrderedState, List(OrderedEvent)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent)) {
   let #(jobs, returned_values) =
     sorted_jobs(state)
     |> list.fold(#(state.jobs, []), fn(acc, entry) {
@@ -215,13 +215,13 @@ pub fn remove_client(
   let events =
     returned_values
     |> list.map(fn(value) { Added(value, False, False) })
-  #(OrderedState(queue: queue, jobs: jobs), events)
+  #(FifoWorkQueueState(queue: queue, jobs: jobs), events)
 }
 
 pub fn on_disconnect_notify(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   owner: Option(Int),
-) -> List(OrderedEvent) {
+) -> List(FifoWorkQueueEvent) {
   sorted_jobs(state)
   |> list.filter_map(fn(entry) {
     let #(_, JobEntry(value, job_owner)) = entry
@@ -233,40 +233,41 @@ pub fn on_disconnect_notify(
 }
 
 pub fn rollback(
-  state: OrderedState,
-  _operation: OrderedOperation,
-) -> #(OrderedState, AcquireOutcome) {
+  state: FifoWorkQueueState,
+  _operation: FifoWorkQueueOperation,
+) -> #(FifoWorkQueueState, AcquireOutcome) {
   #(state, QueueEmpty)
 }
 
 pub fn apply_stashed_operation(
-  state: OrderedState,
-  operation: OrderedOperation,
-) -> #(OrderedState, OrderedOperation) {
+  state: FifoWorkQueueState,
+  operation: FifoWorkQueueOperation,
+) -> #(FifoWorkQueueState, FifoWorkQueueOperation) {
   #(state, operation)
 }
 
 fn apply_add_core(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   value: Json,
   newly_added: Bool,
   local: Bool,
-) -> #(OrderedState, List(OrderedEvent)) {
-  let state = OrderedState(..state, queue: list.append(state.queue, [value]))
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent)) {
+  let state =
+    FifoWorkQueueState(..state, queue: list.append(state.queue, [value]))
   #(state, [Added(value, newly_added, local)])
 }
 
 fn apply_acquire_core(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   acquire_id: String,
   author: Option(Int),
   local: Bool,
-) -> #(OrderedState, List(OrderedEvent), Option(Json)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent), Option(Json)) {
   case state.queue {
     [] -> #(state, [], None)
     [value, ..rest] -> {
       let state =
-        OrderedState(
+        FifoWorkQueueState(
           queue: rest,
           jobs: dict.insert(state.jobs, acquire_id, JobEntry(value, author)),
         )
@@ -276,36 +277,36 @@ fn apply_acquire_core(
 }
 
 fn apply_complete_core(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   acquire_id: String,
   local: Bool,
-) -> #(OrderedState, List(OrderedEvent)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent)) {
   case dict.get(state.jobs, acquire_id) {
     Error(_) -> #(state, [])
     Ok(JobEntry(value, _)) -> {
       let state =
-        OrderedState(..state, jobs: dict.delete(state.jobs, acquire_id))
+        FifoWorkQueueState(..state, jobs: dict.delete(state.jobs, acquire_id))
       #(state, [Completed(value, local)])
     }
   }
 }
 
 fn apply_release_core(
-  state: OrderedState,
+  state: FifoWorkQueueState,
   acquire_id: String,
   local: Bool,
-) -> #(OrderedState, List(OrderedEvent)) {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent)) {
   case dict.get(state.jobs, acquire_id) {
     Error(_) -> #(state, [])
     Ok(JobEntry(value, _)) -> {
       let state =
-        OrderedState(..state, jobs: dict.delete(state.jobs, acquire_id))
+        FifoWorkQueueState(..state, jobs: dict.delete(state.jobs, acquire_id))
       apply_add_core(state, value, False, local)
     }
   }
 }
 
-fn sorted_jobs(state: OrderedState) -> List(#(String, JobEntry)) {
+fn sorted_jobs(state: FifoWorkQueueState) -> List(#(String, JobEntry)) {
   dict.to_list(state.jobs)
   |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
 }

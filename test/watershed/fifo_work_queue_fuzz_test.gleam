@@ -1,15 +1,15 @@
-//// Fuzz coverage for the ordered collection kernel. The model exercises the
+//// Fuzz coverage for the FIFO work queue kernel. The model exercises the
 //// consensus-harness extensions: local acquire reactions emit complete/release,
 //// and disconnects sequence membership leaves that re-release held jobs.
 
 import gleam/json
 import gleam/list
 import test_support/expect
+import watershed/fuzz/fifo_work_queue_model.{
+  CommandAcquire, CommandAdd, CompleteAfterAcquire, ReleaseAfterAcquire,
+}
 import watershed/fuzz/kernel_fuzz.{
   AddClient, ClientOperation, Deliver, Disconnect, Sequence, Synchronize,
-}
-import watershed/fuzz/ordered_collection_model.{
-  CommandAcquire, CommandAdd, CompleteAfterAcquire, ReleaseAfterAcquire,
 }
 import watershed/fuzz/script_gen
 
@@ -25,7 +25,7 @@ fn weights() -> script_gen.Weights {
 }
 
 pub fn converges_and_matches_oracle_test() -> Nil {
-  let model = ordered_collection_model.model()
+  let model = fifo_work_queue_model.model()
   kernel_fuzz.run(
     model,
     kernel_fuzz.config_from_environment(),
@@ -42,7 +42,7 @@ pub fn acquire_complete_reaction_converges_test() -> Nil {
     Synchronize,
   ]
   kernel_fuzz.try_run_script(
-    ordered_collection_model.model(),
+    fifo_work_queue_model.model(),
     client_count,
     script,
   )
@@ -59,7 +59,7 @@ pub fn acquire_release_reaction_returns_item_test() -> Nil {
     Synchronize,
   ]
   kernel_fuzz.try_run_script(
-    ordered_collection_model.model(),
+    fifo_work_queue_model.model(),
     client_count,
     script,
   )
@@ -79,7 +79,7 @@ pub fn disconnect_rereleases_held_item_test() -> Nil {
     Synchronize,
   ]
   kernel_fuzz.try_run_script(
-    ordered_collection_model.model(),
+    fifo_work_queue_model.model(),
     client_count,
     script,
   )
@@ -95,7 +95,7 @@ pub fn add_client_summary_round_trip_preserves_observed_state_test() -> Nil {
     Synchronize,
   ]
   kernel_fuzz.try_run_script(
-    ordered_collection_model.model(),
+    fifo_work_queue_model.model(),
     client_count,
     script,
   )
@@ -103,7 +103,7 @@ pub fn add_client_summary_round_trip_preserves_observed_state_test() -> Nil {
 }
 
 pub fn operation_json_round_trips_test() -> Nil {
-  let model = ordered_collection_model.model()
+  let model = fifo_work_queue_model.model()
   [
     CommandAdd(1, 1001),
     CommandAcquire(2, "1:2", CompleteAfterAcquire),

@@ -9,9 +9,9 @@ import test_support/expect
 @target(javascript)
 import watershed
 @target(javascript)
-import watershed/map_kernel
+import watershed/fifo_work_queue_kernel
 @target(javascript)
-import watershed/ordered_collection_kernel
+import watershed/map_kernel
 @target(javascript)
 import watershed/runtime
 @target(javascript)
@@ -289,9 +289,9 @@ pub fn throwing_pact_observer_cannot_skip_outbound_signoffs_test() -> Nil {
 pub fn immediate_acquire_callback_cannot_resurrect_a_closed_runtime_test() -> Nil {
   let #(owner, callbacks, _) = manual_runtime(fn(_) { Nil })
   callbacks.on_event("connect_document_success", connected(0))
-  let assert Ok(address) = runtime.create_ordered_collection(owner)
+  let assert Ok(address) = runtime.create_fifo_work_queue(owner)
   let _id =
-    runtime.ordered_acquire_with_outcome(owner, address, fn(_) {
+    runtime.fifo_work_queue_acquire_with_outcome(owner, address, fn(_) {
       runtime.close(owner)
     })
   runtime.diagnostics(owner).phase |> expect.to_equal("failed: runtime closed")
@@ -303,16 +303,16 @@ pub fn aborting_waiters_commits_terminal_state_before_callbacks_test() -> Nil {
   let sluice = sluice_js.start(tenant: "default", document: "abort-waiters")
   let document = sluice_js.connect(sluice, "a")
   sluice_js.settle(sluice)
-  let assert Ok(queue) = watershed.create_ordered_collection(document)
+  let assert Ok(queue) = watershed.create_fifo_work_queue(document)
   watershed.set(
     watershed.root(document),
     "queue",
-    watershed.ordered_collection_handle_of(queue),
+    watershed.fifo_work_queue_handle_of(queue),
   )
   sluice_js.settle(sluice)
   let calls = transport_js.new_cell([])
   let _first =
-    watershed.ordered_acquire_with_outcome(queue, fn(outcome) {
+    watershed.fifo_work_queue_acquire_with_outcome(queue, fn(outcome) {
       transport_js.set_cell(calls, [outcome, ..transport_js.get_cell(calls)])
       case transport_js.get_cell(calls) {
         [_] -> watershed.close(document)
@@ -320,12 +320,12 @@ pub fn aborting_waiters_commits_terminal_state_before_callbacks_test() -> Nil {
       }
     })
   let _second =
-    watershed.ordered_acquire_with_outcome(queue, fn(_) {
+    watershed.fifo_work_queue_acquire_with_outcome(queue, fn(_) {
       panic as "outcome fault"
     })
   watershed.close(document)
   transport_js.get_cell(calls)
-  |> expect.to_equal([ordered_collection_kernel.Aborted])
+  |> expect.to_equal([fifo_work_queue_kernel.Aborted])
   count() |> expect.to_equal(1)
   runtime.diagnostics(watershed.runtime_of(document)).phase
   |> expect.to_equal("failed: runtime closed")
@@ -336,17 +336,17 @@ pub fn resolved_waiters_are_removed_before_a_callback_closes_the_document_test()
   let sluice = sluice_js.start(tenant: "default", document: "resolved-waiter")
   let document = sluice_js.connect(sluice, "a")
   sluice_js.settle(sluice)
-  let assert Ok(queue) = watershed.create_ordered_collection(document)
+  let assert Ok(queue) = watershed.create_fifo_work_queue(document)
   watershed.set(
     watershed.root(document),
     "queue",
-    watershed.ordered_collection_handle_of(queue),
+    watershed.fifo_work_queue_handle_of(queue),
   )
-  watershed.ordered_add(queue, json.string("job"))
+  watershed.fifo_work_queue_add(queue, json.string("job"))
   sluice_js.settle(sluice)
   let calls = transport_js.new_cell([])
   let _id =
-    watershed.ordered_acquire_with_outcome(queue, fn(outcome) {
+    watershed.fifo_work_queue_acquire_with_outcome(queue, fn(outcome) {
       transport_js.set_cell(calls, [outcome, ..transport_js.get_cell(calls)])
       case transport_js.get_cell(calls) {
         [_] -> watershed.close(document)
@@ -354,7 +354,7 @@ pub fn resolved_waiters_are_removed_before_a_callback_closes_the_document_test()
       }
     })
   sluice_js.settle(sluice)
-  let assert [ordered_collection_kernel.AcquiredItem(_, _)] =
+  let assert [fifo_work_queue_kernel.AcquiredItem(_, _)] =
     transport_js.get_cell(calls)
   runtime.diagnostics(watershed.runtime_of(document)).phase
   |> expect.to_equal("failed: runtime closed")

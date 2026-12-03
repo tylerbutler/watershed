@@ -121,7 +121,7 @@ export const examples: Example[] = [
     group: "conflicts",
     summary:
       "A job-dispatch board whose columns are consensus queues and locks rather than collaborative card lists.",
-    structures: ["OrderedCollection", "TaskManager", "SharedSequence"],
+    structures: ["FifoWorkQueue", "TaskManager", "SharedSequence"],
     payoff:
       "One worker wins each claim, and queued work plus dispatcher ownership recover when a client dies.",
   },

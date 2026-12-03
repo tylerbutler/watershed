@@ -17,7 +17,7 @@ import { gSetKernel } from "./demo/generated-runtime.ts";
 import { twoPSetKernel } from "./demo/generated-runtime.ts";
 import { claimsKernel } from "./demo/generated-runtime.ts";
 import { registerKernel } from "./demo/generated-runtime.ts";
-import { orderedKernel } from "./demo/generated-runtime.ts";
+import { fifoWorkQueueKernel } from "./demo/generated-runtime.ts";
 import { taskManagerKernel } from "./demo/generated-runtime.ts";
 import { pactKernel } from "./demo/generated-runtime.ts";
 import { websiteRuntime } from "./demo/generated-runtime.ts";
@@ -64,7 +64,7 @@ type DdsId =
   | "twopset"
   | "claims"
   | "registers"
-  | "ordered"
+  | "fifo-work-queue"
   | "tasks"
   | "pact";
 type OrMapMode = "tally" | "set";
@@ -108,7 +108,7 @@ type OperationByDds = {
   twopset: twoPSetKernel.TwoPSetOperation$;
   claims: claimsKernel.ClaimOperation$;
   registers: registerKernel.WriteOperation$;
-  ordered: orderedKernel.OrderedOperation$;
+  "fifo-work-queue": fifoWorkQueueKernel.FifoWorkQueueOperation$;
   tasks: TaskDemoOperation;
   pact: pactKernel.PactMapOperation$;
 };
@@ -151,7 +151,7 @@ interface DemoClient extends SeqClient {
   twopset: ResultValue<ReturnType<typeof twoPSetKernel.from_summary>>;
   claims: ReturnType<typeof claimsBaseline>;
   registers: ReturnType<typeof registersBaseline>;
-  ordered: ReturnType<typeof orderedBaseline>;
+  fifoWorkQueue: ReturnType<typeof fifoWorkQueueBaseline>;
   taskmanager: ReturnType<typeof taskManagerBaseline>;
   pact: ReturnType<typeof pactBaseline>;
   el: HTMLElement;
@@ -175,7 +175,7 @@ const DDS_IDS: readonly DdsId[] = [
   "twopset",
   "claims",
   "registers",
-  "ordered",
+  "fifo-work-queue",
   "tasks",
   "pact",
 ];
@@ -553,8 +553,8 @@ const REGISTER_VALUES: Record<ClientId, string> = {
   b: "B revision",
   c: "C revision",
 };
-const ORDERED_BASELINE = ["grade-stakes", "pump-check"] as const;
-const ORDERED_ADDS = ["silt-sample", "crest-photo", "gate-oiling"] as const;
+const FIFO_WORK_QUEUE_BASELINE = ["grade-stakes", "pump-check"] as const;
+const FIFO_WORK_QUEUE_ADDS = ["silt-sample", "crest-photo", "gate-oiling"] as const;
 const TASKS = ["sluice-inspection", "pump-watch", "crest-walk"] as const;
 const TASK_BASELINE: Array<[string, number[]]> = [
   ["sluice-inspection", [1]],
@@ -583,10 +583,10 @@ function registersBaseline(): registerKernel.RegisterState$ {
   );
 }
 
-function orderedBaseline(
-  items: readonly string[] = ORDERED_BASELINE,
-): orderedKernel.OrderedState$ {
-  return orderedKernel.from_summary(
+function fifoWorkQueueBaseline(
+  items: readonly string[] = FIFO_WORK_QUEUE_BASELINE,
+): fifoWorkQueueKernel.FifoWorkQueueState$ {
+  return fifoWorkQueueKernel.from_summary(
     toList(items.map((item) => json.string(item))),
     toList([]),
   );
@@ -763,12 +763,12 @@ function describeOp({ ddsId, op }: OperationEnvelope): string {
   if (ddsId === "registers") {
     return `revise ${op.key} → ${JSON.parse(json.to_string(op.value))} (ref ${op.reference_sequence_number})`;
   }
-  if (ddsId === "ordered") {
-    if (op instanceof orderedKernel.Add) {
+  if (ddsId === "fifo-work-queue") {
+    if (op instanceof fifoWorkQueueKernel.Add) {
       return `queue ${JSON.parse(json.to_string(op.value))}`;
     }
-    if (op instanceof orderedKernel.Acquire) return `acquire ${op.acquire_id}`;
-    if (op instanceof orderedKernel.Complete) return `complete ${op.acquire_id}`;
+    if (op instanceof fifoWorkQueueKernel.Acquire) return `acquire ${op.acquire_id}`;
+    if (op instanceof fifoWorkQueueKernel.Complete) return `complete ${op.acquire_id}`;
     return `release ${op.acquire_id}`;
   }
   if (ddsId === "tasks") {
@@ -899,7 +899,7 @@ export function initDemo(): void {
       twopset,
       claims: claimsBaseline(),
       registers: registersBaseline(),
-      ordered: orderedBaseline(),
+      fifoWorkQueue: fifoWorkQueueBaseline(),
       taskmanager: taskManagerBaseline(),
       pact: pactBaseline(),
       el: required<HTMLElement>(rig, `[data-client="${id}"]`),
@@ -947,7 +947,7 @@ export function initDemo(): void {
     "or-map-mv-register",
     "claims",
     "registers",
-    "ordered",
+    "fifo-work-queue",
     "tasks",
     "pact",
   ]);
@@ -1002,17 +1002,17 @@ export function initDemo(): void {
   let claimsEpoch = 0; // bumped by reset so in-flight claims are dropped
   let twoPSetEpoch = 0; // 2P-set reset reloads because tombstones cannot shrink
   let registersEpoch = 0; // same guard for out-of-band register-sheet reset
-  let orderedEpoch = 0; // ordered-collection resets also drop in-flight ops
+  let fifoWorkQueueEpoch = 0; // FIFO work queue resets also drop in-flight ops
   let taskEpoch = 0; // task-manager resets drop outstanding queue ops
   let pactEpoch = 0; // pact-map resets drop outstanding proposals/accepts
-  let orderedAcquireSerial = 0;
-  let orderedAddSerial = 0;
+  let fifoWorkQueueAcquireSerial = 0;
+  let fifoWorkQueueAddSerial = 0;
   let taskMessageSerial = 0;
   const claimNotes: Record<ClientId, Record<string, string>> = { a: {}, b: {}, c: {} }; // per-slot margin notes (lost, refused)
   const registerNotes: Record<ClientId, Record<string, string>> = { a: {}, b: {}, c: {} };
   const registerPending: Record<ClientId, Set<string>> = { a: new Set(), b: new Set(), c: new Set() };
-  const orderedNotes: Record<ClientId, string> = { a: "", b: "", c: "" };
-  const orderedPending: Record<ClientId, Set<string>> = { a: new Set(), b: new Set(), c: new Set() };
+  const fifoWorkQueueNotes: Record<ClientId, string> = { a: "", b: "", c: "" };
+  const fifoWorkQueuePending: Record<ClientId, Set<string>> = { a: new Set(), b: new Set(), c: new Set() };
   const taskNotes: Record<ClientId, Record<string, string>> = { a: {}, b: {}, c: {} };
   const pactNotes: Record<ClientId, Record<string, string>> = { a: {}, b: {}, c: {} };
   const pactPending: Record<ClientId, Set<string>> = { a: new Set(), b: new Set(), c: new Set() };
@@ -1514,15 +1514,15 @@ export function initDemo(): void {
     }
   }
 
-  function orderedQueue(state: orderedKernel.OrderedState$): string[] {
-    return orderedKernel
+  function fifoWorkQueueItems(state: fifoWorkQueueKernel.FifoWorkQueueState$): string[] {
+    return fifoWorkQueueKernel
       .summary_queue(state)
       .toArray()
       .map((value) => JSON.parse(json.to_string(value)));
   }
 
-  function orderedJobs(state: orderedKernel.OrderedState$) {
-    return orderedKernel
+  function fifoWorkQueueJobs(state: fifoWorkQueueKernel.FifoWorkQueueState$) {
+    return fifoWorkQueueKernel
       .summary_jobs(state)
       .toArray()
       .map(([id, job]) => ({
@@ -1532,30 +1532,30 @@ export function initDemo(): void {
       }));
   }
 
-  function firstOwnedOrderedJob(client: DemoClient) {
-    return orderedJobs(client.ordered).find(
+  function firstOwnedFifoWorkQueueJob(client: DemoClient) {
+    return fifoWorkQueueJobs(client.fifoWorkQueue).find(
       (job) => job.owner === CLIENT_NUMBERS[client.id],
     );
   }
 
-  function renderOrdered(client: DemoClient): void {
-    const queue = orderedQueue(client.ordered);
-    const jobs = orderedJobs(client.ordered);
-    const localJob = firstOwnedOrderedJob(client);
-    const filed = orderedPending[client.id].size > 0;
+  function renderFifoWorkQueue(client: DemoClient): void {
+    const queue = fifoWorkQueueItems(client.fifoWorkQueue);
+    const jobs = fifoWorkQueueJobs(client.fifoWorkQueue);
+    const localJob = firstOwnedFifoWorkQueueJob(client);
+    const filed = fifoWorkQueuePending[client.id].size > 0;
     const queueRow = required<HTMLTableRowElement>(
       client.el,
-      ".dds-ordered tbody tr:first-child",
+      ".dds-fifo-work-queue tbody tr:first-child",
     );
     const jobsRow = required<HTMLTableRowElement>(
       client.el,
-      ".dds-ordered tbody tr:last-child",
+      ".dds-fifo-work-queue tbody tr:last-child",
     );
     queueRow.classList.toggle("filed", filed);
     jobsRow.classList.toggle("filed", filed);
-    required<HTMLElement>(queueRow, "[data-ordered-queue]").textContent =
+    required<HTMLElement>(queueRow, "[data-fifo-work-queue-items]").textContent =
       queue.length === 0 ? "empty" : queue.join(", ");
-    required<HTMLElement>(jobsRow, "[data-ordered-jobs]").textContent =
+    required<HTMLElement>(jobsRow, "[data-fifo-work-queue-jobs]").textContent =
       jobs.length === 0
         ? "none"
         : jobs
@@ -1565,16 +1565,16 @@ export function initDemo(): void {
               }`
             )
             .join(", ");
-    required<HTMLElement>(queueRow, "[data-ordered-note]").textContent = filed
+    required<HTMLElement>(queueRow, "[data-fifo-work-queue-note]").textContent = filed
       ? "op filed · waiting for SN"
-      : orderedNotes[client.id];
-    required<HTMLButtonElement>(queueRow, "[data-ordered-add]").disabled =
+      : fifoWorkQueueNotes[client.id];
+    required<HTMLButtonElement>(queueRow, "[data-fifo-work-queue-add]").disabled =
       filed;
-    required<HTMLButtonElement>(queueRow, "[data-ordered-acquire]").disabled =
+    required<HTMLButtonElement>(queueRow, "[data-fifo-work-queue-acquire]").disabled =
       filed;
-    required<HTMLButtonElement>(jobsRow, "[data-ordered-complete]").disabled =
+    required<HTMLButtonElement>(jobsRow, "[data-fifo-work-queue-complete]").disabled =
       filed || !localJob;
-    required<HTMLButtonElement>(jobsRow, "[data-ordered-release]").disabled =
+    required<HTMLButtonElement>(jobsRow, "[data-fifo-work-queue-release]").disabled =
       filed || !localJob;
   }
 
@@ -1719,8 +1719,8 @@ export function initDemo(): void {
       case "registers":
         count = registerPending[client.id].size;
         break;
-      case "ordered":
-        count = orderedPending[client.id].size;
+      case "fifo-work-queue":
+        count = fifoWorkQueuePending[client.id].size;
         break;
       case "tasks":
         count = taskPendingKeys(client.taskmanager).size;
@@ -1786,7 +1786,7 @@ export function initDemo(): void {
     if (present.has("twopset")) renderTwoPSet(client);
     if (present.has("claims")) renderClaims(client);
     if (present.has("registers")) renderRegisters(client);
-    if (present.has("ordered")) renderOrdered(client);
+    if (present.has("fifo-work-queue")) renderFifoWorkQueue(client);
     if (present.has("tasks")) renderTaskManager(client);
     if (present.has("pact")) renderPact(client);
     renderBadge(client);
@@ -1809,7 +1809,7 @@ export function initDemo(): void {
       total += client.twopset.pending.toArray().length;
       total += gdict.size(client.claims.pending);
       total += registerPending[client.id].size;
-      total += orderedPending[client.id].size;
+      total += fifoWorkQueuePending[client.id].size;
       total += taskPendingKeys(client.taskmanager).size;
       total += pactPending[client.id].size;
     }
@@ -1843,7 +1843,7 @@ export function initDemo(): void {
       twoPSetSnapshot(client.twopset),
       claimsSnapshot(client.claims),
       registerSnapshot(client.registers),
-      orderedSnapshot(client.ordered),
+      fifoWorkQueueSnapshot(client.fifoWorkQueue),
       taskManagerSnapshot(client.taskmanager),
       pactSnapshot(client.pact),
     ]);
@@ -1935,10 +1935,10 @@ export function initDemo(): void {
       ]);
   }
 
-  function orderedSnapshot(state: orderedKernel.OrderedState$) {
+  function fifoWorkQueueSnapshot(state: fifoWorkQueueKernel.FifoWorkQueueState$) {
     return [
-      orderedQueue(state),
-      orderedJobs(state).map((job) => [job.id, job.value, job.owner]),
+      fifoWorkQueueItems(state),
+      fifoWorkQueueJobs(state).map((job) => [job.id, job.value, job.owner]),
     ];
   }
 
@@ -2028,10 +2028,10 @@ export function initDemo(): void {
     }
   }
 
-  function describeOrderedPending(
-    op: orderedKernel.OrderedOperation$,
+  function describeFifoWorkQueuePending(
+    op: fifoWorkQueueKernel.FifoWorkQueueOperation$,
   ): string {
-    if (op instanceof orderedKernel.Add) return `add:${json.to_string(op.value)}`;
+    if (op instanceof fifoWorkQueueKernel.Add) return `add:${json.to_string(op.value)}`;
     return `${op.constructor.name}:${op.acquire_id}`;
   }
 
@@ -2218,35 +2218,35 @@ export function initDemo(): void {
         const [next] = registerKernel.apply_remote(target.registers, op, seq);
         target.registers = next;
       }
-    } else if (ddsId === "ordered") {
+    } else if (ddsId === "fifo-work-queue") {
       if (target.id === originId) {
-        const [next, _events, outcome] = orderedKernel.ack_local(
-          target.ordered,
+        const [next, _events, outcome] = fifoWorkQueueKernel.ack_local(
+          target.fifoWorkQueue,
           op,
           CLIENT_NUMBERS[target.id],
         );
-        target.ordered = next;
-        orderedPending[target.id].delete(describeOrderedPending(op));
+        target.fifoWorkQueue = next;
+        fifoWorkQueuePending[target.id].delete(describeFifoWorkQueuePending(op));
         const acquireOutcome = optionValue(outcome);
         if (acquireOutcome !== null) {
-          orderedNotes[target.id] =
-            acquireOutcome instanceof orderedKernel.AcquiredItem
+          fifoWorkQueueNotes[target.id] =
+            acquireOutcome instanceof fifoWorkQueueKernel.AcquiredItem
               ? `acquired ${JSON.parse(json.to_string(acquireOutcome.value))}`
               : "queue empty";
-        } else if (op instanceof orderedKernel.Complete) {
-          orderedNotes[target.id] = "completed";
-        } else if (op instanceof orderedKernel.Release) {
-          orderedNotes[target.id] = "released to back";
+        } else if (op instanceof fifoWorkQueueKernel.Complete) {
+          fifoWorkQueueNotes[target.id] = "completed";
+        } else if (op instanceof fifoWorkQueueKernel.Release) {
+          fifoWorkQueueNotes[target.id] = "released to back";
         } else {
-          orderedNotes[target.id] = "queued";
+          fifoWorkQueueNotes[target.id] = "queued";
         }
       } else {
-        const [next] = orderedKernel.apply_remote(
-          target.ordered,
+        const [next] = fifoWorkQueueKernel.apply_remote(
+          target.fifoWorkQueue,
           op,
           CLIENT_NUMBERS[originId],
         );
-        target.ordered = next;
+        target.fifoWorkQueue = next;
       }
     } else if (ddsId === "tasks") {
       const quorum = toList([1, 2, 3]);
@@ -2392,8 +2392,8 @@ export function initDemo(): void {
           ? twoPSetEpoch
         : ddsId === "registers"
           ? registersEpoch
-        : ddsId === "ordered"
-          ? orderedEpoch
+        : ddsId === "fifo-work-queue"
+          ? fifoWorkQueueEpoch
         : ddsId === "tasks"
           ? taskEpoch
         : ddsId === "pact"
@@ -2781,47 +2781,47 @@ export function initDemo(): void {
     submit(clientId, { ddsId: "registers", op });
   }
 
-  function localOrderedAdd(clientId: ClientId): void {
+  function localFifoWorkQueueAdd(clientId: ClientId): void {
     const client = clients[clientId];
-    const value = ORDERED_ADDS[orderedAddSerial % ORDERED_ADDS.length];
-    orderedAddSerial += 1;
-    const op = orderedKernel.add(client.ordered, json.string(value));
-    orderedPending[clientId].add(describeOrderedPending(op));
-    orderedNotes[clientId] = "add filed";
-    fieldNotes.trackChange("ordered", client.el, true, () => render(client));
-    submit(clientId, { ddsId: "ordered", op });
+    const value = FIFO_WORK_QUEUE_ADDS[fifoWorkQueueAddSerial % FIFO_WORK_QUEUE_ADDS.length];
+    fifoWorkQueueAddSerial += 1;
+    const op = fifoWorkQueueKernel.add(client.fifoWorkQueue, json.string(value));
+    fifoWorkQueuePending[clientId].add(describeFifoWorkQueuePending(op));
+    fifoWorkQueueNotes[clientId] = "add filed";
+    fieldNotes.trackChange("fifo-work-queue", client.el, true, () => render(client));
+    submit(clientId, { ddsId: "fifo-work-queue", op });
   }
 
-  function localOrderedAcquire(clientId: ClientId): void {
+  function localFifoWorkQueueAcquire(clientId: ClientId): void {
     const client = clients[clientId];
-    orderedAcquireSerial += 1;
-    const op = orderedKernel.acquire(`${clientId}${orderedAcquireSerial}`);
-    orderedPending[clientId].add(describeOrderedPending(op));
-    orderedNotes[clientId] = "acquire filed";
-    fieldNotes.trackChange("ordered", client.el, true, () => render(client));
-    submit(clientId, { ddsId: "ordered", op });
+    fifoWorkQueueAcquireSerial += 1;
+    const op = fifoWorkQueueKernel.acquire(`${clientId}${fifoWorkQueueAcquireSerial}`);
+    fifoWorkQueuePending[clientId].add(describeFifoWorkQueuePending(op));
+    fifoWorkQueueNotes[clientId] = "acquire filed";
+    fieldNotes.trackChange("fifo-work-queue", client.el, true, () => render(client));
+    submit(clientId, { ddsId: "fifo-work-queue", op });
   }
 
-  function localOrderedComplete(clientId: ClientId): void {
+  function localFifoWorkQueueComplete(clientId: ClientId): void {
     const client = clients[clientId];
-    const job = firstOwnedOrderedJob(client);
+    const job = firstOwnedFifoWorkQueueJob(client);
     if (!job) return;
-    const op = orderedKernel.complete(job.id);
-    orderedPending[clientId].add(describeOrderedPending(op));
-    orderedNotes[clientId] = "complete filed";
-    fieldNotes.trackChange("ordered", client.el, true, () => render(client));
-    submit(clientId, { ddsId: "ordered", op });
+    const op = fifoWorkQueueKernel.complete(job.id);
+    fifoWorkQueuePending[clientId].add(describeFifoWorkQueuePending(op));
+    fifoWorkQueueNotes[clientId] = "complete filed";
+    fieldNotes.trackChange("fifo-work-queue", client.el, true, () => render(client));
+    submit(clientId, { ddsId: "fifo-work-queue", op });
   }
 
-  function localOrderedRelease(clientId: ClientId): void {
+  function localFifoWorkQueueRelease(clientId: ClientId): void {
     const client = clients[clientId];
-    const job = firstOwnedOrderedJob(client);
+    const job = firstOwnedFifoWorkQueueJob(client);
     if (!job) return;
-    const op = orderedKernel.release(job.id);
-    orderedPending[clientId].add(describeOrderedPending(op));
-    orderedNotes[clientId] = "release filed";
-    fieldNotes.trackChange("ordered", client.el, true, () => render(client));
-    submit(clientId, { ddsId: "ordered", op });
+    const op = fifoWorkQueueKernel.release(job.id);
+    fifoWorkQueuePending[clientId].add(describeFifoWorkQueuePending(op));
+    fifoWorkQueueNotes[clientId] = "release filed";
+    fieldNotes.trackChange("fifo-work-queue", client.el, true, () => render(client));
+    submit(clientId, { ddsId: "fifo-work-queue", op });
   }
 
   function localTaskVolunteer(clientId: ClientId, taskId: string): void {
@@ -2955,12 +2955,12 @@ export function initDemo(): void {
     renderStatus();
   }
 
-  function resetOrdered(items: readonly string[] = ORDERED_BASELINE): void {
-    orderedEpoch += 1;
+  function resetFifoWorkQueue(items: readonly string[] = FIFO_WORK_QUEUE_BASELINE): void {
+    fifoWorkQueueEpoch += 1;
     for (const client of Object.values(clients)) {
-      client.ordered = orderedBaseline(items);
-      orderedNotes[client.id] = "";
-      orderedPending[client.id].clear();
+      client.fifoWorkQueue = fifoWorkQueueBaseline(items);
+      fifoWorkQueueNotes[client.id] = "";
+      fifoWorkQueuePending[client.id].clear();
       render(client);
     }
     renderStatus();
@@ -3484,36 +3484,36 @@ export function initDemo(): void {
         );
         return;
       }
-      const orderedAddBtn = target.closest<HTMLButtonElement>(
-        "button[data-ordered-add]",
+      const fifoWorkQueueAddBtn = target.closest<HTMLButtonElement>(
+        "button[data-fifo-work-queue-add]",
       );
-      if (orderedAddBtn) {
+      if (fifoWorkQueueAddBtn) {
         hasInteracted = true;
-        localOrderedAdd(client.id);
+        localFifoWorkQueueAdd(client.id);
         return;
       }
-      const orderedAcquireBtn = target.closest<HTMLButtonElement>(
-        "button[data-ordered-acquire]",
+      const fifoWorkQueueAcquireBtn = target.closest<HTMLButtonElement>(
+        "button[data-fifo-work-queue-acquire]",
       );
-      if (orderedAcquireBtn) {
+      if (fifoWorkQueueAcquireBtn) {
         hasInteracted = true;
-        localOrderedAcquire(client.id);
+        localFifoWorkQueueAcquire(client.id);
         return;
       }
-      const orderedCompleteBtn = target.closest<HTMLButtonElement>(
-        "button[data-ordered-complete]",
+      const fifoWorkQueueCompleteBtn = target.closest<HTMLButtonElement>(
+        "button[data-fifo-work-queue-complete]",
       );
-      if (orderedCompleteBtn) {
+      if (fifoWorkQueueCompleteBtn) {
         hasInteracted = true;
-        localOrderedComplete(client.id);
+        localFifoWorkQueueComplete(client.id);
         return;
       }
-      const orderedReleaseBtn = target.closest<HTMLButtonElement>(
-        "button[data-ordered-release]",
+      const fifoWorkQueueReleaseBtn = target.closest<HTMLButtonElement>(
+        "button[data-fifo-work-queue-release]",
       );
-      if (orderedReleaseBtn) {
+      if (fifoWorkQueueReleaseBtn) {
         hasInteracted = true;
-        localOrderedRelease(client.id);
+        localFifoWorkQueueRelease(client.id);
         return;
       }
       const taskVolunteerBtn = target.closest<HTMLButtonElement>(
@@ -3665,7 +3665,7 @@ export function initDemo(): void {
     twopset: "Race retire against re-place",
     claims: "Race two claims for one slot",
     registers: "Race two revisions for one register",
-    ordered: "Race two acquires for one queued task",
+    "fifo-work-queue": "Race two acquires for one queued task",
     tasks: "Race two volunteers for one task",
     pact: "Race two pact proposals",
   };
@@ -3684,7 +3684,7 @@ export function initDemo(): void {
     twopset: "Reload the retired marker ledger from the surveyed tombstone baseline",
     claims: "Tear off a fresh claim sheet, reloading all replicas from the baseline summary",
     registers: "Reload all register collections from the surveyed baseline summary",
-    ordered: "Reload all ordered collections from the queued-task baseline summary",
+    "fifo-work-queue": "Reload all FIFO work queues from the queued-task baseline summary",
     tasks: "Reload all task managers from the crew baseline summary",
     pact: "Reload all pact maps from the accepted datum baseline summary",
   };
@@ -3939,12 +3939,12 @@ export function initDemo(): void {
     } else if (activeDds === "registers") {
       localRegisterWrite("a", "gate-setpoint");
       localRegisterWrite("b", "gate-setpoint");
-    } else if (activeDds === "ordered") {
+    } else if (activeDds === "fifo-work-queue") {
       // One queued task, two acquires. FIFO sequencing gives the first SN the
       // job and the second acquire resolves QueueEmpty on both replicas.
-      resetOrdered(["flood-watch"]);
-      localOrderedAcquire("a");
-      localOrderedAcquire("b");
+      resetFifoWorkQueue(["flood-watch"]);
+      localFifoWorkQueueAcquire("a");
+      localFifoWorkQueueAcquire("b");
     } else if (activeDds === "tasks") {
       // Both clients volunteer for the same unassigned task. The first SN gets
       // the assignment and the second becomes the waiter; abandoning promotes.
@@ -4030,8 +4030,8 @@ export function initDemo(): void {
       resetTwoPSet();
     } else if (activeDds === "registers") {
       resetRegisters();
-    } else if (activeDds === "ordered") {
-      resetOrdered();
+    } else if (activeDds === "fifo-work-queue") {
+      resetFifoWorkQueue();
     } else if (activeDds === "tasks") {
       resetTaskManager();
     } else if (activeDds === "pact") {

@@ -1,6 +1,6 @@
-//// ConsensusOrderedCollection ↔ runtime wiring tests: the ordered_collection
+//// FifoWorkQueue ↔ runtime wiring tests: the fifo_work_queue
 //// kernel driven through `channel` + `runtime_core` + the wire codecs. Kernel
-//// FIFO/job semantics are covered by `ordered_collection_kernel_test`/the fuzz
+//// FIFO/job semantics are covered by `fifo_work_queue_kernel_test`/the fuzz
 //// model; these pin the *wiring*: operation/snapshot encode-decode,
 //// `same_shape`, detached add/acquire carried through attach, and two-client
 //// FIFO convergence (add / acquire / complete / release) over sequenced
@@ -22,8 +22,8 @@ import spillway/message
 import spillway/types
 
 import watershed/channel
+import watershed/fifo_work_queue_kernel
 import watershed/handle
-import watershed/ordered_collection_kernel
 import watershed/runtime_core.{type Core}
 import watershed/wire
 import watershed/wire/op as wire_op
@@ -32,7 +32,7 @@ const id_a = "default_doc_1"
 
 const id_b = "default_doc_2"
 
-const ordered_address = "watershed/oc-1"
+const fifo_work_queue_address = "watershed/oc-1"
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
@@ -116,7 +116,7 @@ fn expect_ok(
   case result {
     Ok(#(core, _events, outbound)) -> #(core, outbound)
     Error(error) ->
-      panic as { "ordered command failed: " <> string.inspect(error) }
+      panic as { "FIFO work queue command failed: " <> string.inspect(error) }
   }
 }
 
@@ -133,28 +133,26 @@ fn ingest(
 
 // ── wire codec ────────────────────────────────────────────────────────────────
 
-/// The four ordered operations survive the channel-operation wire round-trip.
-pub fn ordered_operation_wire_round_trips_test() -> Nil {
-  round_trip_operation(ordered_collection_kernel.Add(json.string("job")))
-  round_trip_operation(ordered_collection_kernel.Acquire("acq-7"))
-  round_trip_operation(ordered_collection_kernel.Complete("acq-7"))
-  round_trip_operation(ordered_collection_kernel.Release("acq-7"))
+/// The four queue operations survive the channel operation wire round trip.
+pub fn fifo_work_queue_operation_wire_round_trips_test() -> Nil {
+  round_trip_operation(fifo_work_queue_kernel.Add(json.string("job")))
+  round_trip_operation(fifo_work_queue_kernel.Acquire("acq-7"))
+  round_trip_operation(fifo_work_queue_kernel.Complete("acq-7"))
+  round_trip_operation(fifo_work_queue_kernel.Release("acq-7"))
 }
 
 fn round_trip_operation(
-  operation: ordered_collection_kernel.OrderedOperation,
+  operation: fifo_work_queue_kernel.FifoWorkQueueOperation,
 ) -> Nil {
   let encoded =
     checked.value(
-      wire_op.encode_channel_operation(channel.OrderedCollectionOperation(
-        operation,
-      )),
+      wire_op.encode_channel_operation(channel.FifoWorkQueueOperation(operation)),
     )
   let assert Ok(decoded) =
     json.parse(
       json.to_string(encoded),
       checked.value(wire_op.channel_operation_decoder(
-        channel.OrderedCollectionChannel,
+        channel.FifoWorkQueueChannel,
       )),
     )
   json.to_string(checked.value(wire_op.encode_channel_operation(decoded)))
@@ -164,64 +162,55 @@ fn round_trip_operation(
 // ── snapshot codec ────────────────────────────────────────────────────────────
 
 /// A summary with a queued value and a held job survives the snapshot codec.
-pub fn ordered_snapshot_round_trips_test() -> Nil {
+pub fn fifo_work_queue_snapshot_round_trips_test() -> Nil {
   let #(state, _) =
-    ordered_collection_kernel.add_detached(
-      ordered_collection_kernel.new(),
+    fifo_work_queue_kernel.add_detached(
+      fifo_work_queue_kernel.new(),
       json.string("queued"),
     )
   let #(state, _) =
-    ordered_collection_kernel.add_detached(state, json.string("held"))
+    fifo_work_queue_kernel.add_detached(state, json.string("held"))
   // Acquire the head into a job so the snapshot carries a jobs entry.
-  let #(state, _, _) =
-    ordered_collection_kernel.acquire_detached(state, "acq-9")
+  let #(state, _, _) = fifo_work_queue_kernel.acquire_detached(state, "acq-9")
 
   let snapshot =
-    channel.OrderedCollectionSnapshot(
-      ordered_collection_kernel.summary_queue(state),
-      ordered_collection_kernel.summary_jobs(state),
+    channel.FifoWorkQueueSnapshot(
+      fifo_work_queue_kernel.summary_queue(state),
+      fifo_work_queue_kernel.summary_jobs(state),
     )
   let encoded = checked.value(channel.encode_snapshot(snapshot))
   let assert Ok(decoded) =
     json.parse(
       json.to_string(encoded),
-      checked.value(channel.snapshot_decoder(channel.OrderedCollectionChannel)),
+      checked.value(channel.snapshot_decoder(channel.FifoWorkQueueChannel)),
     )
   channel.same_snapshot(snapshot, decoded) |> expect.to_be_true()
 }
 
-pub fn ordered_channel_type_round_trips_test() -> Nil {
-  channel.type_to_string(channel.OrderedCollectionChannel)
+pub fn fifo_work_queue_channel_type_round_trips_test() -> Nil {
+  channel.type_to_string(channel.FifoWorkQueueChannel)
   |> channel.string_to_type
-  |> expect.to_equal(Ok(channel.OrderedCollectionChannel))
+  |> expect.to_equal(Ok(channel.FifoWorkQueueChannel))
 }
 
 // ── echo / same_shape ─────────────────────────────────────────────────────────
 
-pub fn ordered_same_shape_echo_test() -> Nil {
+pub fn fifo_work_queue_same_shape_echo_test() -> Nil {
   let add =
-    channel.OrderedCollectionOperation(
-      ordered_collection_kernel.Add(json.string("j")),
-    )
+    channel.FifoWorkQueueOperation(fifo_work_queue_kernel.Add(json.string("j")))
   channel.same_shape(add, add) |> expect.to_be_true()
 
   // A different value, id, or operation kind is not the same shape.
   let other =
-    channel.OrderedCollectionOperation(
-      ordered_collection_kernel.Add(json.string("k")),
-    )
+    channel.FifoWorkQueueOperation(fifo_work_queue_kernel.Add(json.string("k")))
   channel.same_shape(add, other) |> expect.to_be_false()
 
   let acquire =
-    channel.OrderedCollectionOperation(ordered_collection_kernel.Acquire(
-      "acq-1",
-    ))
+    channel.FifoWorkQueueOperation(fifo_work_queue_kernel.Acquire("acq-1"))
   channel.same_shape(acquire, acquire) |> expect.to_be_true()
   channel.same_shape(
     acquire,
-    channel.OrderedCollectionOperation(ordered_collection_kernel.Acquire(
-      "acq-2",
-    )),
+    channel.FifoWorkQueueOperation(fifo_work_queue_kernel.Acquire("acq-2")),
   )
   |> expect.to_be_false()
   channel.same_shape(add, acquire) |> expect.to_be_false()
@@ -233,16 +222,25 @@ pub fn detached_add_attaches_with_optimistic_queue_test() -> Nil {
   let core =
     bootstrap(id_a)
     |> runtime_core.create_detached(
-      ordered_address,
-      channel.InitOrderedCollection,
+      fifo_work_queue_address,
+      channel.InitFifoWorkQueue,
     )
     |> expect.to_be_ok
 
   let #(core, _) =
-    expect_ok(runtime_core.ordered_add(core, ordered_address, json.string("d1")))
+    expect_ok(runtime_core.fifo_work_queue_add(
+      core,
+      fifo_work_queue_address,
+      json.string("d1"),
+    ))
   let #(core, _) =
-    expect_ok(runtime_core.ordered_add(core, ordered_address, json.string("d2")))
-  runtime_core.ordered_size(core, ordered_address) |> expect.to_equal(Ok(2))
+    expect_ok(runtime_core.fifo_work_queue_add(
+      core,
+      fifo_work_queue_address,
+      json.string("d2"),
+    ))
+  runtime_core.fifo_work_queue_size(core, fifo_work_queue_address)
+  |> expect.to_equal(Ok(2))
 
   // Attaching the channel preserves the detached items.
   let #(core, _attach_out) =
@@ -250,10 +248,11 @@ pub fn detached_add_attaches_with_optimistic_queue_test() -> Nil {
       core,
       "watershed/root",
       "q",
-      handle.encode_handle(ordered_address),
+      handle.encode_handle(fifo_work_queue_address),
     ))
-  runtime_core.ordered_size(core, ordered_address) |> expect.to_equal(Ok(2))
-  runtime_core.ordered_queue(core, ordered_address)
+  runtime_core.fifo_work_queue_size(core, fifo_work_queue_address)
+  |> expect.to_equal(Ok(2))
+  runtime_core.fifo_work_queue_items(core, fifo_work_queue_address)
   |> list.map(json.to_string)
   |> expect.to_equal([
     json.to_string(json.string("d1")),
@@ -272,9 +271,9 @@ pub fn two_clients_converge_via_sequenced_operations_test() -> Nil {
 
   // A appends job1 then job2; sequence each operation to both replicas.
   let #(core_a, add1) =
-    expect_ok(runtime_core.ordered_add(
+    expect_ok(runtime_core.fifo_work_queue_add(
       core_a,
-      ordered_address,
+      fifo_work_queue_address,
       json.string("job1"),
     ))
   let assert [add1_operation] = add1
@@ -282,24 +281,31 @@ pub fn two_clients_converge_via_sequenced_operations_test() -> Nil {
     drive(core_a, core_b, id_a, sequence_number, add1_operation)
 
   let #(core_a, add2) =
-    expect_ok(runtime_core.ordered_add(
+    expect_ok(runtime_core.fifo_work_queue_add(
       core_a,
-      ordered_address,
+      fifo_work_queue_address,
       json.string("job2"),
     ))
   let assert [add2_operation] = add2
   let #(core_a, core_b, sequence_number, _) =
     drive(core_a, core_b, id_a, sequence_number, add2_operation)
 
-  runtime_core.ordered_size(core_a, ordered_address) |> expect.to_equal(Ok(2))
-  runtime_core.ordered_size(core_b, ordered_address) |> expect.to_equal(Ok(2))
+  runtime_core.fifo_work_queue_size(core_a, fifo_work_queue_address)
+  |> expect.to_equal(Ok(2))
+  runtime_core.fifo_work_queue_size(core_b, fifo_work_queue_address)
+  |> expect.to_equal(Ok(2))
 
   // B acquires the head; the operation is non-optimistic, so B's size is
   // unchanged until it sequences.
   let #(core_b, acq) =
-    expect_ok(runtime_core.ordered_acquire(core_b, ordered_address, "acq-1"))
+    expect_ok(runtime_core.fifo_work_queue_acquire(
+      core_b,
+      fifo_work_queue_address,
+      "acq-1",
+    ))
   let assert [acq_operation] = acq
-  runtime_core.ordered_size(core_b, ordered_address) |> expect.to_equal(Ok(2))
+  runtime_core.fifo_work_queue_size(core_b, fifo_work_queue_address)
+  |> expect.to_equal(Ok(2))
   // Author = B, so B acks (author-side events) while A applies remotely.
   let #(core_a, core_b, sequence_number, b_events) =
     drive(core_a, core_b, id_b, sequence_number, acq_operation)
@@ -307,26 +313,37 @@ pub fn two_clients_converge_via_sequenced_operations_test() -> Nil {
   // The head (job1) is delivered to B via the Acquired event.
   let assert Ok(acquired) = acquired_value(b_events)
   acquired |> expect.to_equal(json.to_string(json.string("job1")))
-  runtime_core.ordered_size(core_a, ordered_address) |> expect.to_equal(Ok(1))
-  runtime_core.ordered_size(core_b, ordered_address) |> expect.to_equal(Ok(1))
+  runtime_core.fifo_work_queue_size(core_a, fifo_work_queue_address)
+  |> expect.to_equal(Ok(1))
+  runtime_core.fifo_work_queue_size(core_b, fifo_work_queue_address)
+  |> expect.to_equal(Ok(1))
 
   // B releases the job; job1 returns to the tail on both replicas.
   let #(core_b, rel) =
-    expect_ok(runtime_core.ordered_release(core_b, ordered_address, "acq-1"))
+    expect_ok(runtime_core.fifo_work_queue_release(
+      core_b,
+      fifo_work_queue_address,
+      "acq-1",
+    ))
   let assert [rel_operation] = rel
   let #(core_a, core_b, sequence_number, _) =
     drive(core_a, core_b, id_b, sequence_number, rel_operation)
-  runtime_core.ordered_queue(core_a, ordered_address)
+  runtime_core.fifo_work_queue_items(core_a, fifo_work_queue_address)
   |> list.map(json.to_string)
   |> expect.to_equal([
     json.to_string(json.string("job2")),
     json.to_string(json.string("job1")),
   ])
-  runtime_core.ordered_size(core_a, ordered_address) |> expect.to_equal(Ok(2))
+  runtime_core.fifo_work_queue_size(core_a, fifo_work_queue_address)
+  |> expect.to_equal(Ok(2))
 
   // A acquires the new head (job2, FIFO), then completes it: it is dropped.
   let #(core_a, acq2) =
-    expect_ok(runtime_core.ordered_acquire(core_a, ordered_address, "acq-2"))
+    expect_ok(runtime_core.fifo_work_queue_acquire(
+      core_a,
+      fifo_work_queue_address,
+      "acq-2",
+    ))
   let assert [acq2_operation] = acq2
   let #(core_a, core_b, sequence_number, a_events) =
     drive(core_a, core_b, id_a, sequence_number, acq2_operation)
@@ -334,18 +351,25 @@ pub fn two_clients_converge_via_sequenced_operations_test() -> Nil {
   acquired |> expect.to_equal(json.to_string(json.string("job2")))
 
   let #(core_a, comp) =
-    expect_ok(runtime_core.ordered_complete(core_a, ordered_address, "acq-2"))
+    expect_ok(runtime_core.fifo_work_queue_complete(
+      core_a,
+      fifo_work_queue_address,
+      "acq-2",
+    ))
   let assert [comp_operation] = comp
   let #(core_a, core_b, _sequence_number, _) =
     drive(core_a, core_b, id_a, sequence_number, comp_operation)
 
   // job2 completed and dropped; job1 remains queued on both.
-  runtime_core.ordered_queue(core_a, ordered_address)
+  runtime_core.fifo_work_queue_items(core_a, fifo_work_queue_address)
   |> list.map(json.to_string)
   |> expect.to_equal([json.to_string(json.string("job1"))])
-  runtime_core.ordered_queue(core_a, ordered_address)
-  |> expect.to_equal(runtime_core.ordered_queue(core_b, ordered_address))
-  runtime_core.ordered_jobs(core_a, ordered_address)
+  runtime_core.fifo_work_queue_items(core_a, fifo_work_queue_address)
+  |> expect.to_equal(runtime_core.fifo_work_queue_items(
+    core_b,
+    fifo_work_queue_address,
+  ))
+  runtime_core.fifo_work_queue_jobs(core_a, fifo_work_queue_address)
   |> list.length
   |> expect.to_equal(0)
 }
@@ -358,9 +382,9 @@ pub fn acquired_job_re_releases_on_client_leave_test() -> Nil {
 
   // A appends job1.
   let #(core_a, add1) =
-    expect_ok(runtime_core.ordered_add(
+    expect_ok(runtime_core.fifo_work_queue_add(
       core_a,
-      ordered_address,
+      fifo_work_queue_address,
       json.string("job1"),
     ))
   let assert [add1_operation] = add1
@@ -369,12 +393,17 @@ pub fn acquired_job_re_releases_on_client_leave_test() -> Nil {
 
   // B acquires job1; it becomes B's held job on both replicas.
   let #(core_b, acq) =
-    expect_ok(runtime_core.ordered_acquire(core_b, ordered_address, "acq-1"))
+    expect_ok(runtime_core.fifo_work_queue_acquire(
+      core_b,
+      fifo_work_queue_address,
+      "acq-1",
+    ))
   let assert [acq_operation] = acq
   let #(core_a, _core_b, sequence_number, _) =
     drive(core_a, core_b, id_b, sequence_number, acq_operation)
-  runtime_core.ordered_size(core_a, ordered_address) |> expect.to_equal(Ok(0))
-  runtime_core.ordered_jobs(core_a, ordered_address)
+  runtime_core.fifo_work_queue_size(core_a, fifo_work_queue_address)
+  |> expect.to_equal(Ok(0))
+  runtime_core.fifo_work_queue_jobs(core_a, fifo_work_queue_address)
   |> list.length
   |> expect.to_equal(1)
 
@@ -383,16 +412,20 @@ pub fn acquired_job_re_releases_on_client_leave_test() -> Nil {
   let #(core_a, ingested) = ingest(core_a, leave_msg(id_b, sequence_number + 1))
   let assert Ok(added) = added_value(ingested.events)
   added |> expect.to_equal(json.to_string(json.string("job1")))
-  runtime_core.ordered_queue(core_a, ordered_address)
+  runtime_core.fifo_work_queue_items(core_a, fifo_work_queue_address)
   |> list.map(json.to_string)
   |> expect.to_equal([json.to_string(json.string("job1"))])
-  runtime_core.ordered_jobs(core_a, ordered_address)
+  runtime_core.fifo_work_queue_jobs(core_a, fifo_work_queue_address)
   |> list.length
   |> expect.to_equal(0)
 
   // A can now re-acquire the freed job.
   let #(core_a, acq2) =
-    expect_ok(runtime_core.ordered_acquire(core_a, ordered_address, "acq-2"))
+    expect_ok(runtime_core.fifo_work_queue_acquire(
+      core_a,
+      fifo_work_queue_address,
+      "acq-2",
+    ))
   let assert [acq2_operation] = acq2
   let #(_core_a, ingested_a) =
     ingest(core_a, sequenced_message(id_a, sequence_number + 2, acq2_operation))
@@ -406,9 +439,9 @@ pub fn leave_for_unrelated_client_is_noop_test() -> Nil {
   let #(core_a, core_b, sequence_number) = attached_pair()
 
   let #(core_a, add1) =
-    expect_ok(runtime_core.ordered_add(
+    expect_ok(runtime_core.fifo_work_queue_add(
       core_a,
-      ordered_address,
+      fifo_work_queue_address,
       json.string("job1"),
     ))
   let assert [add1_operation] = add1
@@ -418,7 +451,7 @@ pub fn leave_for_unrelated_client_is_noop_test() -> Nil {
   let #(core_a, ingested) =
     ingest(core_a, leave_msg("phantom_99", sequence_number + 1))
   ingested.events |> expect.to_equal([])
-  runtime_core.ordered_queue(core_a, ordered_address)
+  runtime_core.fifo_work_queue_items(core_a, fifo_work_queue_address)
   |> list.map(json.to_string)
   |> expect.to_equal([json.to_string(json.string("job1"))])
 }
@@ -470,7 +503,7 @@ fn added_value(
       | Ok(_), channel.PactMapEvent(_)
       | Ok(_), channel.JsonOtEvent(_)
       | Ok(_), channel.DirectoryEvent(_)
-      | Ok(_), channel.OrderedCollectionEvent(_)
+      | Ok(_), channel.FifoWorkQueueEvent(_)
       | Ok(_), channel.SequenceEvent(_)
       | Ok(_), channel.RichTextEvent(_)
       | Ok(_), channel.TextEvent(_)
@@ -479,11 +512,7 @@ fn added_value(
       | Ok(_), channel.TreeCommitSettled(_, _)
       -> found
       Error(_),
-        channel.OrderedCollectionEvent(ordered_collection_kernel.Added(
-          value,
-          _,
-          _,
-        ))
+        channel.FifoWorkQueueEvent(fifo_work_queue_kernel.Added(value, _, _))
       -> Ok(json.to_string(value))
       Error(_), channel.MapEvent(_)
       | Error(_), channel.CounterEvent(_)
@@ -502,7 +531,7 @@ fn added_value(
       | Error(_), channel.PactMapEvent(_)
       | Error(_), channel.JsonOtEvent(_)
       | Error(_), channel.DirectoryEvent(_)
-      | Error(_), channel.OrderedCollectionEvent(_)
+      | Error(_), channel.FifoWorkQueueEvent(_)
       | Error(_), channel.SequenceEvent(_)
       | Error(_), channel.RichTextEvent(_)
       | Error(_), channel.TextEvent(_)
@@ -514,15 +543,15 @@ fn added_value(
   })
 }
 
-/// Bootstrap two clients and attach an ordered collection created by A, driving
+/// Bootstrap two clients and attach a FIFO work queue created by A, driving
 /// A's attach operations through both cores so their watermarks match. Returns
 /// the two cores and the next sequence number.
 fn attached_pair() -> #(Core, Core, Int) {
   let core_a =
     bootstrap(id_a)
     |> runtime_core.create_detached(
-      ordered_address,
-      channel.InitOrderedCollection,
+      fifo_work_queue_address,
+      channel.InitFifoWorkQueue,
     )
     |> expect.to_be_ok
   let #(core_a, attach_out) =
@@ -530,7 +559,7 @@ fn attached_pair() -> #(Core, Core, Int) {
       core_a,
       "watershed/root",
       "q",
-      handle.encode_handle(ordered_address),
+      handle.encode_handle(fifo_work_queue_address),
     ))
 
   let core_b = bootstrap(id_b)
@@ -586,7 +615,7 @@ fn acquired_value(
       | Ok(_), channel.PactMapEvent(_)
       | Ok(_), channel.JsonOtEvent(_)
       | Ok(_), channel.DirectoryEvent(_)
-      | Ok(_), channel.OrderedCollectionEvent(_)
+      | Ok(_), channel.FifoWorkQueueEvent(_)
       | Ok(_), channel.SequenceEvent(_)
       | Ok(_), channel.RichTextEvent(_)
       | Ok(_), channel.TextEvent(_)
@@ -595,11 +624,7 @@ fn acquired_value(
       | Ok(_), channel.TreeCommitSettled(_, _)
       -> found
       Error(_),
-        channel.OrderedCollectionEvent(ordered_collection_kernel.Acquired(
-          value,
-          _,
-          _,
-        ))
+        channel.FifoWorkQueueEvent(fifo_work_queue_kernel.Acquired(value, _, _))
       -> Ok(json.to_string(value))
       Error(_), channel.MapEvent(_)
       | Error(_), channel.CounterEvent(_)
@@ -618,7 +643,7 @@ fn acquired_value(
       | Error(_), channel.PactMapEvent(_)
       | Error(_), channel.JsonOtEvent(_)
       | Error(_), channel.DirectoryEvent(_)
-      | Error(_), channel.OrderedCollectionEvent(_)
+      | Error(_), channel.FifoWorkQueueEvent(_)
       | Error(_), channel.SequenceEvent(_)
       | Error(_), channel.RichTextEvent(_)
       | Error(_), channel.TextEvent(_)

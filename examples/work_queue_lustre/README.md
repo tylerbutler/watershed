@@ -4,7 +4,7 @@ Three columns that look like a kanban board and are not one. **Queued → In
 progress → Done** are literally the states of two consensus kernels plus an
 append log, not card lists with a convention layered on top:
 
-- **`OrderedCollection` is not a card store.** It is a consensus FIFO work
+- **`FifoWorkQueue` is not a card store.** It is a consensus FIFO work
   queue — `add` / `acquire` / `complete` / `release`, one acquirer per job,
   and explicitly *non-optimistic*: nothing changes until an op sequences. The
   Queued column is the FIFO; In progress is the held-jobs table.
@@ -21,9 +21,9 @@ happens to render as a board — the semantics are Sidekiq, not Trello.
 ## The two things worth watching
 
 **1. A claim is a race the server referees.** *Claim next* submits
-`ordered_acquire` and renders **claiming…** until the op sequences. The
+`fifo_work_queue_acquire` and renders **claiming…** until the op sequences. The
 outcome arrives through consensus (`AcquireOutcome`, surfaced by
-`watershed_lustre.ordered_acquire`): the winner gets `AcquiredItem`, the loser
+`watershed_lustre.fifo_work_queue_acquire`): the winner gets `AcquiredItem`, the loser
 gets `QueueEmpty` — its op emits *no event at all*, so the outcome is the
 loser's only signal, rendered as a brief **taken!**. There is no optimistic
 transition to roll back, because there was never a local guess to fake.

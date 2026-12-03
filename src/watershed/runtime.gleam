@@ -68,6 +68,8 @@ import watershed/claims_kernel
 @target(javascript)
 import watershed/container
 @target(javascript)
+import watershed/fifo_work_queue_kernel
+@target(javascript)
 import watershed/fluid_ids
 @target(javascript)
 import watershed/git_storage
@@ -77,8 +79,6 @@ import watershed/id
 import watershed/json_ot
 @target(javascript)
 import watershed/or_map_kernel.{type OrMapMode, type OrMapValue}
-@target(javascript)
-import watershed/ordered_collection_kernel
 @target(javascript)
 import watershed/pact_map_kernel
 @target(javascript)
@@ -344,11 +344,11 @@ type State {
       #(String, String),
       fn(claims_kernel.ClaimOutcome) -> Nil,
     ),
-    /// The pending acquires on an ordered collection, which wait for their
+    /// The pending acquires on a FIFO work queue, which wait for their
     /// sequenced outcome, keyed by `#(address, acquire_id)`.
     acquire_waiters: Dict(
       #(String, String),
-      fn(ordered_collection_kernel.AcquireOutcome) -> Nil,
+      fn(fifo_work_queue_kernel.AcquireOutcome) -> Nil,
     ),
     on_ready: fn(Result(Nil, String)) -> Nil,
     ready_fired: Bool,
@@ -1087,28 +1087,34 @@ pub fn pact_map_get_with_details(
 }
 
 @target(javascript)
-/// Append `value` to the ordered collection at `address`. An attached channel
+/// Append `value` to the FIFO work queue at `address`. An attached channel
 /// is not optimistic, and the value takes effect when the operation sequences.
 /// A detached channel adds the value immediately.
-pub fn ordered_add(runtime: Runtime, address: String, value: Json) -> Nil {
-  edit(runtime.cell, fn(core) { runtime_core.ordered_add(core, address, value) })
+pub fn fifo_work_queue_add(
+  runtime: Runtime,
+  address: String,
+  value: Json,
+) -> Nil {
+  edit(runtime.cell, fn(core) {
+    runtime_core.fifo_work_queue_add(core, address, value)
+  })
 }
 
 @target(javascript)
-/// Acquire the head of the ordered collection at `address`, and return the new
-/// acquire id for a later `ordered_complete` or `ordered_release` call. The
+/// Acquire the head of the FIFO work queue at `address`, and return the new
+/// acquire id for a later `fifo_work_queue_complete` or `fifo_work_queue_release` call. The
 /// acquired item arrives in the `Acquired` event, because the queue is not
 /// optimistic.
-pub fn ordered_acquire(runtime: Runtime, address: String) -> String {
+pub fn fifo_work_queue_acquire(runtime: Runtime, address: String) -> String {
   let acquire_id = id.uuid_v4()
   edit(runtime.cell, fn(core) {
-    runtime_core.ordered_acquire(core, address, acquire_id)
+    runtime_core.fifo_work_queue_acquire(core, address, acquire_id)
   })
   acquire_id
 }
 
 @target(javascript)
-/// The same as `ordered_acquire`, and the function also reports the consensus
+/// The same as `fifo_work_queue_acquire`, and the function also reports the consensus
 /// outcome of the acquire.
 ///
 /// `on_outcome` runs exactly one time. It gives `AcquiredItem` when this client
@@ -1117,22 +1123,24 @@ pub fn ordered_acquire(runtime: Runtime, address: String) -> String {
 /// is the only signal that a loser receives. It gives `Aborted` when the
 /// document closes while the acquire is still in flight. A detached channel
 /// resolves immediately.
-pub fn ordered_acquire_with_outcome(
+pub fn fifo_work_queue_acquire_with_outcome(
   runtime: Runtime,
   address: String,
-  on_outcome: fn(ordered_collection_kernel.AcquireOutcome) -> Nil,
+  on_outcome: fn(fifo_work_queue_kernel.AcquireOutcome) -> Nil,
 ) -> String {
   let acquire_id = id.uuid_v4()
   let state = cell_get(runtime.cell)
   case state.phase {
     Ready(core, resubmit_at) ->
-      case runtime_core.ordered_acquire_submit(core, address, acquire_id) {
+      case
+        runtime_core.fifo_work_queue_acquire_submit(core, address, acquire_id)
+      {
         // The core refused the acquire, for example because the address
         // names another kernel. The runtime resolves the waiter at once and
         // changes nothing, because a client library must not panic.
         Error(_) -> {
           observe("acquire outcome", fn() {
-            on_outcome(ordered_collection_kernel.Aborted)
+            on_outcome(fifo_work_queue_kernel.Aborted)
           })
           acquire_id
         }
@@ -1162,13 +1170,15 @@ pub fn ordered_acquire_with_outcome(
         }
       }
     Reconnecting(core) ->
-      case runtime_core.ordered_acquire_submit(core, address, acquire_id) {
+      case
+        runtime_core.fifo_work_queue_acquire_submit(core, address, acquire_id)
+      {
         // The core refused the acquire, for example because the address
         // names another kernel. The runtime resolves the waiter at once and
         // changes nothing, because a client library must not panic.
         Error(_) -> {
           observe("acquire outcome", fn() {
-            on_outcome(ordered_collection_kernel.Aborted)
+            on_outcome(fifo_work_queue_kernel.Aborted)
           })
           acquire_id
         }
@@ -1192,7 +1202,7 @@ pub fn ordered_acquire_with_outcome(
       }
     Connecting | Failed(_) | SuspendedPendingTree(_, _) -> {
       observe("acquire outcome", fn() {
-        on_outcome(ordered_collection_kernel.Aborted)
+        on_outcome(fifo_work_queue_kernel.Aborted)
       })
       acquire_id
     }
@@ -1200,53 +1210,56 @@ pub fn ordered_acquire_with_outcome(
 }
 
 @target(javascript)
-/// Complete the held job `acquire_id` in the ordered collection at `address`.
-pub fn ordered_complete(
+/// Complete the held job `acquire_id` in the FIFO work queue at `address`.
+pub fn fifo_work_queue_complete(
   runtime: Runtime,
   address: String,
   acquire_id: String,
 ) -> Nil {
   edit(runtime.cell, fn(core) {
-    runtime_core.ordered_complete(core, address, acquire_id)
+    runtime_core.fifo_work_queue_complete(core, address, acquire_id)
   })
 }
 
 @target(javascript)
-/// Release the held job `acquire_id` back to the ordered collection at
+/// Release the held job `acquire_id` back to the FIFO work queue at
 /// `address`.
-pub fn ordered_release(
+pub fn fifo_work_queue_release(
   runtime: Runtime,
   address: String,
   acquire_id: String,
 ) -> Nil {
   edit(runtime.cell, fn(core) {
-    runtime_core.ordered_release(core, address, acquire_id)
+    runtime_core.fifo_work_queue_release(core, address, acquire_id)
   })
 }
 
 @target(javascript)
 /// The number of items in the queue at `address`, which are the items that no
 /// client acquired yet. The result is `Error(Nil)` when the address does not exist,
-/// and when it does not name an ordered-collection channel.
-pub fn ordered_size(runtime: Runtime, address: String) -> Result(Int, Nil) {
-  read(runtime.cell, Error(Nil), runtime_core.ordered_size(_, address))
+/// and when it does not name a FIFO work queue channel.
+pub fn fifo_work_queue_size(
+  runtime: Runtime,
+  address: String,
+) -> Result(Int, Nil) {
+  read(runtime.cell, Error(Nil), runtime_core.fifo_work_queue_size(_, address))
 }
 
 @target(javascript)
 /// The values in the queue at `address`, which no client acquired yet, front
 /// first.
-pub fn ordered_queue(runtime: Runtime, address: String) -> List(Json) {
-  read(runtime.cell, [], runtime_core.ordered_queue(_, address))
+pub fn fifo_work_queue_items(runtime: Runtime, address: String) -> List(Json) {
+  read(runtime.cell, [], runtime_core.fifo_work_queue_items(_, address))
 }
 
 @target(javascript)
 /// The jobs that clients hold at `address` now, keyed by acquire id and sorted
 /// by that id.
-pub fn ordered_jobs(
+pub fn fifo_work_queue_jobs(
   runtime: Runtime,
   address: String,
-) -> List(#(String, ordered_collection_kernel.JobEntry)) {
-  read(runtime.cell, [], runtime_core.ordered_jobs(_, address))
+) -> List(#(String, fifo_work_queue_kernel.JobEntry)) {
+  read(runtime.cell, [], runtime_core.fifo_work_queue_jobs(_, address))
 }
 
 @target(javascript)
@@ -2221,14 +2234,10 @@ pub fn create_pact_map(runtime: Runtime) -> Result(String, String) {
 }
 
 @target(javascript)
-/// Create a new detached ConsensusOrderedCollection channel. The lifecycle is
+/// Create a new detached FifoWorkQueue channel. The lifecycle is
 /// the same as for `create_map`.
-pub fn create_ordered_collection(runtime: Runtime) -> Result(String, String) {
-  create_channel(
-    runtime,
-    channel.InitOrderedCollection,
-    "create_ordered_collection",
-  )
+pub fn create_fifo_work_queue(runtime: Runtime) -> Result(String, String) {
+  create_channel(runtime, channel.InitFifoWorkQueue, "create_fifo_work_queue")
 }
 
 @target(javascript)
@@ -5871,7 +5880,7 @@ fn abort_outcome_waiters(state: State) -> Nil {
   dict.values(state.acquire_waiters)
   |> list.each(fn(resolve_outcome) {
     observe("acquire aborted", fn() {
-      resolve_outcome(ordered_collection_kernel.Aborted)
+      resolve_outcome(fifo_work_queue_kernel.Aborted)
     })
   })
 }
@@ -5881,8 +5890,8 @@ fn register_acquire_waiter(
   cell: Cell(State),
   address: String,
   acquire_id: String,
-  resolve_outcome: fn(ordered_collection_kernel.AcquireOutcome) -> Nil,
-  immediate_outcome: Option(ordered_collection_kernel.AcquireOutcome),
+  resolve_outcome: fn(fifo_work_queue_kernel.AcquireOutcome) -> Nil,
+  immediate_outcome: Option(fifo_work_queue_kernel.AcquireOutcome),
 ) -> Nil {
   let state = cell_get(cell)
   case immediate_outcome {

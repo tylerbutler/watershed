@@ -37,6 +37,7 @@ import watershed/client_id
 import watershed/container
 import watershed/counter_kernel
 import watershed/directory_kernel
+import watershed/fifo_work_queue_kernel
 import watershed/fluid_ids
 import watershed/g_counter_kernel
 import watershed/g_set_kernel
@@ -49,7 +50,6 @@ import watershed/map_kernel
 import watershed/mv_register_kernel
 import watershed/or_map_kernel
 import watershed/or_set_kernel
-import watershed/ordered_collection_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
 import watershed/register_collection_kernel
@@ -9340,14 +9340,14 @@ fn pact_map_submit(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ConsensusOrderedCollection edits
+// FifoWorkQueue edits
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Append `value` to the queue at `address`. An attached channel is not
 /// optimistic, and the value takes effect when the operation sequences, through
 /// the ack of that operation. A detached channel applies the value immediately,
 /// and its attach carries the add.
-pub fn ordered_add(
+pub fn fifo_work_queue_add(
   core: Core,
   address: String,
   value: Json,
@@ -9355,31 +9355,30 @@ pub fn ordered_add(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  case locate_ordered(core, address) {
+  case locate_fifo_work_queue(core, address) {
     Error(core_error) -> Error(core_error)
     Ok(Detached(kernel)) -> {
-      let #(kernel, events) =
-        ordered_collection_kernel.add_detached(kernel, value)
+      let #(kernel, events) = fifo_work_queue_kernel.add_detached(kernel, value)
       Ok(
         #(
           put_detached_channel(
             core,
             address,
-            channel.OrderedCollectionState(kernel),
+            channel.FifoWorkQueueState(kernel),
           ),
-          tag_ordered_events(address, events),
+          tag_fifo_work_queue_events(address, events),
           [],
         ),
       )
     }
     Ok(Attached(kernel)) -> {
-      let operation = ordered_collection_kernel.add(kernel, value)
+      let operation = fifo_work_queue_kernel.add(kernel, value)
       stamp_attached(
         core,
         address,
-        channel.OrderedCollectionState(kernel),
+        channel.FifoWorkQueueState(kernel),
         [],
-        channel.OrderedCollectionOperation(operation),
+        channel.FifoWorkQueueOperation(operation),
         channel.NoMeta,
       )
     }
@@ -9392,7 +9391,7 @@ pub fn ordered_add(
 /// item when the operation sequences, and the `Acquired` event delivers it. The
 /// `acquire_id` value is the key of the later `complete` or `release` call. A
 /// detached channel acquires the item immediately.
-pub fn ordered_acquire(
+pub fn fifo_work_queue_acquire(
   core: Core,
   address: String,
   acquire_id: String,
@@ -9400,16 +9399,16 @@ pub fn ordered_acquire(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  ordered_acquire_submit(core, address, acquire_id)
+  fifo_work_queue_acquire_submit(core, address, acquire_id)
   |> result.map(fn(submitted) { #(submitted.0, submitted.1, submitted.2) })
 }
 
-/// The same as `ordered_acquire`, and the function also reports the immediate
+/// The same as `fifo_work_queue_acquire`, and the function also reports the immediate
 /// outcome. The result is `Some` for a detached channel, where the acquire took
 /// effect in this call. The result is `None` for an attached channel. There the
 /// outcome arrives as an `AcquireResolved` resolution when the operation
 /// sequences, keyed by `acquire_id`.
-pub fn ordered_acquire_submit(
+pub fn fifo_work_queue_acquire_submit(
   core: Core,
   address: String,
   acquire_id: String,
@@ -9418,34 +9417,30 @@ pub fn ordered_acquire_submit(
     Core,
     List(#(String, ChannelEvent)),
     List(wire.OutboundOperation),
-    Option(ordered_collection_kernel.AcquireOutcome),
+    Option(fifo_work_queue_kernel.AcquireOutcome),
   ),
   CoreError,
 ) {
-  case locate_ordered(core, address) {
+  case locate_fifo_work_queue(core, address) {
     Error(core_error) -> Error(core_error)
     Ok(Detached(kernel)) -> {
       let #(kernel, events, outcome) =
-        ordered_collection_kernel.acquire_detached(kernel, acquire_id)
+        fifo_work_queue_kernel.acquire_detached(kernel, acquire_id)
       Ok(#(
-        put_detached_channel(
-          core,
-          address,
-          channel.OrderedCollectionState(kernel),
-        ),
-        tag_ordered_events(address, events),
+        put_detached_channel(core, address, channel.FifoWorkQueueState(kernel)),
+        tag_fifo_work_queue_events(address, events),
         [],
         Some(outcome),
       ))
     }
     Ok(Attached(kernel)) -> {
-      let operation = ordered_collection_kernel.acquire(acquire_id)
+      let operation = fifo_work_queue_kernel.acquire(acquire_id)
       use #(core, events, outbound) <- result.try(stamp_attached(
         core,
         address,
-        channel.OrderedCollectionState(kernel),
+        channel.FifoWorkQueueState(kernel),
         [],
-        channel.OrderedCollectionOperation(operation),
+        channel.FifoWorkQueueOperation(operation),
         channel.NoMeta,
       ))
       Ok(#(core, events, outbound, None))
@@ -9456,7 +9451,7 @@ pub fn ordered_acquire_submit(
 /// Complete the held job `acquire_id` in the queue at `address`, which removes
 /// it. The function does nothing on a detached channel, because there is nothing
 /// to complete without a sequencer.
-pub fn ordered_complete(
+pub fn fifo_work_queue_complete(
   core: Core,
   address: String,
   acquire_id: String,
@@ -9464,12 +9459,16 @@ pub fn ordered_complete(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  ordered_submit(core, address, ordered_collection_kernel.complete(acquire_id))
+  fifo_work_queue_submit(
+    core,
+    address,
+    fifo_work_queue_kernel.complete(acquire_id),
+  )
 }
 
 /// Release the held job `acquire_id` in the queue at `address` back to the end
 /// of that queue. The function does nothing on a detached channel.
-pub fn ordered_release(
+pub fn fifo_work_queue_release(
   core: Core,
   address: String,
   acquire_id: String,
@@ -9477,27 +9476,31 @@ pub fn ordered_release(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  ordered_submit(core, address, ordered_collection_kernel.release(acquire_id))
+  fifo_work_queue_submit(
+    core,
+    address,
+    fifo_work_queue_kernel.release(acquire_id),
+  )
 }
 
-fn ordered_submit(
+fn fifo_work_queue_submit(
   core: Core,
   address: String,
-  operation: ordered_collection_kernel.OrderedOperation,
+  operation: fifo_work_queue_kernel.FifoWorkQueueOperation,
 ) -> Result(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  case locate_ordered(core, address) {
+  case locate_fifo_work_queue(core, address) {
     Error(core_error) -> Error(core_error)
     Ok(Detached(_)) -> Ok(#(core, [], []))
     Ok(Attached(kernel)) ->
       stamp_attached(
         core,
         address,
-        channel.OrderedCollectionState(kernel),
+        channel.FifoWorkQueueState(kernel),
         [],
-        channel.OrderedCollectionOperation(operation),
+        channel.FifoWorkQueueOperation(operation),
         channel.NoMeta,
       )
   }
@@ -11021,18 +11024,18 @@ fn locate_pact_map(
   }
 }
 
-fn locate_ordered(
+fn locate_fifo_work_queue(
   core: Core,
   address: String,
-) -> Result(Located(ordered_collection_kernel.OrderedState), CoreError) {
+) -> Result(Located(fifo_work_queue_kernel.FifoWorkQueueState), CoreError) {
   use located <- result.try(locate_channel(core, address))
   case located {
-    Detached(channel.OrderedCollectionState(kernel)) -> Ok(Detached(kernel))
-    Attached(channel.OrderedCollectionState(kernel)) -> Ok(Attached(kernel))
+    Detached(channel.FifoWorkQueueState(kernel)) -> Ok(Detached(kernel))
+    Attached(channel.FifoWorkQueueState(kernel)) -> Ok(Attached(kernel))
     Detached(other) | Attached(other) ->
       Error(WrongChannelType(
         address,
-        expected: channel.OrderedCollectionChannel,
+        expected: channel.FifoWorkQueueChannel,
         actual: channel.channel_type(other),
       ))
   }
@@ -12270,13 +12273,11 @@ fn tag_rich_text_events(
   list.map(events, fn(event) { #(address, channel.RichTextEvent(event)) })
 }
 
-fn tag_ordered_events(
+fn tag_fifo_work_queue_events(
   address: String,
-  events: List(ordered_collection_kernel.OrderedEvent),
+  events: List(fifo_work_queue_kernel.FifoWorkQueueEvent),
 ) -> List(#(String, ChannelEvent)) {
-  list.map(events, fn(event) {
-    #(address, channel.OrderedCollectionEvent(event))
-  })
+  list.map(events, fn(event) { #(address, channel.FifoWorkQueueEvent(event)) })
 }
 
 fn tag_directory_events(
@@ -12473,34 +12474,34 @@ pub fn pact_map_keys(core: Core, address: String) -> List(String) {
 
 /// The number of items that wait in the queue at `address`. The count does not
 /// include an acquired job. The result is `Error(Nil)` when the address does not
-/// exist, and when it does not name an ordered collection.
-pub fn ordered_size(core: Core, address: String) -> Result(Int, Nil) {
+/// exist, and when it does not name a FIFO work queue.
+pub fn fifo_work_queue_size(core: Core, address: String) -> Result(Int, Nil) {
   case find_channel(core, address) {
-    Ok(channel.OrderedCollectionState(kernel)) ->
-      Ok(ordered_collection_kernel.size(kernel))
+    Ok(channel.FifoWorkQueueState(kernel)) ->
+      Ok(fifo_work_queue_kernel.size(kernel))
     Ok(_) | Error(Nil) -> Error(Nil)
   }
 }
 
 /// The values in the queue at `address`, which no client acquired yet, front
 /// first.
-pub fn ordered_queue(core: Core, address: String) -> List(Json) {
+pub fn fifo_work_queue_items(core: Core, address: String) -> List(Json) {
   case find_channel(core, address) {
-    Ok(channel.OrderedCollectionState(kernel)) ->
-      ordered_collection_kernel.summary_queue(kernel)
+    Ok(channel.FifoWorkQueueState(kernel)) ->
+      fifo_work_queue_kernel.summary_queue(kernel)
     Ok(_) | Error(Nil) -> []
   }
 }
 
 /// The jobs that clients hold at `address` now, keyed by acquire id and sorted
 /// by that id.
-pub fn ordered_jobs(
+pub fn fifo_work_queue_jobs(
   core: Core,
   address: String,
-) -> List(#(String, ordered_collection_kernel.JobEntry)) {
+) -> List(#(String, fifo_work_queue_kernel.JobEntry)) {
   case find_channel(core, address) {
-    Ok(channel.OrderedCollectionState(kernel)) ->
-      ordered_collection_kernel.summary_jobs(kernel)
+    Ok(channel.FifoWorkQueueState(kernel)) ->
+      fifo_work_queue_kernel.summary_jobs(kernel)
     Ok(_) | Error(Nil) -> []
   }
 }

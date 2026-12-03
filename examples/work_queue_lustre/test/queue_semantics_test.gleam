@@ -11,10 +11,10 @@ import gleam/list
 import gleam/option.{Some}
 import gleeunit/should
 
-import watershed.{type Document, type OrderedCollection, type TaskManager}
+import watershed.{type Document, type FifoWorkQueue, type TaskManager}
 import watershed/client_id
-import watershed/ordered_collection_kernel.{
-  type AcquireOutcome, type OrderedEvent, AcquiredItem, JobEntry,
+import watershed/fifo_work_queue_kernel.{
+  type AcquireOutcome, type FifoWorkQueueEvent, AcquiredItem, JobEntry,
 }
 import watershed/sluice_js.{type Sluice}
 import watershed/task_manager_kernel.{type TaskManagerEvent}
@@ -42,8 +42,8 @@ fn room(
   sluice_js.settle(sluice)
 
   let root_a = watershed.root(document_a)
-  let assert Ok(queue) = watershed.create_ordered_collection(document_a)
-  watershed.set(root_a, "queue", watershed.ordered_collection_handle_of(queue))
+  let assert Ok(queue) = watershed.create_fifo_work_queue(document_a)
+  watershed.set(root_a, "queue", watershed.fifo_work_queue_handle_of(queue))
   let assert Ok(roles) = watershed.create_task_manager(document_a)
   watershed.set(root_a, "roles", watershed.task_manager_handle_of(roles))
   sluice_js.settle(sluice)
@@ -51,9 +51,9 @@ fn room(
   #(sluice, document_a, document_b)
 }
 
-fn queue_of(document: Document(document_schema.Dispatch)) -> OrderedCollection {
+fn queue_of(document: Document(document_schema.Dispatch)) -> FifoWorkQueue {
   let assert Ok(handle) = watershed.get(watershed.root(document), "queue")
-  let assert Ok(queue) = watershed.resolve_ordered_collection(document, handle)
+  let assert Ok(queue) = watershed.resolve_fifo_work_queue(document, handle)
   queue
 }
 
@@ -72,17 +72,16 @@ fn push(cell: Cell(List(a)), item: a) -> Nil {
   transport_js.set_cell(cell, [item, ..transport_js.get_cell(cell)])
 }
 
-fn outcome_cell(
-  queue: OrderedCollection,
-) -> #(Cell(List(AcquireOutcome)), String) {
+fn outcome_cell(queue: FifoWorkQueue) -> #(Cell(List(AcquireOutcome)), String) {
   let cell = transport_js.new_cell([])
-  let acquire_id = watershed.ordered_acquire_with_outcome(queue, push(cell, _))
+  let acquire_id =
+    watershed.fifo_work_queue_acquire_with_outcome(queue, push(cell, _))
   #(cell, acquire_id)
 }
 
-fn queue_events(queue: OrderedCollection) -> Cell(List(OrderedEvent)) {
+fn queue_events(queue: FifoWorkQueue) -> Cell(List(FifoWorkQueueEvent)) {
   let cell = transport_js.new_cell([])
-  watershed.subscribe_ordered_collection(queue, push(cell, _))
+  watershed.subscribe_fifo_work_queue(queue, push(cell, _))
   cell
 }
 
@@ -111,7 +110,7 @@ pub fn two_claims_one_job_exactly_one_wins_test() -> Nil {
   let queue_a = queue_of(document_a)
   let queue_b = queue_of(document_b)
 
-  watershed.ordered_add(queue_a, job("j1"))
+  watershed.fifo_work_queue_add(queue_a, job("j1"))
   sluice_js.settle(sluice)
 
   // Both mint acquire ids synchronously — the id is not the win. The win is
@@ -128,8 +127,8 @@ pub fn two_claims_one_job_exactly_one_wins_test() -> Nil {
   |> list.filter(fn(outcome) {
     case outcome {
       AcquiredItem(..) -> True
-      ordered_collection_kernel.QueueEmpty
-      | ordered_collection_kernel.Aborted -> False
+      fifo_work_queue_kernel.QueueEmpty | fifo_work_queue_kernel.Aborted ->
+        False
     }
   })
   |> list.length
@@ -137,10 +136,10 @@ pub fn two_claims_one_job_exactly_one_wins_test() -> Nil {
 
   // Both replicas agree: queue drained, one held job, owned by exactly one of
   // the two clients.
-  watershed.ordered_size(queue_a) |> should.equal(Ok(0))
-  watershed.ordered_queue(queue_b) |> should.equal([])
-  let jobs = watershed.ordered_jobs(queue_a)
-  jobs |> should.equal(watershed.ordered_jobs(queue_b))
+  watershed.fifo_work_queue_size(queue_a) |> should.equal(Ok(0))
+  watershed.fifo_work_queue_items(queue_b) |> should.equal([])
+  let jobs = watershed.fifo_work_queue_jobs(queue_a)
+  jobs |> should.equal(watershed.fifo_work_queue_jobs(queue_b))
   let assert [#(_, JobEntry(_, Some(owner)))] = jobs
   { owner == int_of(document_a) || owner == int_of(document_b) }
   |> should.be_true()
@@ -159,7 +158,7 @@ pub fn held_job_returns_to_queue_when_holder_disconnects_test() -> Nil {
   let queue_b = queue_of(document_b)
   let payload = job("doomed")
 
-  watershed.ordered_add(queue_a, payload)
+  watershed.fifo_work_queue_add(queue_a, payload)
   sluice_js.settle(sluice)
 
   let events_b = queue_events(queue_b)
@@ -167,7 +166,7 @@ pub fn held_job_returns_to_queue_when_holder_disconnects_test() -> Nil {
   sluice_js.settle(sluice)
   transport_js.get_cell(outcomes_a)
   |> should.equal([AcquiredItem(id_a, payload)])
-  watershed.ordered_jobs(queue_b)
+  watershed.fifo_work_queue_jobs(queue_b)
   |> should.equal([#(id_a, JobEntry(payload, Some(int_of(document_a))))])
 
   // The tab holding the job goes away without completing or releasing.
@@ -175,10 +174,10 @@ pub fn held_job_returns_to_queue_when_holder_disconnects_test() -> Nil {
   sluice_js.settle(sluice)
 
   transport_js.get_cell(events_b)
-  |> list.contains(ordered_collection_kernel.Added(payload, False, False))
+  |> list.contains(fifo_work_queue_kernel.Added(payload, False, False))
   |> should.be_true()
-  watershed.ordered_queue(queue_b) |> should.equal([payload])
-  watershed.ordered_jobs(queue_b) |> should.equal([])
+  watershed.fifo_work_queue_items(queue_b) |> should.equal([payload])
+  watershed.fifo_work_queue_jobs(queue_b) |> should.equal([])
 
   // The recovered job is workable, not a tombstone.
   let #(outcomes_b, id_b) = outcome_cell(queue_b)
@@ -245,8 +244,8 @@ pub fn released_job_returns_to_the_tail_test() -> Nil {
   let first = job("first")
   let second = job("second")
 
-  watershed.ordered_add(queue_a, first)
-  watershed.ordered_add(queue_a, second)
+  watershed.fifo_work_queue_add(queue_a, first)
+  watershed.fifo_work_queue_add(queue_a, second)
   sluice_js.settle(sluice)
 
   let events_b = queue_events(queue_b)
@@ -255,12 +254,12 @@ pub fn released_job_returns_to_the_tail_test() -> Nil {
   transport_js.get_cell(outcomes_a)
   |> should.equal([AcquiredItem(id_a, first)])
 
-  watershed.ordered_release(queue_a, id_a)
+  watershed.fifo_work_queue_release(queue_a, id_a)
   sluice_js.settle(sluice)
 
   transport_js.get_cell(events_b)
-  |> list.contains(ordered_collection_kernel.Added(first, False, False))
+  |> list.contains(fifo_work_queue_kernel.Added(first, False, False))
   |> should.be_true()
-  watershed.ordered_queue(queue_b) |> should.equal([second, first])
-  watershed.ordered_jobs(queue_b) |> should.equal([])
+  watershed.fifo_work_queue_items(queue_b) |> should.equal([second, first])
+  watershed.fifo_work_queue_jobs(queue_b) |> should.equal([])
 }

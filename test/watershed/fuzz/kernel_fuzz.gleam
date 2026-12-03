@@ -51,7 +51,7 @@ pub type SubmitMeta {
 }
 
 /// Metadata threaded through `apply_remote`/`ack_local` from day one. Counter
-/// and map ignore it; pact-map and ordered-collection (later milestones)
+/// and map ignore it; pact-map and FIFO work queue (later milestones)
 /// resolve operations against the connected-client quorum, so the signature is
 /// right from F1 rather than retrofitted later.
 pub type SequencedMeta {

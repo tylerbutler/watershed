@@ -1,4 +1,4 @@
-//// `KernelModel` for `ordered_collection_kernel`.
+//// `KernelModel` for `fifo_work_queue_kernel`.
 ////
 //// The model operation carries the acquire callback disposition so the
 //// harness's reactive-operation capability can emit the follow-on
@@ -12,12 +12,12 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import qcheck
+import watershed/fifo_work_queue_kernel.{
+  type FifoWorkQueueState, type JobEntry, Add, Added, Complete, Completed,
+  JobEntry, Release,
+}
 import watershed/fuzz/kernel_fuzz.{
   type KernelModel, type LogEntry, Capabilities, KernelModel,
-}
-import watershed/ordered_collection_kernel.{
-  type JobEntry, type OrderedState, Add, Added, Complete, Completed, JobEntry,
-  Release,
 }
 
 pub type Disposition {
@@ -25,7 +25,7 @@ pub type Disposition {
   ReleaseAfterAcquire
 }
 
-pub type OrderedCommand {
+pub type FifoWorkQueueCommand {
   CommandAdd(raw_value: Int, value: Int)
   CommandAcquire(raw_id: Int, acquire_id: String, disposition: Disposition)
   CommandComplete(raw_id: Int, acquire_id: String)
@@ -34,7 +34,7 @@ pub type OrderedCommand {
 
 pub type ModelState {
   ModelState(
-    kernel: OrderedState,
+    kernel: FifoWorkQueueState,
     submitted_ids: List(String),
     added: List(Json),
     completed: List(Json),
@@ -51,7 +51,7 @@ type OracleState {
 
 fn init_state() -> ModelState {
   ModelState(
-    kernel: ordered_collection_kernel.new(),
+    kernel: fifo_work_queue_kernel.new(),
     submitted_ids: [],
     added: [],
     completed: [],
@@ -67,12 +67,12 @@ fn concrete_value(raw_value: Int, client_id: Int) -> Int {
 }
 
 fn command_to_kernel_operation(
-  command: OrderedCommand,
-) -> ordered_collection_kernel.OrderedOperation {
+  command: FifoWorkQueueCommand,
+) -> fifo_work_queue_kernel.FifoWorkQueueOperation {
   case command {
     CommandAdd(_, value) -> Add(json.int(value))
     CommandAcquire(_, acquire_id, _) ->
-      ordered_collection_kernel.acquire(acquire_id)
+      fifo_work_queue_kernel.acquire(acquire_id)
     CommandComplete(_, acquire_id) -> Complete(acquire_id)
     CommandRelease(_, acquire_id) -> Release(acquire_id)
   }
@@ -92,7 +92,7 @@ fn string_to_disposition(value: String) -> Disposition {
   }
 }
 
-fn operation_to_json(command: OrderedCommand) -> Json {
+fn operation_to_json(command: FifoWorkQueueCommand) -> Json {
   case command {
     CommandAdd(raw_value, value) ->
       json.object([
@@ -122,7 +122,7 @@ fn operation_to_json(command: OrderedCommand) -> Json {
   }
 }
 
-fn operation_decoder() -> decode.Decoder(OrderedCommand) {
+fn operation_decoder() -> decode.Decoder(FifoWorkQueueCommand) {
   use tag <- decode.field("tag", decode.string)
   case tag {
     "Add" -> {
@@ -150,11 +150,11 @@ fn operation_decoder() -> decode.Decoder(OrderedCommand) {
       use acquire_id <- decode.field("acquire_id", decode.string)
       decode.success(CommandRelease(raw_id, acquire_id))
     }
-    _ -> decode.failure(CommandAdd(0, 0), "ordered collection op")
+    _ -> decode.failure(CommandAdd(0, 0), "FIFO work queue op")
   }
 }
 
-fn operation_generator() -> qcheck.Generator(OrderedCommand) {
+fn operation_generator() -> qcheck.Generator(FifoWorkQueueCommand) {
   qcheck.tuple3(
     qcheck.small_non_negative_int(),
     qcheck.small_non_negative_int(),
@@ -178,39 +178,39 @@ fn operation_generator() -> qcheck.Generator(OrderedCommand) {
 }
 
 fn completed_from_events(
-  events: List(ordered_collection_kernel.OrderedEvent),
+  events: List(fifo_work_queue_kernel.FifoWorkQueueEvent),
 ) -> List(Json) {
   events
   |> list.filter_map(fn(event) {
     case event {
       Completed(value, _) -> Ok(value)
       Added(..)
-      | ordered_collection_kernel.Acquired(..)
-      | ordered_collection_kernel.LocalReleased(..) -> Error(Nil)
+      | fifo_work_queue_kernel.Acquired(..)
+      | fifo_work_queue_kernel.LocalReleased(..) -> Error(Nil)
     }
   })
 }
 
 fn add_values_from_events(
-  events: List(ordered_collection_kernel.OrderedEvent),
+  events: List(fifo_work_queue_kernel.FifoWorkQueueEvent),
 ) -> List(Json) {
   events
   |> list.filter_map(fn(event) {
     case event {
       Added(value, True, _) -> Ok(value)
       Added(_, False, _)
-      | ordered_collection_kernel.Acquired(..)
+      | fifo_work_queue_kernel.Acquired(..)
       | Completed(..)
-      | ordered_collection_kernel.LocalReleased(..) -> Error(Nil)
+      | fifo_work_queue_kernel.LocalReleased(..) -> Error(Nil)
     }
   })
 }
 
 fn submit(
   state: ModelState,
-  command: OrderedCommand,
+  command: FifoWorkQueueCommand,
   meta: kernel_fuzz.SubmitMeta,
-) -> #(ModelState, Option(OrderedCommand)) {
+) -> #(ModelState, Option(FifoWorkQueueCommand)) {
   case command {
     CommandAdd(raw_value, _) -> {
       let value = concrete_value(raw_value, meta.client_id)
@@ -242,7 +242,7 @@ fn submit(
 
 fn apply_operation(
   state: ModelState,
-  command: OrderedCommand,
+  command: FifoWorkQueueCommand,
   author: Int,
   local: Bool,
 ) -> ModelState {
@@ -250,7 +250,7 @@ fn apply_operation(
     CommandAdd(_, _value) -> {
       let #(kernel, events) = case local {
         True ->
-          ordered_collection_kernel.ack_local(
+          fifo_work_queue_kernel.ack_local(
             state.kernel,
             command_to_kernel_operation(command),
             author,
@@ -260,7 +260,7 @@ fn apply_operation(
             #(kernel, events)
           }
         False ->
-          ordered_collection_kernel.apply_remote(
+          fifo_work_queue_kernel.apply_remote(
             state.kernel,
             command_to_kernel_operation(command),
             author,
@@ -276,7 +276,7 @@ fn apply_operation(
       let kernel = case local {
         True -> {
           let #(kernel, _events, _outcome) =
-            ordered_collection_kernel.ack_local_acquire(
+            fifo_work_queue_kernel.ack_local_acquire(
               state.kernel,
               acquire_id,
               Some(author),
@@ -285,7 +285,7 @@ fn apply_operation(
         }
         False -> {
           let #(kernel, _events, _outcome) =
-            ordered_collection_kernel.apply_acquire(
+            fifo_work_queue_kernel.apply_acquire(
               state.kernel,
               acquire_id,
               Some(author),
@@ -299,7 +299,7 @@ fn apply_operation(
       let #(kernel, events) = case local {
         True -> {
           let #(kernel, events, _) =
-            ordered_collection_kernel.ack_local(
+            fifo_work_queue_kernel.ack_local(
               state.kernel,
               command_to_kernel_operation(command),
               author,
@@ -307,7 +307,7 @@ fn apply_operation(
           #(kernel, events)
         }
         False ->
-          ordered_collection_kernel.apply_remote(
+          fifo_work_queue_kernel.apply_remote(
             state.kernel,
             command_to_kernel_operation(command),
             author,
@@ -324,7 +324,7 @@ fn apply_operation(
 
 fn apply_remote(
   state: ModelState,
-  command: OrderedCommand,
+  command: FifoWorkQueueCommand,
   meta: kernel_fuzz.SequencedMeta,
 ) -> Result(ModelState, String) {
   Ok(apply_operation(state, command, meta.client_id, False))
@@ -332,7 +332,7 @@ fn apply_remote(
 
 fn ack_local(
   state: ModelState,
-  command: OrderedCommand,
+  command: FifoWorkQueueCommand,
   meta: kernel_fuzz.SequencedMeta,
 ) -> Result(ModelState, String) {
   Ok(apply_operation(state, command, meta.client_id, True))
@@ -340,11 +340,11 @@ fn ack_local(
 
 fn react(
   state: ModelState,
-  command: OrderedCommand,
+  command: FifoWorkQueueCommand,
   _meta: kernel_fuzz.SequencedMeta,
   self_id: Int,
   is_local: Bool,
-) -> List(OrderedCommand) {
+) -> List(FifoWorkQueueCommand) {
   case is_local {
     False -> []
     True ->
@@ -370,7 +370,7 @@ fn remove_member(
   _meta: kernel_fuzz.SequencedMeta,
 ) -> ModelState {
   let #(kernel, _events) =
-    ordered_collection_kernel.remove_client(state.kernel, Some(leaver))
+    fifo_work_queue_kernel.remove_client(state.kernel, Some(leaver))
   ModelState(..state, kernel: kernel)
 }
 
@@ -378,8 +378,8 @@ pub fn observe(
   state: ModelState,
 ) -> #(List(Json), List(#(String, JobEntry)), List(Json)) {
   #(
-    ordered_collection_kernel.summary_queue(state.kernel),
-    ordered_collection_kernel.summary_jobs(state.kernel),
+    fifo_work_queue_kernel.summary_queue(state.kernel),
+    fifo_work_queue_kernel.summary_jobs(state.kernel),
     state.completed,
   )
 }
@@ -387,16 +387,16 @@ pub fn observe(
 fn load_from_synced(state: ModelState, _id: Int) -> ModelState {
   ModelState(
     ..state,
-    kernel: ordered_collection_kernel.from_summary(
-      ordered_collection_kernel.summary_queue(state.kernel),
-      ordered_collection_kernel.summary_jobs(state.kernel),
+    kernel: fifo_work_queue_kernel.from_summary(
+      fifo_work_queue_kernel.summary_queue(state.kernel),
+      fifo_work_queue_kernel.summary_jobs(state.kernel),
     ),
   )
 }
 
 fn apply_oracle_operation(
   state: OracleState,
-  entry: #(Int, OrderedCommand),
+  entry: #(Int, FifoWorkQueueCommand),
 ) -> OracleState {
   let #(author, command) = entry
   case command {
@@ -455,7 +455,7 @@ fn oracle_remove_member(state: OracleState, leaver: Int) -> OracleState {
 }
 
 fn oracle(
-  entries: List(LogEntry(OrderedCommand)),
+  entries: List(LogEntry(FifoWorkQueueCommand)),
 ) -> #(List(Json), List(#(String, JobEntry)), List(Json)) {
   let state =
     list.fold(
@@ -487,13 +487,13 @@ fn count(list: List(Json), value: Json) -> Int {
 
 fn check_conservation(state: ModelState) -> Result(Nil, String) {
   let in_jobs =
-    ordered_collection_kernel.summary_jobs(state.kernel)
+    fifo_work_queue_kernel.summary_jobs(state.kernel)
     |> list.map(fn(entry) {
       let #(_, JobEntry(value, _)) = entry
       value
     })
   let present =
-    ordered_collection_kernel.summary_queue(state.kernel)
+    fifo_work_queue_kernel.summary_queue(state.kernel)
     |> list.append(in_jobs)
     |> list.append(state.completed)
   case list.length(present) == list.length(state.added) {
@@ -518,7 +518,7 @@ fn check_conservation(state: ModelState) -> Result(Nil, String) {
   }
 }
 
-fn rollback(state: ModelState, command: OrderedCommand) -> ModelState {
+fn rollback(state: ModelState, command: FifoWorkQueueCommand) -> ModelState {
   case command {
     CommandAcquire(_, acquire_id, _) ->
       ModelState(
@@ -533,9 +533,9 @@ fn rollback(state: ModelState, command: OrderedCommand) -> ModelState {
 
 fn apply_stashed(
   state: ModelState,
-  command: OrderedCommand,
+  command: FifoWorkQueueCommand,
   meta: kernel_fuzz.SubmitMeta,
-) -> #(ModelState, OrderedCommand) {
+) -> #(ModelState, FifoWorkQueueCommand) {
   case submit(state, command, meta) {
     #(state, Some(routed)) -> #(state, routed)
     #(state, None) -> #(state, CommandRelease(0, ""))
@@ -544,11 +544,11 @@ fn apply_stashed(
 
 pub fn model() -> KernelModel(
   ModelState,
-  OrderedCommand,
+  FifoWorkQueueCommand,
   #(List(Json), List(#(String, JobEntry)), List(Json)),
 ) {
   KernelModel(
-    name: "ordered_collection",
+    name: "fifo_work_queue",
     init: fn(_id) { init_state() },
     submit: submit,
     apply_remote: apply_remote,

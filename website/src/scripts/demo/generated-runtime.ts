@@ -20,7 +20,7 @@ import * as lwwMapKernel from "../../../../tools/website-runtime/build/dev/javas
 import * as lwwRegisterKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/lww_register_kernel.mjs";
 import * as mapKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/map_kernel.mjs";
 import * as mvKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/mv_register_kernel.mjs";
-import * as orderedKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/ordered_collection_kernel.mjs";
+import * as fifoWorkQueueKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/fifo_work_queue_kernel.mjs";
 import * as orMapKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/or_map_kernel.mjs";
 import * as orSetKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/or_set_kernel.mjs";
 import * as pactKernel from "../../../../tools/website-runtime/build/dev/javascript/watershed/watershed/pact_map_kernel.mjs";
@@ -62,7 +62,7 @@ export {
   lwwRegisterKernel,
   mapKernel,
   mvKernel,
-  orderedKernel,
+  fifoWorkQueueKernel,
   orMapKernel,
   orSetKernel,
   pactKernel,

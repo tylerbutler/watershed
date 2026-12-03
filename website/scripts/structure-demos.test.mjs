@@ -8,7 +8,7 @@ const families = [
   ["sets", ["gset", "twopset", "orset"]],
   ["maps", ["map", "lww-map", "ormap"]],
   ["registers", ["lww-register", "mv-register", "registers"]],
-  ["coordination", ["claims", "ordered", "tasks", "pact"]],
+  ["coordination", ["claims", "fifo-work-queue", "tasks", "pact"]],
 ];
 
 for (const width of [1440, 1100, 390]) {

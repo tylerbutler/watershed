@@ -196,8 +196,8 @@ import spillway/types.{WriteMode}
 import watershed/channel.{
   type ChannelEvent, type ChannelInit, type ChannelType, type Resolution,
   AcquireResolved, ClaimResolved, InitClaims, InitCounter, InitDirectory,
-  InitGCounter, InitGSet, InitJsonOt, InitLwwMap, InitLwwRegister, InitMap,
-  InitMvRegister, InitOrMap, InitOrSet, InitOrderedCollection, InitPactMap,
+  InitFifoWorkQueue, InitGCounter, InitGSet, InitJsonOt, InitLwwMap,
+  InitLwwRegister, InitMap, InitMvRegister, InitOrMap, InitOrSet, InitPactMap,
   InitPnCounter, InitRegisterCollection, InitRichText, InitSequence,
   InitTaskManager, InitText, InitTwoPSet, MapChannel, SequenceChannel,
   TextChannel, TreeCommitApplied, TreeCommitSettled, TreeEvent,
@@ -206,6 +206,8 @@ import watershed/channel.{
 import watershed/claims_kernel
 @target(erlang)
 import watershed/container
+@target(erlang)
+import watershed/fifo_work_queue_kernel
 @target(erlang)
 import watershed/fluid_ids
 @target(erlang)
@@ -216,8 +218,6 @@ import watershed/id
 import watershed/json_ot
 @target(erlang)
 import watershed/or_map_kernel.{type OrMapMode, type OrMapValue}
-@target(erlang)
-import watershed/ordered_collection_kernel
 @target(erlang)
 import watershed/recovery
 
@@ -449,18 +449,18 @@ pub type Msg {
   )
   SetPactMap(address: String, key: String, value: Json)
   DeletePactMap(address: String, key: String)
-  AddOrderedItem(address: String, value: Json)
-  AcquireOrderedItem(address: String, reply: Subject(String))
-  /// The same as `AcquireOrderedItem`, and `outcome` also receives the
+  AddFifoWorkQueueItem(address: String, value: Json)
+  AcquireFifoWorkQueueItem(address: String, reply: Subject(String))
+  /// The same as `AcquireFifoWorkQueueItem`, and `outcome` also receives the
   /// consensus result of the acquire when the operation sequences, or
   /// immediately when the channel is detached.
-  AcquireOrderedItemWithOutcome(
+  AcquireFifoWorkQueueItemWithOutcome(
     address: String,
-    outcome: Subject(ordered_collection_kernel.AcquireOutcome),
+    outcome: Subject(fifo_work_queue_kernel.AcquireOutcome),
     reply: Subject(String),
   )
-  CompleteOrderedItem(address: String, acquire_id: String)
-  ReleaseOrderedItem(address: String, acquire_id: String)
+  CompleteFifoWorkQueueItem(address: String, acquire_id: String)
+  ReleaseFifoWorkQueueItem(address: String, acquire_id: String)
   InsertSequenceItem(
     address: String,
     index: Int,
@@ -587,9 +587,9 @@ pub type Msg {
   /// Create a new detached PactMap channel, which is a consensus map. The
   /// lifecycle is the same as for `CreateMap`.
   CreatePactMap(reply: Subject(Result(String, String)))
-  /// Create a new detached ConsensusOrderedCollection channel. The lifecycle
+  /// Create a new detached FifoWorkQueue channel. The lifecycle
   /// is the same as for `CreateMap`.
-  CreateOrderedCollection(reply: Subject(Result(String, String)))
+  CreateFifoWorkQueue(reply: Subject(Result(String, String)))
   CreateSequence(reply: Subject(Result(String, String)))
   /// Create a new detached text channel. The lifecycle is the same as for
   /// `CreateMap`.
@@ -1003,19 +1003,19 @@ pub type Msg {
     key: String,
     reply: Subject(Result(pact_map_kernel.Accepted, Nil)),
   )
-  /// The number of items in the queue of the ordered collection at `address`,
+  /// The number of items in the queue of the FIFO work queue at `address`,
   /// which are the items that no client acquired yet. The reply is `Error(Nil)` when
   /// the address does not exist, and when it does not name an
-  /// ordered-collection channel.
-  GetOrderedSize(address: String, reply: Subject(Result(Int, Nil)))
+  /// FIFO work queue channel.
+  GetFifoWorkQueueSize(address: String, reply: Subject(Result(Int, Nil)))
   /// The values in the queue at `address`, which no client acquired yet, front
   /// first.
-  GetOrderedQueue(address: String, reply: Subject(List(Json)))
+  GetFifoWorkQueueItems(address: String, reply: Subject(List(Json)))
   /// The jobs that clients hold at `address` now, keyed by acquire id and
   /// sorted by that id.
-  GetOrderedJobs(
+  GetFifoWorkQueueJobs(
     address: String,
-    reply: Subject(List(#(String, ordered_collection_kernel.JobEntry))),
+    reply: Subject(List(#(String, fifo_work_queue_kernel.JobEntry))),
   )
   /// The optimistic document of the json0 channel. The reply is `Error(Nil)` when
   /// the address does not exist, and when it does not name a json0 channel.
@@ -1314,11 +1314,11 @@ type State {
       List(Subject(Result(container.AliasResult, String))),
     ),
     claim_waiters: Dict(#(String, String), Subject(claims_kernel.ClaimOutcome)),
-    /// The pending acquires on an ordered collection, which wait for their
+    /// The pending acquires on a FIFO work queue, which wait for their
     /// sequenced outcome, keyed by `#(address, acquire_id)`.
     acquire_waiters: Dict(
       #(String, String),
-      Subject(ordered_collection_kernel.AcquireOutcome),
+      Subject(fifo_work_queue_kernel.AcquireOutcome),
     ),
     /// The automatic summarization policy. The value is `None` when disabled.
     /// This field is on `State`, and not on the
@@ -3198,9 +3198,9 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | GetPactMapPending(_, _, _)
     | GetPactMapPendingDetails(_, _, _)
     | GetPactMapAccepted(_, _, _)
-    | GetOrderedSize(_, _)
-    | GetOrderedQueue(_, _)
-    | GetOrderedJobs(_, _)
+    | GetFifoWorkQueueSize(_, _)
+    | GetFifoWorkQueueItems(_, _)
+    | GetFifoWorkQueueJobs(_, _)
     | GetJsonOtView(_, _)
     | GetRichTextView(_, _)
     | GetOrMapValue(_, _, _)
@@ -3257,7 +3257,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | CreateLwwRegister(reply)
     | CreateLwwMap(reply)
     | CreatePactMap(reply)
-    | CreateOrderedCollection(reply)
+    | CreateFifoWorkQueue(reply)
     | CreateSequence(reply)
     | CreateText(reply)
     | CreateOrMap(_, reply)
@@ -3303,12 +3303,12 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       process.send(reply, Error("runtime is closing"))
       actor.continue(state)
     }
-    AcquireOrderedItem(_, reply) -> {
+    AcquireFifoWorkQueueItem(_, reply) -> {
       process.send(reply, "")
       actor.continue(state)
     }
-    AcquireOrderedItemWithOutcome(_, outcome, reply) -> {
-      process.send(outcome, ordered_collection_kernel.Aborted)
+    AcquireFifoWorkQueueItemWithOutcome(_, outcome, reply) -> {
+      process.send(outcome, fifo_work_queue_kernel.Aborted)
       process.send(reply, "")
       actor.continue(state)
     }
@@ -4796,19 +4796,26 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       })
     DeletePactMap(address, key) ->
       edit(state, fn(core) { runtime_core.pact_map_delete(core, address, key) })
-    AddOrderedItem(address, value) ->
-      edit(state, fn(core) { runtime_core.ordered_add(core, address, value) })
-    AcquireOrderedItem(address, reply) ->
-      handle_ordered_acquire(state, address, reply)
-    AcquireOrderedItemWithOutcome(address, outcome, reply) ->
-      handle_ordered_acquire_with_outcome(state, address, outcome, reply)
-    CompleteOrderedItem(address, acquire_id) ->
+    AddFifoWorkQueueItem(address, value) ->
       edit(state, fn(core) {
-        runtime_core.ordered_complete(core, address, acquire_id)
+        runtime_core.fifo_work_queue_add(core, address, value)
       })
-    ReleaseOrderedItem(address, acquire_id) ->
+    AcquireFifoWorkQueueItem(address, reply) ->
+      handle_fifo_work_queue_acquire(state, address, reply)
+    AcquireFifoWorkQueueItemWithOutcome(address, outcome, reply) ->
+      handle_fifo_work_queue_acquire_with_outcome(
+        state,
+        address,
+        outcome,
+        reply,
+      )
+    CompleteFifoWorkQueueItem(address, acquire_id) ->
       edit(state, fn(core) {
-        runtime_core.ordered_release(core, address, acquire_id)
+        runtime_core.fifo_work_queue_complete(core, address, acquire_id)
+      })
+    ReleaseFifoWorkQueueItem(address, acquire_id) ->
+      edit(state, fn(core) {
+        runtime_core.fifo_work_queue_release(core, address, acquire_id)
       })
     InsertSequenceItem(address, index, value, reply) ->
       edit_sequence_with_result(
@@ -4967,13 +4974,8 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       create_channel(state, reply, InitLwwMap, "create_lww_map")
     CreatePactMap(reply) ->
       create_channel(state, reply, InitPactMap, "create_pact_map")
-    CreateOrderedCollection(reply) ->
-      create_channel(
-        state,
-        reply,
-        InitOrderedCollection,
-        "create_ordered_collection",
-      )
+    CreateFifoWorkQueue(reply) ->
+      create_channel(state, reply, InitFifoWorkQueue, "create_fifo_work_queue")
     CreateOrMap(mode, reply) ->
       create_channel(state, reply, InitOrMap(mode), "create_or_map")
     CreateOrSet(reply) ->
@@ -5250,24 +5252,24 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       )
       actor.continue(state)
     }
-    GetOrderedSize(address, reply) -> {
+    GetFifoWorkQueueSize(address, reply) -> {
       process.send(
         reply,
-        read(state, Error(Nil), runtime_core.ordered_size(_, address)),
+        read(state, Error(Nil), runtime_core.fifo_work_queue_size(_, address)),
       )
       actor.continue(state)
     }
-    GetOrderedQueue(address, reply) -> {
+    GetFifoWorkQueueItems(address, reply) -> {
       process.send(
         reply,
-        read(state, [], runtime_core.ordered_queue(_, address)),
+        read(state, [], runtime_core.fifo_work_queue_items(_, address)),
       )
       actor.continue(state)
     }
-    GetOrderedJobs(address, reply) -> {
+    GetFifoWorkQueueJobs(address, reply) -> {
       process.send(
         reply,
-        read(state, [], runtime_core.ordered_jobs(_, address)),
+        read(state, [], runtime_core.fifo_work_queue_jobs(_, address)),
       )
       actor.continue(state)
     }
@@ -7435,7 +7437,7 @@ fn abort_outcome_waiters(state: State) -> State {
   |> list.each(fn(waiter) { process.send(waiter, claims_kernel.Aborted) })
   dict.values(state.acquire_waiters)
   |> list.each(fn(waiter) {
-    process.send(waiter, ordered_collection_kernel.Aborted)
+    process.send(waiter, fifo_work_queue_kernel.Aborted)
   })
   State(
     ..state,
@@ -7450,7 +7452,7 @@ fn abort_outcome_waiters(state: State) -> State {
 /// id, so that the caller can complete or release the job later. The acquired
 /// item arrives in the sequenced `Acquired` event, because the queue is not
 /// optimistic.
-fn handle_ordered_acquire(
+fn handle_fifo_work_queue_acquire(
   state: State,
   address: String,
   reply: Subject(String),
@@ -7458,32 +7460,34 @@ fn handle_ordered_acquire(
   let acquire_id = id.uuid_v4()
   process.send(reply, acquire_id)
   edit(state, fn(core) {
-    runtime_core.ordered_acquire(core, address, acquire_id)
+    runtime_core.fifo_work_queue_acquire(core, address, acquire_id)
   })
 }
 
 @target(erlang)
-/// The same as `handle_ordered_acquire`, and the function also registers
+/// The same as `handle_fifo_work_queue_acquire`, and the function also registers
 /// `outcome` to receive the consensus result of the acquire. That result
 /// arrives immediately for a detached channel, in the `AcquireResolved`
 /// resolution when the operation sequences, or as `Aborted` when the document
 /// closes while the acquire is still in flight.
-fn handle_ordered_acquire_with_outcome(
+fn handle_fifo_work_queue_acquire_with_outcome(
   state: State,
   address: String,
-  outcome: Subject(ordered_collection_kernel.AcquireOutcome),
+  outcome: Subject(fifo_work_queue_kernel.AcquireOutcome),
   reply: Subject(String),
 ) -> actor.Next(State, Msg) {
   let acquire_id = id.uuid_v4()
   process.send(reply, acquire_id)
   case state.phase {
     Ready(core, resubmit_at) ->
-      case runtime_core.ordered_acquire_submit(core, address, acquire_id) {
+      case
+        runtime_core.fifo_work_queue_acquire_submit(core, address, acquire_id)
+      {
         // The core refused the acquire, for example because the address
         // names another kernel. The actor resolves the waiter at once and
         // stays alive.
         Error(_) -> {
-          process.send(outcome, ordered_collection_kernel.Aborted)
+          process.send(outcome, fifo_work_queue_kernel.Aborted)
           actor.continue(state)
         }
         Ok(#(core, events, outbound, immediate_outcome)) -> {
@@ -7500,12 +7504,14 @@ fn handle_ordered_acquire_with_outcome(
         }
       }
     Reconnecting(core) ->
-      case runtime_core.ordered_acquire_submit(core, address, acquire_id) {
+      case
+        runtime_core.fifo_work_queue_acquire_submit(core, address, acquire_id)
+      {
         // The core refused the acquire, for example because the address
         // names another kernel. The actor resolves the waiter at once and
         // stays alive.
         Error(_) -> {
-          process.send(outcome, ordered_collection_kernel.Aborted)
+          process.send(outcome, fifo_work_queue_kernel.Aborted)
           actor.continue(state)
         }
         Ok(#(core, events, _outbound, immediate_outcome)) -> {
@@ -7524,7 +7530,7 @@ fn handle_ordered_acquire_with_outcome(
         }
       }
     Connecting(_) | Failed(_) | SuspendedPendingTree(_, _) -> {
-      process.send(outcome, ordered_collection_kernel.Aborted)
+      process.send(outcome, fifo_work_queue_kernel.Aborted)
       actor.continue(state)
     }
   }
@@ -7535,8 +7541,8 @@ fn register_acquire_waiter(
   state: State,
   address: String,
   acquire_id: String,
-  waiter: Subject(ordered_collection_kernel.AcquireOutcome),
-  immediate_outcome: Option(ordered_collection_kernel.AcquireOutcome),
+  waiter: Subject(fifo_work_queue_kernel.AcquireOutcome),
+  immediate_outcome: Option(fifo_work_queue_kernel.AcquireOutcome),
 ) -> State {
   case immediate_outcome {
     Some(outcome) -> {

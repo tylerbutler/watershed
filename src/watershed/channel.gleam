@@ -41,6 +41,7 @@ import lattice_text/text.{type Text}
 import watershed/claims_kernel
 import watershed/counter_kernel
 import watershed/directory_kernel
+import watershed/fifo_work_queue_kernel
 import watershed/fluid_ids
 import watershed/g_counter_kernel
 import watershed/g_set_kernel
@@ -54,7 +55,6 @@ import watershed/map_kernel
 import watershed/mv_register_kernel
 import watershed/or_map_kernel
 import watershed/or_set_kernel
-import watershed/ordered_collection_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
 import watershed/register_collection_kernel
@@ -90,7 +90,7 @@ pub type ChannelType {
   PactMapChannel
   JsonOtChannel
   DirectoryChannel
-  OrderedCollectionChannel
+  FifoWorkQueueChannel
   SequenceChannel
   RichTextChannel
   TextChannel
@@ -117,7 +117,7 @@ pub type ChannelInit {
   InitPactMap
   InitJsonOt
   InitDirectory
-  InitOrderedCollection
+  InitFifoWorkQueue
   InitSequence
   InitRichText
   InitText
@@ -143,7 +143,7 @@ pub fn type_to_string(channel_type: ChannelType) -> String {
     PactMapChannel -> wire.channel_type_pact_map
     JsonOtChannel -> wire.channel_type_json_ot
     DirectoryChannel -> wire.channel_type_directory
-    OrderedCollectionChannel -> wire.channel_type_ordered_collection
+    FifoWorkQueueChannel -> wire.channel_type_fifo_work_queue
     SequenceChannel -> wire.channel_type_sequence
     RichTextChannel -> wire.channel_type_rich_text
     TextChannel -> wire.channel_type_text
@@ -210,8 +210,7 @@ pub fn string_to_type(raw: String) -> Result(ChannelType, Nil) {
     _ if raw == wire.channel_type_pact_map -> Ok(PactMapChannel)
     _ if raw == wire.channel_type_json_ot -> Ok(JsonOtChannel)
     _ if raw == wire.channel_type_directory -> Ok(DirectoryChannel)
-    _ if raw == wire.channel_type_ordered_collection ->
-      Ok(OrderedCollectionChannel)
+    _ if raw == wire.channel_type_fifo_work_queue -> Ok(FifoWorkQueueChannel)
     _ if raw == wire.channel_type_sequence -> Ok(SequenceChannel)
     _ if raw == wire.channel_type_rich_text -> Ok(RichTextChannel)
     _ if raw == wire.channel_type_text -> Ok(TextChannel)
@@ -239,7 +238,7 @@ pub fn init_type(init: ChannelInit) -> ChannelType {
     InitPactMap -> PactMapChannel
     InitJsonOt -> JsonOtChannel
     InitDirectory -> DirectoryChannel
-    InitOrderedCollection -> OrderedCollectionChannel
+    InitFifoWorkQueue -> FifoWorkQueueChannel
     InitSequence -> SequenceChannel
     InitRichText -> RichTextChannel
     InitText -> TextChannel
@@ -270,7 +269,7 @@ pub fn supports_p2p(channel_type: ChannelType) -> Bool {
     | PactMapChannel
     | JsonOtChannel
     | DirectoryChannel
-    | OrderedCollectionChannel
+    | FifoWorkQueueChannel
     | RichTextChannel -> False
     TreeChannel -> False
   }
@@ -295,7 +294,7 @@ pub type ChannelState {
   PactMapState(pact_map_kernel.PactMapState)
   JsonOtState(json_ot_kernel.JsonOtState)
   DirectoryState(directory_kernel.DirectoryState)
-  OrderedCollectionState(ordered_collection_kernel.OrderedState)
+  FifoWorkQueueState(fifo_work_queue_kernel.FifoWorkQueueState)
   SequenceState(sequence_kernel.SequenceState)
   RichTextState(rich_text_kernel.RichTextState)
   TextState(text_kernel.TextState)
@@ -332,7 +331,7 @@ pub type ChannelOperation {
     operation: directory_kernel.DirectoryOperation,
     message_id: Int,
   )
-  OrderedCollectionOperation(ordered_collection_kernel.OrderedOperation)
+  FifoWorkQueueOperation(fifo_work_queue_kernel.FifoWorkQueueOperation)
   SequenceOperation(sequence_kernel.SequenceOperation)
   RichTextOperation(rich_text_kernel.RichTextWireOperation)
   TextOperation(text_kernel.TextOperation)
@@ -392,7 +391,7 @@ pub type ChannelEvent {
   PactMapEvent(pact_map_kernel.PactMapEvent)
   JsonOtEvent(json_ot_kernel.JsonOtEvent)
   DirectoryEvent(directory_kernel.DirectoryEvent)
-  OrderedCollectionEvent(ordered_collection_kernel.OrderedEvent)
+  FifoWorkQueueEvent(fifo_work_queue_kernel.FifoWorkQueueEvent)
   SequenceEvent(sequence_kernel.SequenceEvent)
   RichTextEvent(rich_text_kernel.RichTextEvent)
   TextEvent(text_kernel.TextEvent)
@@ -432,9 +431,9 @@ pub type Snapshot {
   PactMapSnapshot(entries: List(#(String, pact_map_kernel.Pact)))
   JsonOtSnapshot(document: json_ot.JsonValue)
   DirectorySnapshot(summary: directory_kernel.DirectorySummary)
-  OrderedCollectionSnapshot(
+  FifoWorkQueueSnapshot(
     queue: List(Json),
-    jobs: List(#(String, ordered_collection_kernel.JobEntry)),
+    jobs: List(#(String, fifo_work_queue_kernel.JobEntry)),
   )
   SequenceSummary(state: Sequence(Json))
   RichTextSnapshot(document: rich_text.Document)
@@ -446,7 +445,7 @@ pub type Resolution {
   ClaimResolved(key: String, outcome: claims_kernel.ClaimOutcome)
   AcquireResolved(
     acquire_id: String,
-    outcome: ordered_collection_kernel.AcquireOutcome,
+    outcome: fifo_work_queue_kernel.AcquireOutcome,
   )
 }
 
@@ -559,7 +558,7 @@ pub fn channel_type(state: ChannelState) -> ChannelType {
     PactMapState(_) -> PactMapChannel
     JsonOtState(_) -> JsonOtChannel
     DirectoryState(_) -> DirectoryChannel
-    OrderedCollectionState(_) -> OrderedCollectionChannel
+    FifoWorkQueueState(_) -> FifoWorkQueueChannel
     SequenceState(_) -> SequenceChannel
     RichTextState(_) -> RichTextChannel
     TextState(_) -> TextChannel
@@ -586,7 +585,7 @@ pub fn snapshot_type(snapshot: Snapshot) -> ChannelType {
     PactMapSnapshot(_) -> PactMapChannel
     JsonOtSnapshot(_) -> JsonOtChannel
     DirectorySnapshot(_) -> DirectoryChannel
-    OrderedCollectionSnapshot(_, _) -> OrderedCollectionChannel
+    FifoWorkQueueSnapshot(_, _) -> FifoWorkQueueChannel
     SequenceSummary(_) -> SequenceChannel
     RichTextSnapshot(_) -> RichTextChannel
     TextSummary(_) -> TextChannel
@@ -624,8 +623,7 @@ pub fn new(init: ChannelInit, replica replica: String) -> ChannelState {
     InitPactMap -> PactMapState(pact_map_kernel.new())
     InitJsonOt -> JsonOtState(json_ot_kernel.new())
     InitDirectory -> DirectoryState(directory_kernel.new())
-    InitOrderedCollection ->
-      OrderedCollectionState(ordered_collection_kernel.new())
+    InitFifoWorkQueue -> FifoWorkQueueState(fifo_work_queue_kernel.new())
     InitSequence -> SequenceState(sequence_kernel.new(replica_id.new(replica)))
     InitRichText -> RichTextState(rich_text_kernel.new())
     InitText -> TextState(text_kernel.new(replica_id.new(replica)))
@@ -704,13 +702,8 @@ pub fn from_snapshot(
       Ok(JsonOtState(json_ot_kernel.from_summary(document)))
     DirectorySnapshot(summary) ->
       Ok(DirectoryState(directory_kernel.from_summary(summary)))
-    OrderedCollectionSnapshot(queue, jobs) ->
-      Ok(
-        OrderedCollectionState(ordered_collection_kernel.from_summary(
-          queue,
-          jobs,
-        )),
-      )
+    FifoWorkQueueSnapshot(queue, jobs) ->
+      Ok(FifoWorkQueueState(fifo_work_queue_kernel.from_summary(queue, jobs)))
     SequenceSummary(state) ->
       Ok(
         SequenceState(sequence_kernel.from_sequenced(
@@ -770,10 +763,10 @@ pub fn snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
     JsonOtState(kernel) -> Ok(JsonOtSnapshot(json_ot_kernel.summary(kernel)))
     DirectoryState(kernel) ->
       Ok(DirectorySnapshot(directory_kernel.summary_tree(kernel)))
-    OrderedCollectionState(kernel) ->
-      Ok(OrderedCollectionSnapshot(
-        ordered_collection_kernel.summary_queue(kernel),
-        ordered_collection_kernel.summary_jobs(kernel),
+    FifoWorkQueueState(kernel) ->
+      Ok(FifoWorkQueueSnapshot(
+        fifo_work_queue_kernel.summary_queue(kernel),
+        fifo_work_queue_kernel.summary_jobs(kernel),
       ))
     SequenceState(kernel) -> Ok(SequenceSummary(kernel.sequenced))
     RichTextState(kernel) ->
@@ -838,10 +831,10 @@ pub fn attach_snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
     // The queue kernel keeps a single state (no pending/sequenced split), so
     // the optimistic attach view equals the confirmed summary; detached
     // adds/acquires are already folded into it and travel in the attach.
-    OrderedCollectionState(kernel) ->
-      Ok(OrderedCollectionSnapshot(
-        ordered_collection_kernel.summary_queue(kernel),
-        ordered_collection_kernel.summary_jobs(kernel),
+    FifoWorkQueueState(kernel) ->
+      Ok(FifoWorkQueueSnapshot(
+        fifo_work_queue_kernel.summary_queue(kernel),
+        fifo_work_queue_kernel.summary_jobs(kernel),
       ))
     SequenceState(kernel) -> Ok(SequenceSummary(kernel.optimistic))
     RichTextState(kernel) ->
@@ -897,7 +890,7 @@ pub fn attach_state(
     | PactMapState(_)
     | JsonOtState(_)
     | DirectoryState(_)
-    | OrderedCollectionState(_)
+    | FifoWorkQueueState(_)
     | RichTextState(_) ->
       case attach_snapshot(state) {
         Ok(snapshot) ->
@@ -1055,15 +1048,11 @@ pub fn apply_remote(
         )
       Ok(#(DirectoryState(kernel), list.map(events, DirectoryEvent), []))
     }
-    OrderedCollectionState(kernel), OrderedCollectionOperation(operation) -> {
+    FifoWorkQueueState(kernel), FifoWorkQueueOperation(operation) -> {
       let #(kernel, events) =
-        ordered_collection_kernel.apply_remote(kernel, operation, meta.author)
+        fifo_work_queue_kernel.apply_remote(kernel, operation, meta.author)
       Ok(
-        #(
-          OrderedCollectionState(kernel),
-          list.map(events, OrderedCollectionEvent),
-          [],
-        ),
+        #(FifoWorkQueueState(kernel), list.map(events, FifoWorkQueueEvent), []),
       )
     }
     SequenceState(kernel), SequenceOperation(operation) -> {
@@ -1107,7 +1096,7 @@ pub fn apply_remote(
     | PactMapState(_), _
     | JsonOtState(_), _
     | DirectoryState(_), _
-    | OrderedCollectionState(_), _
+    | FifoWorkQueueState(_), _
     | SequenceState(_), _
     | RichTextState(_), _
     | TextState(_), _
@@ -1200,7 +1189,7 @@ pub fn applies_own_on_sequence(state: ChannelState) -> Bool {
     | TaskManagerState(_)
     | JsonOtState(_)
     | DirectoryState(_)
-    | OrderedCollectionState(_)
+    | FifoWorkQueueState(_)
     | SequenceState(_)
     | RichTextState(_)
     | TextState(_)
@@ -1214,7 +1203,7 @@ pub fn applies_own_on_sequence(state: ChannelState) -> Bool {
 /// A consensus kernel or a queue kernel that tracks state for each client
 /// settles that state deterministically. PactMap removes the outstanding
 /// signoffs of that client, so a pending value that waits on it can settle.
-/// ConsensusOrderedCollection returns the jobs of that client to the queue.
+/// FifoWorkQueue returns the jobs of that client to the queue.
 /// TaskManager removes that client from every task queue. A kernel with no
 /// membership behaviour does nothing. The runtime calls this function on every
 /// attached channel when it receives a `"leave"` system message.
@@ -1229,13 +1218,10 @@ pub fn on_leave(
         pact_map_kernel.remove_member(kernel, client_id, leave_sequence_number)
       #(PactMapState(kernel), list.map(events, PactMapEvent))
     }
-    OrderedCollectionState(kernel) -> {
+    FifoWorkQueueState(kernel) -> {
       let #(kernel, events) =
-        ordered_collection_kernel.remove_client(kernel, Some(client_id))
-      #(
-        OrderedCollectionState(kernel),
-        list.map(events, OrderedCollectionEvent),
-      )
+        fifo_work_queue_kernel.remove_client(kernel, Some(client_id))
+      #(FifoWorkQueueState(kernel), list.map(events, FifoWorkQueueEvent))
     }
     TaskManagerState(kernel) -> {
       let #(kernel, events) =
@@ -1773,24 +1759,24 @@ pub fn ack_local(
           Error(UnexpectedAck("directory ack is missing its local metadata"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
-    OrderedCollectionState(kernel), OrderedCollectionOperation(operation) -> {
+    FifoWorkQueueState(kernel), FifoWorkQueueOperation(operation) -> {
       // The queue kernel is non-optimistic: the own operation takes effect
       // here, on ack. An `Acquire` yields its outcome — won the head, or found
       // the queue empty — surfaced as an `AcquireResolved` resolution so the
       // submitting caller learns which, since a losing acquire emits no event.
       let #(kernel, events, outcome) =
-        ordered_collection_kernel.ack_local(kernel, operation, meta.self)
+        fifo_work_queue_kernel.ack_local(kernel, operation, meta.self)
       let resolution = case operation, outcome {
-        ordered_collection_kernel.Acquire(acquire_id), Some(outcome) ->
+        fifo_work_queue_kernel.Acquire(acquire_id), Some(outcome) ->
           Some(AcquireResolved(acquire_id, outcome))
-        ordered_collection_kernel.Acquire(_), None -> None
-        ordered_collection_kernel.Add(_), _ -> None
-        ordered_collection_kernel.Complete(_), _ -> None
-        ordered_collection_kernel.Release(_), _ -> None
+        fifo_work_queue_kernel.Acquire(_), None -> None
+        fifo_work_queue_kernel.Add(_), _ -> None
+        fifo_work_queue_kernel.Complete(_), _ -> None
+        fifo_work_queue_kernel.Release(_), _ -> None
       }
       Ok(#(
-        OrderedCollectionState(kernel),
-        list.map(events, OrderedCollectionEvent),
+        FifoWorkQueueState(kernel),
+        list.map(events, FifoWorkQueueEvent),
         resolution,
       ))
     }
@@ -1887,7 +1873,7 @@ pub fn ack_local(
     | PactMapState(_), _
     | JsonOtState(_), _
     | DirectoryState(_), _
-    | OrderedCollectionState(_), _
+    | FifoWorkQueueState(_), _
     | SequenceState(_), _
     | RichTextState(_), _
     | TextState(_), _
@@ -2237,7 +2223,7 @@ pub fn apply_p2p_local(
     | PactMapState(_), _
     | JsonOtState(_), _
     | DirectoryState(_), _
-    | OrderedCollectionState(_), _
+    | FifoWorkQueueState(_), _
     | SequenceState(_), _
     | RichTextState(_), _
     | TextState(_), _
@@ -2379,7 +2365,7 @@ pub fn merge_p2p_snapshot(
     | PactMapState(_), _
     | JsonOtState(_), _
     | DirectoryState(_), _
-    | OrderedCollectionState(_), _
+    | FifoWorkQueueState(_), _
     | SequenceState(_), _
     | RichTextState(_), _
     | TextState(_), _
@@ -2453,7 +2439,7 @@ pub fn take_outbound(
     | TaskManagerState(_)
     | PactMapState(_)
     | DirectoryState(_)
-    | OrderedCollectionState(_)
+    | FifoWorkQueueState(_)
     | SequenceState(_)
     | TextState(_)
     | TreeState(_) -> #(state, None)
@@ -2512,8 +2498,8 @@ pub fn same_shape(ours: ChannelOperation, echoed: ChannelOperation) -> Bool {
       && ours.components == echoed.components
     DirectoryOperation(ours, our_id), DirectoryOperation(echoed, echoed_id) ->
       our_id == echoed_id && same_directory_shape(ours, echoed)
-    OrderedCollectionOperation(ours), OrderedCollectionOperation(echoed) ->
-      same_ordered_shape(ours, echoed)
+    FifoWorkQueueOperation(ours), FifoWorkQueueOperation(echoed) ->
+      same_fifo_work_queue_shape(ours, echoed)
     SequenceOperation(ours), SequenceOperation(echoed) ->
       same_sequence_shape(ours, echoed)
     RichTextOperation(ours), RichTextOperation(echoed) ->
@@ -2537,7 +2523,7 @@ pub fn same_shape(ours: ChannelOperation, echoed: ChannelOperation) -> Bool {
     | PactMapOperation(_), _
     | JsonOtOperation(_), _
     | DirectoryOperation(_, _), _
-    | OrderedCollectionOperation(_), _
+    | FifoWorkQueueOperation(_), _
     | SequenceOperation(_), _
     | RichTextOperation(_), _
     | TextOperation(_), _
@@ -2779,11 +2765,14 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
     DirectorySnapshot(ours), DirectorySnapshot(echoed) ->
       json.to_string(encode_directory_summary(ours))
       == json.to_string(encode_directory_summary(echoed))
-    OrderedCollectionSnapshot(our_queue, our_jobs),
-      OrderedCollectionSnapshot(echoed_queue, echoed_jobs)
+    FifoWorkQueueSnapshot(our_queue, our_jobs),
+      FifoWorkQueueSnapshot(echoed_queue, echoed_jobs)
     ->
-      json.to_string(encode_ordered_snapshot(our_queue, our_jobs))
-      == json.to_string(encode_ordered_snapshot(echoed_queue, echoed_jobs))
+      json.to_string(encode_fifo_work_queue_snapshot(our_queue, our_jobs))
+      == json.to_string(encode_fifo_work_queue_snapshot(
+        echoed_queue,
+        echoed_jobs,
+      ))
     SequenceSummary(ours), SequenceSummary(echoed) ->
       same_json_value(
         sequence.to_json(ours, fn(value) { value }),
@@ -2809,7 +2798,7 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
     | PactMapSnapshot(_), _
     | JsonOtSnapshot(_), _
     | DirectorySnapshot(_), _
-    | OrderedCollectionSnapshot(_, _), _
+    | FifoWorkQueueSnapshot(_, _), _
     | SequenceSummary(_), _
     | RichTextSnapshot(_), _
     | TextSummary(_), _
@@ -2920,11 +2909,11 @@ fn handle_values(state: ChannelState) -> List(Json) {
     // Directory handle serialization/GC is out of scope (see the kernel plan);
     // the demo stores plain values, so no handle addresses to collect.
     DirectoryState(_) -> []
-    OrderedCollectionState(kernel) ->
+    FifoWorkQueueState(kernel) ->
       list.append(
-        ordered_collection_kernel.summary_queue(kernel),
-        list.map(ordered_collection_kernel.summary_jobs(kernel), fn(entry) {
-          let #(_, ordered_collection_kernel.JobEntry(value, _)) = entry
+        fifo_work_queue_kernel.summary_queue(kernel),
+        list.map(fifo_work_queue_kernel.summary_jobs(kernel), fn(entry) {
+          let #(_, fifo_work_queue_kernel.JobEntry(value, _)) = entry
           value
         }),
       )
@@ -2964,8 +2953,8 @@ pub fn encode_snapshot(snapshot: Snapshot) -> Result(Json, ChannelError) {
     PactMapSnapshot(entries) -> Ok(encode_pact_entries(entries))
     JsonOtSnapshot(document) -> Ok(json_ot.to_json(document))
     DirectorySnapshot(summary) -> Ok(encode_directory_summary(summary))
-    OrderedCollectionSnapshot(queue, jobs) ->
-      Ok(encode_ordered_snapshot(queue, jobs))
+    FifoWorkQueueSnapshot(queue, jobs) ->
+      Ok(encode_fifo_work_queue_snapshot(queue, jobs))
     SequenceSummary(state) -> Ok(sequence.to_json(state, fn(value) { value }))
     RichTextSnapshot(document) -> Ok(rich_text.document_to_json(document))
     TextSummary(state) -> Ok(text.to_json(state))
@@ -3039,7 +3028,7 @@ pub fn snapshot_decoder(
     JsonOtChannel -> Ok(json_ot.decoder() |> decode.map(JsonOtSnapshot))
     DirectoryChannel ->
       Ok(directory_summary_decoder() |> decode.map(DirectorySnapshot))
-    OrderedCollectionChannel -> Ok(ordered_snapshot_decoder())
+    FifoWorkQueueChannel -> Ok(fifo_work_queue_snapshot_decoder())
     SequenceChannel -> Ok(sequence_summary_decoder())
     RichTextChannel -> Ok(rich_text_snapshot_decoder())
     TextChannel -> Ok(text_summary_decoder())
@@ -3148,27 +3137,27 @@ fn same_optional_json(a: Option(Json), b: Option(Json)) -> Bool {
   == json.to_string(encode_optional_value(b))
 }
 
-fn same_ordered_shape(
-  ours: ordered_collection_kernel.OrderedOperation,
-  echoed: ordered_collection_kernel.OrderedOperation,
+fn same_fifo_work_queue_shape(
+  ours: fifo_work_queue_kernel.FifoWorkQueueOperation,
+  echoed: fifo_work_queue_kernel.FifoWorkQueueOperation,
 ) -> Bool {
   case ours, echoed {
-    ordered_collection_kernel.Add(our_value),
-      ordered_collection_kernel.Add(echoed_value)
+    fifo_work_queue_kernel.Add(our_value),
+      fifo_work_queue_kernel.Add(echoed_value)
     -> same_json_value(our_value, echoed_value)
-    ordered_collection_kernel.Acquire(our_id),
-      ordered_collection_kernel.Acquire(echoed_id)
+    fifo_work_queue_kernel.Acquire(our_id),
+      fifo_work_queue_kernel.Acquire(echoed_id)
     -> our_id == echoed_id
-    ordered_collection_kernel.Complete(our_id),
-      ordered_collection_kernel.Complete(echoed_id)
+    fifo_work_queue_kernel.Complete(our_id),
+      fifo_work_queue_kernel.Complete(echoed_id)
     -> our_id == echoed_id
-    ordered_collection_kernel.Release(our_id),
-      ordered_collection_kernel.Release(echoed_id)
+    fifo_work_queue_kernel.Release(our_id),
+      fifo_work_queue_kernel.Release(echoed_id)
     -> our_id == echoed_id
-    ordered_collection_kernel.Add(_), _
-    | ordered_collection_kernel.Acquire(_), _
-    | ordered_collection_kernel.Complete(_), _
-    | ordered_collection_kernel.Release(_), _
+    fifo_work_queue_kernel.Add(_), _
+    | fifo_work_queue_kernel.Acquire(_), _
+    | fifo_work_queue_kernel.Complete(_), _
+    | fifo_work_queue_kernel.Release(_), _
     -> False
   }
 }
@@ -3252,17 +3241,16 @@ fn optional_value_decoder() -> Decoder(Option(Json)) {
 /// `{queue: [value...], jobs: [{acquireId, value, owner}]}`. `owner` is an
 /// integer client id, or `null` for a job that a local client acquired while
 /// the collection was unattached.
-fn encode_ordered_snapshot(
+fn encode_fifo_work_queue_snapshot(
   queue: List(Json),
-  jobs: List(#(String, ordered_collection_kernel.JobEntry)),
+  jobs: List(#(String, fifo_work_queue_kernel.JobEntry)),
 ) -> Json {
   json.object([
     #("queue", json.preprocessed_array(queue)),
     #(
       "jobs",
       json.array(jobs, fn(entry) {
-        let #(acquire_id, ordered_collection_kernel.JobEntry(value, owner)) =
-          entry
+        let #(acquire_id, fifo_work_queue_kernel.JobEntry(value, owner)) = entry
         json.object([
           #("acquireId", json.string(acquire_id)),
           #("value", value),
@@ -3276,19 +3264,19 @@ fn encode_ordered_snapshot(
   ])
 }
 
-fn ordered_snapshot_decoder() -> Decoder(Snapshot) {
+fn fifo_work_queue_snapshot_decoder() -> Decoder(Snapshot) {
   use queue <- decode.field("queue", decode.list(wire.json_value_decoder()))
-  use jobs <- decode.field("jobs", decode.list(ordered_job_decoder()))
-  decode.success(OrderedCollectionSnapshot(queue, jobs))
+  use jobs <- decode.field("jobs", decode.list(fifo_work_queue_job_decoder()))
+  decode.success(FifoWorkQueueSnapshot(queue, jobs))
 }
 
-fn ordered_job_decoder() -> Decoder(
-  #(String, ordered_collection_kernel.JobEntry),
+fn fifo_work_queue_job_decoder() -> Decoder(
+  #(String, fifo_work_queue_kernel.JobEntry),
 ) {
   use acquire_id <- decode.field("acquireId", decode.string)
   use value <- decode.field("value", wire.json_value_decoder())
   use owner <- decode.field("owner", decode.optional(decode.int))
-  decode.success(#(acquire_id, ordered_collection_kernel.JobEntry(value, owner)))
+  decode.success(#(acquire_id, fifo_work_queue_kernel.JobEntry(value, owner)))
 }
 
 fn encode_registers(

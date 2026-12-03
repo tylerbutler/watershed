@@ -24,9 +24,9 @@ import watershed/claims_kernel
 @target(erlang)
 import watershed/client_id
 @target(erlang)
-import watershed/json_ot
+import watershed/fifo_work_queue_kernel
 @target(erlang)
-import watershed/ordered_collection_kernel
+import watershed/json_ot
 @target(erlang)
 import watershed/presence
 @target(erlang)
@@ -1127,94 +1127,94 @@ fn panel_decoder() -> decode.Decoder(PresencePanel) {
 /// a release surfaces as `Added(newly_added: False)` rather than a distinct
 /// event, which is the shape the work-queue demo renders "job returned to
 /// queue" from.
-pub fn subscribe_ordered_collection_observes_the_full_lifecycle_test() -> Nil {
+pub fn subscribe_fifo_work_queue_observes_the_full_lifecycle_test() -> Nil {
   let sluice = start("ordered-lifecycle")
   let document_a = connect(sluice, "user-a")
   let document_b = connect(sluice, "user-b")
   sluice.settle(sluice)
 
-  let assert Ok(queue_a) = watershed_beam.create_ordered_collection(document_a)
+  let assert Ok(queue_a) = watershed_beam.create_fifo_work_queue(document_a)
   watershed_beam.set(
     watershed_beam.root(document_a),
     "jobs",
-    watershed_beam.ordered_collection_handle_of(queue_a),
+    watershed_beam.fifo_work_queue_handle_of(queue_a),
   )
   sluice.settle(sluice)
   let assert Ok(handle) =
     watershed_beam.get(watershed_beam.root(document_b), "jobs")
   let assert Ok(queue_b) =
-    watershed_beam.resolve_ordered_collection(document_b, handle)
+    watershed_beam.resolve_fifo_work_queue(document_b, handle)
 
-  let events_a = watershed_beam.subscribe_ordered_collection(queue_a)
-  let events_b = watershed_beam.subscribe_ordered_collection(queue_b)
+  let events_a = watershed_beam.subscribe_fifo_work_queue(queue_a)
+  let events_b = watershed_beam.subscribe_fifo_work_queue(queue_b)
 
   let job = json.string("job1")
   let assert Some(id_a) = watershed_beam.client_id(document_a)
   let owner = Some(client_id.to_int(id_a))
 
-  watershed_beam.ordered_add(queue_a, job)
+  watershed_beam.fifo_work_queue_add(queue_a, job)
   sluice.settle(sluice)
-  watershed_beam.ordered_size(queue_b) |> expect.to_equal(Ok(1))
-  watershed_beam.ordered_queue(queue_b) |> expect.to_equal([job])
-  watershed_beam.ordered_jobs(queue_b) |> expect.to_equal([])
+  watershed_beam.fifo_work_queue_size(queue_b) |> expect.to_equal(Ok(1))
+  watershed_beam.fifo_work_queue_items(queue_b) |> expect.to_equal([job])
+  watershed_beam.fifo_work_queue_jobs(queue_b) |> expect.to_equal([])
 
   let #(first_acquire, first_outcome) =
-    watershed_beam.ordered_acquire_with_outcome(queue_a)
+    watershed_beam.fifo_work_queue_acquire_with_outcome(queue_a)
   sluice.settle(sluice)
-  watershed_beam.ordered_size(queue_b) |> expect.to_equal(Ok(0))
-  watershed_beam.ordered_queue(queue_b) |> expect.to_equal([])
-  watershed_beam.ordered_jobs(queue_b)
+  watershed_beam.fifo_work_queue_size(queue_b) |> expect.to_equal(Ok(0))
+  watershed_beam.fifo_work_queue_items(queue_b) |> expect.to_equal([])
+  watershed_beam.fifo_work_queue_jobs(queue_b)
   |> expect.to_equal([
-    #(first_acquire, ordered_collection_kernel.JobEntry(job, owner)),
+    #(first_acquire, fifo_work_queue_kernel.JobEntry(job, owner)),
   ])
   process.receive(from: first_outcome, within: 1000)
   |> expect.to_equal(
-    Ok(ordered_collection_kernel.AcquiredItem(first_acquire, job)),
+    Ok(fifo_work_queue_kernel.AcquiredItem(first_acquire, job)),
   )
 
-  watershed_beam.ordered_release(queue_a, first_acquire)
+  watershed_beam.fifo_work_queue_release(queue_a, first_acquire)
   sluice.settle(sluice)
-  watershed_beam.ordered_size(queue_b) |> expect.to_equal(Ok(1))
-  watershed_beam.ordered_jobs(queue_b) |> expect.to_equal([])
+  watershed_beam.fifo_work_queue_size(queue_b) |> expect.to_equal(Ok(1))
+  watershed_beam.fifo_work_queue_jobs(queue_b) |> expect.to_equal([])
 
-  let second_acquire = watershed_beam.ordered_acquire(queue_a)
+  let second_acquire = watershed_beam.fifo_work_queue_acquire(queue_a)
   sluice.settle(sluice)
-  watershed_beam.ordered_complete(queue_a, second_acquire)
+  watershed_beam.fifo_work_queue_complete(queue_a, second_acquire)
   sluice.settle(sluice)
-  watershed_beam.ordered_size(queue_b) |> expect.to_equal(Ok(0))
-  watershed_beam.ordered_queue(queue_b) |> expect.to_equal([])
-  watershed_beam.ordered_jobs(queue_b) |> expect.to_equal([])
+  watershed_beam.fifo_work_queue_size(queue_b) |> expect.to_equal(Ok(0))
+  watershed_beam.fifo_work_queue_items(queue_b) |> expect.to_equal([])
+  watershed_beam.fifo_work_queue_jobs(queue_b) |> expect.to_equal([])
 
   // An acquire that sequences against a drained queue resolves `QueueEmpty` —
   // and emits no event, which is why the outcome channel exists at all.
   let #(_losing_acquire, losing_outcome) =
-    watershed_beam.ordered_acquire_with_outcome(queue_a)
+    watershed_beam.fifo_work_queue_acquire_with_outcome(queue_a)
   sluice.settle(sluice)
   process.receive(from: losing_outcome, within: 1000)
-  |> expect.to_equal(Ok(ordered_collection_kernel.QueueEmpty))
+  |> expect.to_equal(Ok(fifo_work_queue_kernel.QueueEmpty))
 
   let lifecycle = fn(local) {
     [
-      ordered_collection_kernel.Added(job, True, local),
-      ordered_collection_kernel.Acquired(job, owner, local),
-      ordered_collection_kernel.Added(job, False, local),
-      ordered_collection_kernel.Acquired(job, owner, local),
-      ordered_collection_kernel.Completed(job, local),
+      fifo_work_queue_kernel.Added(job, True, local),
+      fifo_work_queue_kernel.Acquired(job, owner, local),
+      fifo_work_queue_kernel.Added(job, False, local),
+      fifo_work_queue_kernel.Acquired(job, owner, local),
+      fifo_work_queue_kernel.Completed(job, local),
     ]
   }
-  drain_ordered_events(events_a, [])
+  drain_fifo_work_queue_events(events_a, [])
   |> expect.to_equal(lifecycle(True))
-  drain_ordered_events(events_b, [])
+  drain_fifo_work_queue_events(events_b, [])
   |> expect.to_equal(lifecycle(False))
 }
 
 @target(erlang)
-fn drain_ordered_events(
-  events: process.Subject(ordered_collection_kernel.OrderedEvent),
-  acc: List(ordered_collection_kernel.OrderedEvent),
-) -> List(ordered_collection_kernel.OrderedEvent) {
+fn drain_fifo_work_queue_events(
+  events: process.Subject(fifo_work_queue_kernel.FifoWorkQueueEvent),
+  acc: List(fifo_work_queue_kernel.FifoWorkQueueEvent),
+) -> List(fifo_work_queue_kernel.FifoWorkQueueEvent) {
   case process.receive(from: events, within: 100) {
-    Ok(event) -> drain_ordered_events(events, [event, ..acc])
+    Ok(event) -> drain_fifo_work_queue_events(events, [event, ..acc])
     Error(_) -> list.reverse(acc)
   }
 }

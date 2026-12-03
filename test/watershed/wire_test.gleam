@@ -39,13 +39,13 @@ import lattice_text/text
 import watershed/channel
 import watershed/claims_kernel
 import watershed/counter_kernel
+import watershed/fifo_work_queue_kernel
 import watershed/fluid_ids
 import watershed/g_counter_kernel
 import watershed/lww_map_kernel
 import watershed/lww_register_kernel
 import watershed/map_kernel.{Clear, Delete, Set}
 import watershed/or_map_kernel
-import watershed/ordered_collection_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
 import watershed/register_collection_kernel
@@ -1193,42 +1193,97 @@ pub fn pact_map_operation_accept_round_trip_test() -> Nil {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ordered-collection operation envelope round-trips
+// FIFO work queue operation envelope round-trips
 // ─────────────────────────────────────────────────────────────────────────────
 
-fn round_trip_ordered_operation(
-  operation: ordered_collection_kernel.OrderedOperation,
+pub fn fifo_work_queue_channel_wire_name_test() -> Nil {
+  let queue = channel.FifoWorkQueueChannel
+  channel.type_to_string(queue) |> expect.to_equal("fifoWorkQueue")
+  channel.string_to_type("fifoWorkQueue") |> expect.to_equal(Ok(queue))
+  channel.fluid_type_to_string(queue)
+  |> expect.to_equal("org.watershed/fifoWorkQueue")
+  channel.fluid_string_to_type("org.watershed/fifoWorkQueue")
+  |> expect.to_equal(Ok(queue))
+  channel.string_to_type("orderedCollection") |> expect.to_equal(Error(Nil))
+  channel.fluid_string_to_type("org.watershed/orderedCollection")
+  |> expect.to_equal(Error(Nil))
+}
+
+pub fn fifo_work_queue_operation_wire_names_test() -> Nil {
+  let cases = [
+    #(
+      fifo_work_queue_kernel.Add(json.string("job")),
+      "{\"type\":\"fifoWorkQueueAdd\",\"value\":\"job\"}",
+      "{\"type\":\"orderedAdd\",\"value\":\"job\"}",
+    ),
+    #(
+      fifo_work_queue_kernel.Acquire("acq-1"),
+      "{\"type\":\"fifoWorkQueueAcquire\",\"acquireId\":\"acq-1\"}",
+      "{\"type\":\"orderedAcquire\",\"acquireId\":\"acq-1\"}",
+    ),
+    #(
+      fifo_work_queue_kernel.Complete("acq-1"),
+      "{\"type\":\"fifoWorkQueueComplete\",\"acquireId\":\"acq-1\"}",
+      "{\"type\":\"orderedComplete\",\"acquireId\":\"acq-1\"}",
+    ),
+    #(
+      fifo_work_queue_kernel.Release("acq-1"),
+      "{\"type\":\"fifoWorkQueueRelease\",\"acquireId\":\"acq-1\"}",
+      "{\"type\":\"orderedRelease\",\"acquireId\":\"acq-1\"}",
+    ),
+  ]
+  list.each(cases, fn(row) {
+    let #(operation, current, legacy) = row
+    wire_op.encode_fifo_work_queue_operation(operation)
+    |> json.to_string
+    |> expect.to_equal(current)
+    let assert Ok(decoded) =
+      json.parse(current, wire_op.fifo_work_queue_operation_decoder())
+    wire_op.encode_fifo_work_queue_operation(decoded)
+    |> json.to_string
+    |> expect.to_equal(current)
+    let assert Error(_) =
+      json.parse(legacy, wire_op.fifo_work_queue_operation_decoder())
+    Nil
+  })
+}
+
+fn round_trip_fifo_work_queue_operation(
+  operation: fifo_work_queue_kernel.FifoWorkQueueOperation,
 ) -> Nil {
   let encoded =
-    expect.to_be_ok(wire_op.encode_ordered_envelope("watershed/oc", operation))
+    expect.to_be_ok(wire_op.encode_fifo_work_queue_envelope(
+      "watershed/oc",
+      operation,
+    ))
     |> json.to_string
   let assert Ok(#(address, decoded)) =
-    json.parse(encoded, wire_op.ordered_envelope_decoder())
+    json.parse(encoded, wire_op.fifo_work_queue_envelope_decoder())
   address |> expect.to_equal("watershed/oc")
   // `Json` values are opaque and not reliably equal across a decode; compare
   // canonical re-encodings instead.
-  json.to_string(wire_op.encode_ordered_operation(decoded))
+  json.to_string(wire_op.encode_fifo_work_queue_operation(decoded))
   |> expect.to_equal(
-    json.to_string(wire_op.encode_ordered_operation(operation)),
+    json.to_string(wire_op.encode_fifo_work_queue_operation(operation)),
   )
 }
 
-pub fn ordered_operation_add_round_trip_test() -> Nil {
-  round_trip_ordered_operation(
-    ordered_collection_kernel.Add(json.string("job")),
+pub fn fifo_work_queue_operation_add_round_trip_test() -> Nil {
+  round_trip_fifo_work_queue_operation(
+    fifo_work_queue_kernel.Add(json.string("job")),
   )
 }
 
-pub fn ordered_operation_acquire_round_trip_test() -> Nil {
-  round_trip_ordered_operation(ordered_collection_kernel.Acquire("acq-1"))
+pub fn fifo_work_queue_operation_acquire_round_trip_test() -> Nil {
+  round_trip_fifo_work_queue_operation(fifo_work_queue_kernel.Acquire("acq-1"))
 }
 
-pub fn ordered_operation_complete_round_trip_test() -> Nil {
-  round_trip_ordered_operation(ordered_collection_kernel.Complete("acq-1"))
+pub fn fifo_work_queue_operation_complete_round_trip_test() -> Nil {
+  round_trip_fifo_work_queue_operation(fifo_work_queue_kernel.Complete("acq-1"))
 }
 
-pub fn ordered_operation_release_round_trip_test() -> Nil {
-  round_trip_ordered_operation(ordered_collection_kernel.Release("acq-1"))
+pub fn fifo_work_queue_operation_release_round_trip_test() -> Nil {
+  round_trip_fifo_work_queue_operation(fifo_work_queue_kernel.Release("acq-1"))
 }
 
 pub fn counter_operation_rejects_fractional_increment_test() -> Nil {

@@ -177,8 +177,8 @@ pub type GCounterChannel
 /// settles it.
 pub type PactMapChannel
 
-/// A consensus ordered collection, which is a sequenced work queue.
-pub type OrderedCollectionChannel
+/// A FIFO work queue whose operations apply in sequence order.
+pub type FifoWorkQueueChannel
 
 /// A collaborative ordered sequence of arbitrary JSON values.
 pub type SequenceChannel

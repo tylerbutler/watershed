@@ -10,7 +10,7 @@ checks.
 
 Every other example in this repo has a different arbitration story:
 `OrMap`/`GSet` have none (last write or grow-only wins), `PactMap` arbitrates
-by quorum (a set of clients must sign off), `OrderedCollection` arbitrates by
+by quorum (a set of clients must sign off), `FifoWorkQueue` arbitrates by
 FIFO order. `RegisterCollection` is the one kind whose entire reason to exist
 is **linearizable CAS per key, with every sequenced write retained as a
 version even when it loses**

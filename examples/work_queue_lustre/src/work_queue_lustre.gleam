@@ -1,9 +1,9 @@
-//// Consensus job-dispatch board — an `OrderedCollection` + `TaskManager` demo.
+//// Consensus job-dispatch board — an `FifoWorkQueue` + `TaskManager` demo.
 ////
 //// The screen reads as a kanban board, but the columns are literally the
 //// kernels' states, not a convention layered on top:
 ////
-//// - **Queued** is the `OrderedCollection` FIFO. Only the tab holding the
+//// - **Queued** is the `FifoWorkQueue` FIFO. Only the tab holding the
 ////   *dispatcher* role generates jobs into it.
 //// - **In progress** is the collection's held-jobs table: each entry is a job
 ////   exactly one client acquired, labelled with its owner.
@@ -13,7 +13,7 @@
 //// Two consensus stories play out here, and both are non-optimistic on
 //// purpose:
 ////
-//// 1. **Claiming is a race the server referees.** `ordered_acquire` takes the
+//// 1. **Claiming is a race the server referees.** `fifo_work_queue_acquire` takes the
 ////    FIFO head; nothing moves until the operation sequences, so the button
 ////    renders a pending state that resolves via the acquire's consensus
 ////    outcome — `AcquiredItem` for the winner, `QueueEmpty` for a loser (whose
@@ -40,12 +40,12 @@ import lustre/element/html
 import lustre/event
 
 import watershed.{
-  type Document, type OrderedCollection, type SharedSequence, type TaskManager,
+  type Document, type FifoWorkQueue, type SharedSequence, type TaskManager,
 }
 import watershed/browser
 import watershed/client_id
-import watershed/ordered_collection_kernel.{
-  type AcquireOutcome, type OrderedEvent,
+import watershed/fifo_work_queue_kernel.{
+  type AcquireOutcome, type FifoWorkQueueEvent,
 }
 import watershed/presence
 import watershed/sequence_kernel
@@ -96,14 +96,14 @@ type Status {
 }
 
 type Shared {
-  Shared(queue: OrderedCollection, roles: TaskManager, done: SharedSequence)
+  Shared(queue: FifoWorkQueue, roles: TaskManager, done: SharedSequence)
 }
 
 /// The nested channels as they resolve during bootstrap. Each `ensure_*`
 /// effect fills one slot; when all three are present they assemble.
 type PendingShared {
   PendingShared(
-    queue: Option(OrderedCollection),
+    queue: Option(FifoWorkQueue),
     roles: Option(TaskManager),
     done: Option(SharedSequence),
   )
@@ -147,10 +147,10 @@ type Model {
 type Msg {
   GotHandle(Document(document_schema.Dispatch))
   Connected(Result(Nil, String))
-  EnsuredQueue(Result(OrderedCollection, String))
+  EnsuredQueue(Result(FifoWorkQueue, String))
   EnsuredRoles(Result(TaskManager, String))
   EnsuredDone(Result(SharedSequence, String))
-  QueueEvent(OrderedEvent)
+  QueueEvent(FifoWorkQueueEvent)
   RoleEvent(TaskManagerEvent)
   DoneEvent(sequence_kernel.SequenceEvent)
   BecomeDispatcherClicked
@@ -258,7 +258,7 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     // Our own `Completed` ack is the one queue event with an action attached:
     // only the completer appends to the Done log, and only on commit, so the
     // job lands there exactly once.
-    QueueEvent(ordered_collection_kernel.Completed(value, True)) -> {
+    QueueEvent(fifo_work_queue_kernel.Completed(value, True)) -> {
       let model = case model.shared {
         Some(shared) -> {
           let _ =
@@ -276,10 +276,10 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     // Everything else — adds, peer acquires, re-releases after a leave — just
     // refreshes the snapshot. `Added(newly_added: False)` is a job returning
     // to the queue; it falls out of the re-read like any other change.
-    QueueEvent(ordered_collection_kernel.Completed(_, False))
-    | QueueEvent(ordered_collection_kernel.Added(_, _, _))
-    | QueueEvent(ordered_collection_kernel.Acquired(_, _, _))
-    | QueueEvent(ordered_collection_kernel.LocalReleased(_, _)) -> #(
+    QueueEvent(fifo_work_queue_kernel.Completed(_, False))
+    | QueueEvent(fifo_work_queue_kernel.Added(_, _, _))
+    | QueueEvent(fifo_work_queue_kernel.Acquired(_, _, _))
+    | QueueEvent(fifo_work_queue_kernel.LocalReleased(_, _)) -> #(
       snapshot(model),
       effect.none(),
     )
@@ -327,7 +327,10 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
         Some(shared), True -> {
           let model = case list.length(model.queued) < max_queued {
             True -> {
-              watershed.ordered_add(shared.queue, job.to_json(next_job(model)))
+              watershed.fifo_work_queue_add(
+                shared.queue,
+                job.to_json(next_job(model)),
+              )
               Model(..model, job_counter: model.job_counter + 1)
             }
             False -> model
@@ -343,7 +346,7 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
       case model.shared, model.claim {
         Some(shared), Idle | Some(shared), Missed -> #(
           Model(..model, claim: PendingClaim),
-          watershed_lustre.ordered_acquire(shared.queue, ClaimSettled),
+          watershed_lustre.fifo_work_queue_acquire(shared.queue, ClaimSettled),
         )
         Some(_), PendingClaim
         | Some(_), Working(_, _)
@@ -354,7 +357,7 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
         -> #(model, effect.none())
       }
 
-    ClaimSettled(ordered_collection_kernel.AcquiredItem(acquire_id, value)) -> {
+    ClaimSettled(fifo_work_queue_kernel.AcquiredItem(acquire_id, value)) -> {
       let model =
         Model(..model, claim: Working(acquire_id, job.from_json(value)))
       #(
@@ -362,11 +365,11 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
         watershed_lustre.after(dwell_milliseconds, WorkDone(acquire_id)),
       )
     }
-    ClaimSettled(ordered_collection_kernel.QueueEmpty) -> #(
+    ClaimSettled(fifo_work_queue_kernel.QueueEmpty) -> #(
       snapshot(Model(..model, claim: Missed)),
       watershed_lustre.after(2000, ClearMissed),
     )
-    ClaimSettled(ordered_collection_kernel.Aborted) -> #(
+    ClaimSettled(fifo_work_queue_kernel.Aborted) -> #(
       Model(
         ..model,
         claim: Idle,
@@ -390,7 +393,7 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     WorkDone(acquire_id) ->
       case model.shared, model.claim {
         Some(shared), Working(current, _) if current == acquire_id -> {
-          watershed.ordered_complete(shared.queue, acquire_id)
+          watershed.fifo_work_queue_complete(shared.queue, acquire_id)
           #(model, effect.none())
         }
         Some(_), Working(_, _)
@@ -407,7 +410,7 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     ReleaseClicked ->
       case model.shared, model.claim {
         Some(shared), Working(acquire_id, _) -> {
-          watershed.ordered_release(shared.queue, acquire_id)
+          watershed.fifo_work_queue_release(shared.queue, acquire_id)
           #(snapshot(Model(..model, claim: Idle)), effect.none())
         }
         Some(_), Idle
@@ -427,7 +430,7 @@ fn bootstrap_effect(
 ) -> Effect(Msg) {
   let root = watershed.root_typed(document)
   effect.batch([
-    watershed_lustre.ensure_ordered_collection(
+    watershed_lustre.ensure_fifo_work_queue(
       document,
       root,
       document_schema.queue(),
@@ -464,7 +467,7 @@ fn assemble(model: Model) -> #(Model, Effect(Msg)) {
       #(
         model,
         effect.batch([
-          watershed_lustre.subscribe_ordered_collection(queue, QueueEvent),
+          watershed_lustre.subscribe_fifo_work_queue(queue, QueueEvent),
           watershed_lustre.subscribe_task_manager(roles, RoleEvent),
           watershed_lustre.subscribe_sequence(done, DoneEvent),
         ]),
@@ -492,11 +495,11 @@ fn snapshot(model: Model) -> Model {
         }
       Model(
         ..model,
-        queued: watershed.ordered_queue(shared.queue)
+        queued: watershed.fifo_work_queue_items(shared.queue)
           |> list.map(job.from_json),
-        in_progress: watershed.ordered_jobs(shared.queue)
+        in_progress: watershed.fifo_work_queue_jobs(shared.queue)
           |> list.map(fn(entry) {
-            let #(acquire_id, ordered_collection_kernel.JobEntry(value, owner)) =
+            let #(acquire_id, fifo_work_queue_kernel.JobEntry(value, owner)) =
               entry
             #(acquire_id, job.from_json(value), owner)
           }),

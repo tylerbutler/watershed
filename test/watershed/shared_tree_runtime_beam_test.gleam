@@ -27,13 +27,13 @@ import watershed/channel
 @target(erlang)
 import watershed/container
 @target(erlang)
+import watershed/fifo_work_queue_kernel
+@target(erlang)
 import watershed/fluid_ids
 @target(erlang)
 import watershed/handle
 @target(erlang)
 import watershed/map_kernel
-@target(erlang)
-import watershed/ordered_collection_kernel
 @target(erlang)
 import watershed/runtime_beam
 @target(erlang)
@@ -1432,7 +1432,7 @@ pub fn beam_branch_delivery_shutdown_cancels_later_callbacks_test() {
     |> expect.to_be_ok()
   let called = process.new_subject()
   let closing_calls = process.new_subject()
-  let ordered_close = process.new_subject()
+  let fifo_work_queue_close = process.new_subject()
   let later =
     runtime_beam.subscribe_tree_commits_on(actor, "A/_C", branch, fn(_) {
       process.send(called, "later")
@@ -1489,19 +1489,19 @@ pub fn beam_branch_delivery_shutdown_cancels_later_callbacks_test() {
         })
       let inactive_status =
         runtime_beam.tree_commit_subscription_active(inactive, "A/_C", branch)
-      let ordered_outcome = process.new_subject()
+      let fifo_work_queue_outcome = process.new_subject()
       let acquire_id =
         process.call(actor, waiting: 500, sending: fn(reply) {
-          runtime_beam.AcquireOrderedItemWithOutcome(
+          runtime_beam.AcquireFifoWorkQueueItemWithOutcome(
             "closing-queue",
-            ordered_outcome,
+            fifo_work_queue_outcome,
             reply,
           )
         })
-      process.send(ordered_close, #(
+      process.send(fifo_work_queue_close, #(
         acquire_id,
-        process.receive(ordered_outcome, 500),
-        process.receive(ordered_outcome, 0),
+        process.receive(fifo_work_queue_outcome, 500),
+        process.receive(fifo_work_queue_outcome, 0),
       ))
       process.send(closing_calls, [
         result.is_error(factory_result),
@@ -1546,10 +1546,8 @@ pub fn beam_branch_delivery_shutdown_cancels_later_callbacks_test() {
       True,
     ]),
   )
-  process.receive(ordered_close, 1000)
-  |> expect.to_equal(
-    Ok(#("", Ok(ordered_collection_kernel.Aborted), Error(Nil))),
-  )
+  process.receive(fifo_work_queue_close, 1000)
+  |> expect.to_equal(Ok(#("", Ok(fifo_work_queue_kernel.Aborted), Error(Nil))))
   process.receive(called, 1000) |> expect.to_equal(Ok("closer"))
   process.new_selector()
   |> process.select_specific_monitor(monitor, fn(_) { Nil })

@@ -68,7 +68,7 @@ const pnFillSteps = [2, 6];
 // between plates and selects the matching view. All kernels stay live.
 const ALL_VIEWS = [
   "map", "lww-map", "counter", "gcounter", "pn", "ormap", "or-map-mv-register", "orset", "gset",
-  "twopset", "claims", "registers", "ordered", "tasks", "pact", "lww-register", "mv-register",
+  "twopset", "claims", "registers", "fifo-work-queue", "tasks", "pact", "lww-register", "mv-register",
 ] as const;
 
 interface Props {
@@ -110,7 +110,7 @@ const PICKER_CELLS = [
   { value: "twopset", label: "2P-set", kind: "CRDT" },
   { value: "claims", label: "Claims", kind: "DDS" },
   { value: "registers", label: "Registers", kind: "DDS" },
-  { value: "ordered", label: "OrderedCollection", kind: "DDS" },
+  { value: "fifo-work-queue", label: "FifoWorkQueue", kind: "DDS" },
   { value: "tasks", label: "TaskManager", kind: "DDS" },
   { value: "pact", label: "PactMap", kind: "DDS" },
 ].filter((cell) => show(cell.value));
@@ -344,7 +344,7 @@ const PICKER_CELLS = [
       losers still append a version, so LWW reads can intentionally diverge from
       atomic reads.
     </p>
-    <p class="merge-rule" data-merge-rule="ordered" hidden={initial !== "ordered"}>
+    <p class="merge-rule" data-merge-rule="fifo-work-queue" hidden={initial !== "fifo-work-queue"}>
       <strong>Merge rule: FIFO by sequence.</strong> Adds enter the queue in
       server order. Acquires remove the front item when their op sequences; a
       racing acquire may come back empty because the earlier SN already took it.
@@ -882,9 +882,9 @@ const PICKER_CELLS = [
               ))}
             </tbody>
           </table>
-          <table class="gauge-table ordered-table dds-ordered">
+          <table class="gauge-table fifo-work-queue-table dds-fifo-work-queue">
             <caption class="visually-hidden">
-              OrderedCollection replica on {c.name}
+              FifoWorkQueue replica on {c.name}
             </caption>
             <thead>
               <tr>
@@ -897,26 +897,26 @@ const PICKER_CELLS = [
               <tr>
                 <th scope="row">
                   <code>queue</code>
-                  <span class="annot ordered-note" data-ordered-note></span>
+                  <span class="annot fifo-work-queue-note" data-fifo-work-queue-note></span>
                 </th>
-                <td class="ordered-value">
-                  <output data-ordered-queue>grade-stakes, pump-check</output>
+                <td class="fifo-work-queue-value">
+                  <output data-fifo-work-queue-items>grade-stakes, pump-check</output>
                 </td>
-                <td class="gauge-actions ordered-actions">
-                  <button type="button" data-ordered-add disabled>Add task</button>
-                  <button type="button" data-ordered-acquire disabled>Acquire</button>
+                <td class="gauge-actions fifo-work-queue-actions">
+                  <button type="button" data-fifo-work-queue-add disabled>Add task</button>
+                  <button type="button" data-fifo-work-queue-acquire disabled>Acquire</button>
                 </td>
               </tr>
               <tr>
                 <th scope="row">
                   <code>held jobs</code>
                 </th>
-                <td class="ordered-value">
-                  <output data-ordered-jobs>none</output>
+                <td class="fifo-work-queue-value">
+                  <output data-fifo-work-queue-jobs>none</output>
                 </td>
-                <td class="gauge-actions ordered-actions">
-                  <button type="button" data-ordered-complete disabled>Complete</button>
-                  <button type="button" data-ordered-release disabled>Release</button>
+                <td class="gauge-actions fifo-work-queue-actions">
+                  <button type="button" data-fifo-work-queue-complete disabled>Complete</button>
+                  <button type="button" data-fifo-work-queue-release disabled>Release</button>
                 </td>
               </tr>
             </tbody>
@@ -1138,7 +1138,7 @@ const PICKER_CELLS = [
       <code>or_map_kernel</code>, <code>or_set_kernel</code>,
       <code>g_set_kernel</code>, <code>two_p_set_kernel</code>,
       <code>claims_kernel</code>, <code>register_collection_kernel</code>,
-      <code>ordered_collection_kernel</code>, <code>task_manager_kernel</code>,
+      <code>fifo_work_queue_kernel</code>, <code>task_manager_kernel</code>,
       and <code>pact_map_kernel</code> in your browser. The rest of the page
       works fine without it.
     </p>
@@ -1505,7 +1505,7 @@ const PICKER_CELLS = [
   .dds-picker label:has(input[value="counter"]) b,
   .dds-picker label:has(input[value="claims"]) b,
   .dds-picker label:has(input[value="registers"]) b,
-  .dds-picker label:has(input[value="ordered"]) b,
+  .dds-picker label:has(input[value="fifo-work-queue"]) b,
   .dds-picker label:has(input[value="tasks"]) b,
   .dds-picker label:has(input[value="pact"]) b {
     color: var(--muted);
@@ -1782,7 +1782,7 @@ const PICKER_CELLS = [
   .gset-actions,
   .twopset-actions,
   .register-actions,
-  .ordered-actions,
+  .fifo-work-queue-actions,
   .task-actions,
   .pact-actions {
     display: flex;
@@ -1826,7 +1826,7 @@ const PICKER_CELLS = [
   .gset-actions button + button,
   .twopset-actions button + button,
   .register-actions button + button,
-  .ordered-actions button + button,
+  .fifo-work-queue-actions button + button,
   .task-actions button + button,
   .pact-actions button + button {
     margin-inline-start: 0;
@@ -1842,7 +1842,7 @@ const PICKER_CELLS = [
   .rig[data-dds="map"] .dds-twopset,
   .rig[data-dds="map"] .dds-claims,
   .rig[data-dds="map"] .dds-registers,
-  .rig[data-dds="map"] .dds-ordered,
+  .rig[data-dds="map"] .dds-fifo-work-queue,
   .rig[data-dds="map"] .dds-tasks,
   .rig[data-dds="map"] .dds-pact,
   .rig[data-dds="counter"] .dds-map,
@@ -1854,7 +1854,7 @@ const PICKER_CELLS = [
   .rig[data-dds="counter"] .dds-twopset,
   .rig[data-dds="counter"] .dds-claims,
   .rig[data-dds="counter"] .dds-registers,
-  .rig[data-dds="counter"] .dds-ordered,
+  .rig[data-dds="counter"] .dds-fifo-work-queue,
   .rig[data-dds="counter"] .dds-tasks,
   .rig[data-dds="counter"] .dds-pact,
   .rig[data-dds="gcounter"] .dds-map,
@@ -1866,7 +1866,7 @@ const PICKER_CELLS = [
   .rig[data-dds="gcounter"] .dds-twopset,
   .rig[data-dds="gcounter"] .dds-claims,
   .rig[data-dds="gcounter"] .dds-registers,
-  .rig[data-dds="gcounter"] .dds-ordered,
+  .rig[data-dds="gcounter"] .dds-fifo-work-queue,
   .rig[data-dds="gcounter"] .dds-tasks,
   .rig[data-dds="gcounter"] .dds-pact,
   .rig[data-dds="pn"] .dds-map,
@@ -1878,7 +1878,7 @@ const PICKER_CELLS = [
   .rig[data-dds="pn"] .dds-twopset,
   .rig[data-dds="pn"] .dds-claims,
   .rig[data-dds="pn"] .dds-registers,
-  .rig[data-dds="pn"] .dds-ordered,
+  .rig[data-dds="pn"] .dds-fifo-work-queue,
   .rig[data-dds="pn"] .dds-tasks,
   .rig[data-dds="pn"] .dds-pact,
   .rig[data-dds="ormap"] .dds-map,
@@ -1890,7 +1890,7 @@ const PICKER_CELLS = [
   .rig[data-dds="ormap"] .dds-twopset,
   .rig[data-dds="ormap"] .dds-claims,
   .rig[data-dds="ormap"] .dds-registers,
-  .rig[data-dds="ormap"] .dds-ordered,
+  .rig[data-dds="ormap"] .dds-fifo-work-queue,
   .rig[data-dds="ormap"] .dds-tasks,
   .rig[data-dds="ormap"] .dds-pact,
   .rig[data-dds="orset"] .dds-map,
@@ -1910,7 +1910,7 @@ const PICKER_CELLS = [
   .rig[data-dds="gset"] .dds-twopset,
   .rig[data-dds="gset"] .dds-claims,
   .rig[data-dds="gset"] .dds-registers,
-  .rig[data-dds="gset"] .dds-ordered,
+  .rig[data-dds="gset"] .dds-fifo-work-queue,
   .rig[data-dds="gset"] .dds-tasks,
   .rig[data-dds="gset"] .dds-pact,
   .rig[data-dds="twopset"] .dds-map,
@@ -1922,11 +1922,11 @@ const PICKER_CELLS = [
   .rig[data-dds="twopset"] .dds-gset,
   .rig[data-dds="twopset"] .dds-claims,
   .rig[data-dds="twopset"] .dds-registers,
-  .rig[data-dds="twopset"] .dds-ordered,
+  .rig[data-dds="twopset"] .dds-fifo-work-queue,
   .rig[data-dds="twopset"] .dds-tasks,
   .rig[data-dds="twopset"] .dds-pact,
   .rig[data-dds="orset"] .dds-registers,
-  .rig[data-dds="orset"] .dds-ordered,
+  .rig[data-dds="orset"] .dds-fifo-work-queue,
   .rig[data-dds="orset"] .dds-tasks,
   .rig[data-dds="orset"] .dds-pact,
   .rig[data-dds="claims"] .dds-map,
@@ -1938,7 +1938,7 @@ const PICKER_CELLS = [
   .rig[data-dds="claims"] .dds-gset,
   .rig[data-dds="claims"] .dds-twopset,
   .rig[data-dds="claims"] .dds-registers,
-  .rig[data-dds="claims"] .dds-ordered,
+  .rig[data-dds="claims"] .dds-fifo-work-queue,
   .rig[data-dds="claims"] .dds-tasks,
   .rig[data-dds="claims"] .dds-pact,
   .rig[data-dds="registers"] .dds-map,
@@ -1950,21 +1950,21 @@ const PICKER_CELLS = [
   .rig[data-dds="registers"] .dds-gset,
   .rig[data-dds="registers"] .dds-twopset,
   .rig[data-dds="registers"] .dds-claims,
-  .rig[data-dds="registers"] .dds-ordered,
+  .rig[data-dds="registers"] .dds-fifo-work-queue,
   .rig[data-dds="registers"] .dds-tasks,
   .rig[data-dds="registers"] .dds-pact,
-  .rig[data-dds="ordered"] .dds-map,
-  .rig[data-dds="ordered"] .dds-counter,
-  .rig[data-dds="ordered"] .dds-gcounter,
-  .rig[data-dds="ordered"] .dds-pn,
-  .rig[data-dds="ordered"] .dds-ormap,
-  .rig[data-dds="ordered"] .dds-orset,
-  .rig[data-dds="ordered"] .dds-gset,
-  .rig[data-dds="ordered"] .dds-twopset,
-  .rig[data-dds="ordered"] .dds-claims,
-  .rig[data-dds="ordered"] .dds-registers,
-  .rig[data-dds="ordered"] .dds-tasks,
-  .rig[data-dds="ordered"] .dds-pact,
+  .rig[data-dds="fifo-work-queue"] .dds-map,
+  .rig[data-dds="fifo-work-queue"] .dds-counter,
+  .rig[data-dds="fifo-work-queue"] .dds-gcounter,
+  .rig[data-dds="fifo-work-queue"] .dds-pn,
+  .rig[data-dds="fifo-work-queue"] .dds-ormap,
+  .rig[data-dds="fifo-work-queue"] .dds-orset,
+  .rig[data-dds="fifo-work-queue"] .dds-gset,
+  .rig[data-dds="fifo-work-queue"] .dds-twopset,
+  .rig[data-dds="fifo-work-queue"] .dds-claims,
+  .rig[data-dds="fifo-work-queue"] .dds-registers,
+  .rig[data-dds="fifo-work-queue"] .dds-tasks,
+  .rig[data-dds="fifo-work-queue"] .dds-pact,
   .rig[data-dds="tasks"] .dds-map,
   .rig[data-dds="tasks"] .dds-counter,
   .rig[data-dds="tasks"] .dds-gcounter,
@@ -1975,7 +1975,7 @@ const PICKER_CELLS = [
   .rig[data-dds="tasks"] .dds-twopset,
   .rig[data-dds="tasks"] .dds-claims,
   .rig[data-dds="tasks"] .dds-registers,
-  .rig[data-dds="tasks"] .dds-ordered,
+  .rig[data-dds="tasks"] .dds-fifo-work-queue,
   .rig[data-dds="tasks"] .dds-pact,
   .rig[data-dds="pact"] .dds-map,
   .rig[data-dds="pact"] .dds-counter,
@@ -1987,7 +1987,7 @@ const PICKER_CELLS = [
   .rig[data-dds="pact"] .dds-twopset,
   .rig[data-dds="pact"] .dds-claims,
   .rig[data-dds="pact"] .dds-registers,
-  .rig[data-dds="pact"] .dds-ordered,
+  .rig[data-dds="pact"] .dds-fifo-work-queue,
   .rig[data-dds="pact"] .dds-tasks {
     display: none;
   }
@@ -2235,7 +2235,7 @@ const PICKER_CELLS = [
   }
 
   .register-table thead th,
-  .ordered-table thead th,
+  .fifo-work-queue-table thead th,
   .task-table thead th,
   .pact-table thead th {
     padding: var(--space-xs) var(--space-md);
@@ -2249,7 +2249,7 @@ const PICKER_CELLS = [
   }
 
   .register-value output,
-  .ordered-value output,
+  .fifo-work-queue-value output,
   .task-value output,
   .pact-value output {
     display: inline-block;
@@ -2259,7 +2259,7 @@ const PICKER_CELLS = [
   }
 
   .register-table tr.filed .register-value output,
-  .ordered-table tr.filed .ordered-value output,
+  .fifo-work-queue-table tr.filed .fifo-work-queue-value output,
   .task-table tr.filed .task-value output,
   .pact-table tr.filed .pact-value output {
     border-bottom: 1px dashed var(--overprint-deep);
@@ -2267,7 +2267,7 @@ const PICKER_CELLS = [
 
   .register-note,
   .register-versions,
-  .ordered-note,
+  .fifo-work-queue-note,
   .task-note,
   .pact-note,
   .pact-signoffs {
@@ -2283,7 +2283,7 @@ const PICKER_CELLS = [
   }
 
   .register-actions button,
-  .ordered-actions button,
+  .fifo-work-queue-actions button,
   .task-actions button,
   .pact-actions button {
     inline-size: auto;
@@ -2838,7 +2838,7 @@ const PICKER_CELLS = [
     .orset-actions button,
     .gset-actions button,
     .register-actions button,
-    .ordered-actions button,
+    .fifo-work-queue-actions button,
     .task-actions button,
     .pact-actions button {
       inline-size: auto;

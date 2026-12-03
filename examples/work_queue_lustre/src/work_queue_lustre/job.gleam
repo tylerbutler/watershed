@@ -2,7 +2,7 @@
 ////
 //// Jobs are self-contained payloads in the queue, not references into a side
 //// map — a second channel of job metadata would add nothing but an atomicity
-//// problem. An `OrderedCollection` holds arbitrary `gleam/json` values, so the
+//// problem. An `FifoWorkQueue` holds arbitrary `gleam/json` values, so the
 //// shape is the app's business:
 ////
 //// ```json
