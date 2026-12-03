@@ -246,17 +246,17 @@ fn kinds() -> List(Kind) {
       ["subscribe_text_crdt"],
     ),
     Kind(
-      "rich_text",
+      "rich_text_ot",
       [
-        "create_rich_text",
-        "ensure_rich_text",
-        "resolve_rich_text",
-        "resolve_rich_text_field",
-        "set_rich_text_field",
-        "rich_text_handle_of",
+        "create_rich_text_ot",
+        "ensure_rich_text_ot",
+        "resolve_rich_text_ot",
+        "resolve_rich_text_ot_field",
+        "set_rich_text_ot_field",
+        "rich_text_ot_handle_of",
       ],
-      ["submit_rich_text", "rich_text_view"],
-      ["subscribe_rich_text"],
+      ["submit_rich_text_ot", "rich_text_ot_view"],
+      ["subscribe_rich_text_ot"],
     ),
     Kind(
       "json_ot",
@@ -402,7 +402,7 @@ const beam_only = [
   "subscribe_directory_cancellable",
   "subscribe_fifo_work_queue_cancellable",
   "subscribe_sequence_crdt_cancellable",
-  "subscribe_rich_text_cancellable",
+  "subscribe_rich_text_ot_cancellable",
   "subscribe_text_crdt_cancellable",
 ]
 
@@ -447,7 +447,7 @@ pub fn js_facade_covers_every_axis_test() -> Nil {
 }
 
 /// The two facades expose the same surface, modulo the documented per-target
-/// escape hatches. This is the check that would have caught `SharedRichText`
+/// escape hatches. This is the check that would have caught `RichTextOt`
 /// being absent from the JS facade for as long as it was.
 pub fn facades_agree_with_each_other_test() -> Nil {
   let beam = exports_of("src/watershed_beam.gleam")

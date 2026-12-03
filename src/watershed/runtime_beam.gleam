@@ -198,7 +198,7 @@ import watershed/channel.{
   AcquireResolved, ClaimResolved, InitClaims, InitCounter, InitDirectory,
   InitFifoWorkQueue, InitGCounter, InitGSet, InitJsonOt, InitLwwMap,
   InitLwwRegister, InitMap, InitMvRegister, InitOrMap, InitOrSet, InitPactMap,
-  InitPnCounter, InitRegisterMap, InitRichText, InitSequenceCrdt,
+  InitPnCounter, InitRegisterMap, InitRichTextOt, InitSequenceCrdt,
   InitTaskManager, InitTextCrdt, InitTwoPSet, MapChannel, SequenceCrdtChannel,
   TextCrdtChannel, TreeCommitApplied, TreeCommitSettled, TreeEvent,
 } as _watershed_channel
@@ -226,7 +226,7 @@ import watershed/pact_map_kernel
 @target(erlang)
 import watershed/register_map_kernel.{type ReadPolicy}
 @target(erlang)
-import watershed/rich_text
+import watershed/rich_text_ot
 @target(erlang)
 import watershed/runtime_core
 @target(erlang)
@@ -517,7 +517,7 @@ pub type Msg {
     reply: Subject(Result(Nil, String)),
   )
   SubmitJsonOt(address: String, components: json_ot.Operation)
-  SubmitRichText(address: String, delta: rich_text.Delta)
+  SubmitRichTextOt(address: String, delta: rich_text_ot.Delta)
   IncrementOrMap(address: String, key: String, amount: Int)
   SetOrMapKey(address: String, key: String, value: String)
   SetMvRegisterOrMapKey(address: String, key: String, value: String)
@@ -602,7 +602,7 @@ pub type Msg {
   CreateRegisterMap(reply: Subject(Result(String, String)))
   CreateClaims(reply: Subject(Result(String, String)))
   CreateJsonOt(reply: Subject(Result(String, String)))
-  CreateRichText(reply: Subject(Result(String, String)))
+  CreateRichTextOt(reply: Subject(Result(String, String)))
   CreateTaskManager(reply: Subject(Result(String, String)))
   CreateDataStore(reply: Subject(Result(String, String)))
   TrySetAlias(
@@ -1023,9 +1023,9 @@ pub type Msg {
   /// The optimistic document of the rich-text channel. The reply is `Error(Nil)`
   /// when the address does not exist, and when it does not name a rich-text
   /// channel.
-  GetRichTextView(
+  GetRichTextOtView(
     address: String,
-    reply: Subject(Result(rich_text.Document, Nil)),
+    reply: Subject(Result(rich_text_ot.Document, Nil)),
   )
   GetOrMapValue(
     address: String,
@@ -3204,7 +3204,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | GetFifoWorkQueueItems(_, _)
     | GetFifoWorkQueueJobs(_, _)
     | GetJsonOtView(_, _)
-    | GetRichTextView(_, _)
+    | GetRichTextOtView(_, _)
     | GetOrMapValue(_, _, _)
     | GetOrMapEntries(_, _)
     | GetOrMapKeys(_, _)
@@ -3269,7 +3269,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | CreateRegisterMap(reply)
     | CreateClaims(reply)
     | CreateJsonOt(reply)
-    | CreateRichText(reply)
+    | CreateRichTextOt(reply)
     | CreateTaskManager(reply)
     | CreateDirectory(reply) -> {
       process.send(reply, Error("runtime is closing"))
@@ -4889,9 +4889,9 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       edit(state, fn(core) {
         runtime_core.submit_json_ot(core, address, components)
       })
-    SubmitRichText(address, delta) ->
+    SubmitRichTextOt(address, delta) ->
       edit(state, fn(core) {
-        runtime_core.submit_rich_text(core, address, delta)
+        runtime_core.submit_rich_text_ot(core, address, delta)
       })
     IncrementOrMap(address, key, amount) ->
       edit(state, fn(core) {
@@ -5021,8 +5021,8 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       create_channel(state, reply, InitClaims, "create_claims")
     CreateJsonOt(reply) ->
       create_channel(state, reply, InitJsonOt, "create_json_ot")
-    CreateRichText(reply) ->
-      create_channel(state, reply, InitRichText, "create_rich_text")
+    CreateRichTextOt(reply) ->
+      create_channel(state, reply, InitRichTextOt, "create_rich_text_ot")
     CreateTaskManager(reply) ->
       create_channel(state, reply, InitTaskManager, "create_task_manager")
     CreateDataStore(reply) -> create_data_store_in_actor(state, reply)
@@ -5284,10 +5284,10 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       )
       actor.continue(state)
     }
-    GetRichTextView(address, reply) -> {
+    GetRichTextOtView(address, reply) -> {
       process.send(
         reply,
-        read(state, Error(Nil), runtime_core.rich_text_view(_, address)),
+        read(state, Error(Nil), runtime_core.rich_text_ot_view(_, address)),
       )
       actor.continue(state)
     }

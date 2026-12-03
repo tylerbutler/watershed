@@ -8,12 +8,12 @@ import gleam/result
 import watershed/json_ot.{
   type JsonValue, NFloat, NInt, VArray, VBool, VNull, VNumber, VObject, VString,
 }
-import watershed/rich_text/attribute_map.{type Attributes}
-import watershed/rich_text/operation_iterator.{
+import watershed/rich_text_ot/attribute_map.{type Attributes}
+import watershed/rich_text_ot/operation_iterator.{
   type Iterator, type IteratorError, type Operation, Delete, DeleteKind, Insert,
   InsertEmbed, InsertText, Retain, RetainKind, SplitBoundary,
 }
-import watershed/rich_text/utf16
+import watershed/rich_text_ot/utf16
 
 pub opaque type Document {
   Document(List(Operation))

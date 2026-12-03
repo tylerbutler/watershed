@@ -65,7 +65,7 @@ whole-runtime union:
 `_mv_register` /
 `_or_map` / `_or_set` / `_g_set` / `_two_p_set` / `_register_map` /
 `_claims` / `_task_manager` / `_pact_map` / `_fifo_work_queue` / `_sequence` /
-`_text` / `_rich_text` / `_json_ot`, plus `subscribe_ripples` for ephemeral
+`_text` / `_rich_text_ot` / `_json_ot`, plus `subscribe_ripples` for ephemeral
 document ripples.
 
 For a channel binding that can change while the document stays open, use
@@ -183,7 +183,7 @@ so a document's nested structure is an `effect.batch` in `init`:
 `ensure_register_map` / `ensure_claims` / `ensure_task_manager` /
 `ensure_pn_counter` / `ensure_pact_map` / `ensure_fifo_work_queue` /
 `ensure_mv_register` /
-`ensure_sequence_crdt` / `ensure_text_crdt` / `ensure_rich_text` / `ensure_json_ot` /
+`ensure_sequence_crdt` / `ensure_text_crdt` / `ensure_rich_text_ot` / `ensure_json_ot` /
 `ensure_child`, and `ensure_field` (synchronous set-if-absent).
 
 Channel ensures may start as soon as the document handle is available: they

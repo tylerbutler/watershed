@@ -17,44 +17,47 @@ import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
 import watershed/ot_client
-import watershed/rich_text
+import watershed/rich_text_ot
 
-pub type RichTextState {
-  RichTextState(
+pub type RichTextOtState {
+  RichTextOtState(
     /// The server-confirmed document.
-    sequenced: rich_text.Document,
+    sequenced: rich_text_ot.Document,
     /// The sequenced operations that a concurrency window can still contain.
-    log: List(ot_client.LogEntry(rich_text.Delta)),
+    log: List(ot_client.LogEntry(rich_text_ot.Delta)),
     /// The unacknowledged local edits. The type holds the one operation on the
     /// wire, and the composed buffer of the later edits behind it.
-    pending: ot_client.Pending(rich_text.Delta),
+    pending: ot_client.Pending(rich_text_ot.Delta),
     /// An operation that an acknowledgement released onto the wire, which waits
     /// to be sent. `take_outbound` removes it.
-    outbound: Option(RichTextWireOperation),
+    outbound: Option(RichTextOtWireOperation),
   )
 }
 
-pub type RichTextWireOperation {
-  RichTextWireOperation(reference_sequence_number: Int, delta: rich_text.Delta)
+pub type RichTextOtWireOperation {
+  RichTextOtWireOperation(
+    reference_sequence_number: Int,
+    delta: rich_text_ot.Delta,
+  )
 }
 
-pub type RichTextEvent {
-  RichTextChanged(delta: rich_text.Delta, local: Bool)
+pub type RichTextOtEvent {
+  RichTextOtChanged(delta: rich_text_ot.Delta, local: Bool)
 }
 
 pub type KernelError {
   UnexpectedAck(detail: String)
-  RichTextFailure(error: rich_text.Error)
+  RichTextOtFailure(error: rich_text_ot.Error)
 }
 
 /// Start with an empty rich-text document.
-pub fn new() -> RichTextState {
-  from_document(rich_text.empty_document())
+pub fn new() -> RichTextOtState {
+  from_document(rich_text_ot.empty_document())
 }
 
 /// Start from a confirmed initial document.
-pub fn from_document(document: rich_text.Document) -> RichTextState {
-  RichTextState(
+pub fn from_document(document: rich_text_ot.Document) -> RichTextOtState {
+  RichTextOtState(
     sequenced: document,
     log: [],
     pending: ot_client.Idle,
@@ -63,18 +66,20 @@ pub fn from_document(document: rich_text.Document) -> RichTextState {
 }
 
 /// Restore a sequenced-only summary.
-pub fn from_summary(document: rich_text.Document) -> RichTextState {
+pub fn from_summary(document: rich_text_ot.Document) -> RichTextOtState {
   from_document(document)
 }
 
 /// A summary never includes optimistic local edits.
-pub fn summary(state: RichTextState) -> rich_text.Document {
+pub fn summary(state: RichTextOtState) -> rich_text_ot.Document {
   state.sequenced
 }
 
 /// The optimistic document. This is the confirmed state with the pending
 /// local edits after it.
-pub fn view(state: RichTextState) -> Result(rich_text.Document, KernelError) {
+pub fn view(
+  state: RichTextOtState,
+) -> Result(rich_text_ot.Document, KernelError) {
   case state.pending {
     ot_client.Idle -> Ok(state.sequenced)
     ot_client.InFlight(delta) -> apply_operation(state.sequenced, delta)
@@ -86,60 +91,60 @@ pub fn view(state: RichTextState) -> Result(rich_text.Document, KernelError) {
 }
 
 pub fn apply_operation(
-  document: rich_text.Document,
-  delta: rich_text.Delta,
-) -> Result(rich_text.Document, KernelError) {
-  rich_text.apply(document, delta) |> result.map_error(RichTextFailure)
+  document: rich_text_ot.Document,
+  delta: rich_text_ot.Delta,
+) -> Result(rich_text_ot.Document, KernelError) {
+  rich_text_ot.apply(document, delta) |> result.map_error(RichTextOtFailure)
 }
 
 pub fn transform(
-  a: rich_text.Delta,
-  b: rich_text.Delta,
-  side: rich_text.Side,
-) -> Result(rich_text.Delta, KernelError) {
-  rich_text.transform(a, b, side) |> result.map_error(RichTextFailure)
+  a: rich_text_ot.Delta,
+  b: rich_text_ot.Delta,
+  side: rich_text_ot.Side,
+) -> Result(rich_text_ot.Delta, KernelError) {
+  rich_text_ot.transform(a, b, side) |> result.map_error(RichTextOtFailure)
 }
 
 pub fn compose(
-  a: rich_text.Delta,
-  b: rich_text.Delta,
-) -> Result(rich_text.Delta, KernelError) {
-  rich_text.compose(a, b) |> result.map_error(RichTextFailure)
+  a: rich_text_ot.Delta,
+  b: rich_text_ot.Delta,
+) -> Result(rich_text_ot.Delta, KernelError) {
+  rich_text_ot.compose(a, b) |> result.map_error(RichTextOtFailure)
 }
 
 pub fn invert(
-  delta: rich_text.Delta,
-  base: rich_text.Document,
-) -> Result(rich_text.Delta, KernelError) {
-  rich_text.invert(delta, base) |> result.map_error(RichTextFailure)
+  delta: rich_text_ot.Delta,
+  base: rich_text_ot.Document,
+) -> Result(rich_text_ot.Delta, KernelError) {
+  rich_text_ot.invert(delta, base) |> result.map_error(RichTextOtFailure)
 }
 
 /// Apply a local edit optimistically. The kernel releases only the first
 /// pending edit to the caller. It composes each later edit into the one
 /// buffer.
 pub fn submit(
-  state: RichTextState,
-  delta: rich_text.Delta,
+  state: RichTextOtState,
+  delta: rich_text_ot.Delta,
   reference_sequence_number: Int,
 ) -> Result(
-  #(RichTextState, Option(RichTextWireOperation), List(RichTextEvent)),
+  #(RichTextOtState, Option(RichTextOtWireOperation), List(RichTextOtEvent)),
   KernelError,
 ) {
   use delta <- result.try(
-    rich_text.delta_operations(delta)
-    |> result.map_error(RichTextFailure),
+    rich_text_ot.delta_operations(delta)
+    |> result.map_error(RichTextOtFailure),
   )
   use current <- result.try(view(state))
   use _ <- result.try(apply_operation(current, delta))
-  let events = [RichTextChanged(delta, True)]
+  let events = [RichTextOtChanged(delta, True)]
   use #(pending, to_send) <- result.try(ot_client.hold_local(
     state.pending,
     delta,
     compose,
   ))
   Ok(#(
-    RichTextState(..state, pending: pending),
-    option.map(to_send, RichTextWireOperation(reference_sequence_number, _)),
+    RichTextOtState(..state, pending: pending),
+    option.map(to_send, RichTextOtWireOperation(reference_sequence_number, _)),
     events,
   ))
 }
@@ -149,18 +154,20 @@ pub fn submit(
 /// exact change to the optimistic editor view, and not only the change to the
 /// confirmed document.
 pub fn apply_remote(
-  state: RichTextState,
-  wire: RichTextWireOperation,
+  state: RichTextOtState,
+  wire: RichTextOtWireOperation,
   sequence_number: Int,
   minimum_sequence_number: Int,
-) -> Result(#(RichTextState, List(RichTextEvent)), KernelError) {
+) -> Result(#(RichTextOtState, List(RichTextOtEvent)), KernelError) {
   use head_delta <- result.try(
     ot_client.to_head_context(
       state.log,
       wire.reference_sequence_number,
       sequence_number,
       wire.delta,
-      fn(current, entry) { transform(current, entry.operation, rich_text.Left) },
+      fn(current, entry) {
+        transform(current, entry.operation, rich_text_ot.Left)
+      },
     ),
   )
   use sequenced <- result.try(apply_operation(state.sequenced, head_delta))
@@ -168,8 +175,8 @@ pub fn apply_remote(
     ot_client.rebase_pending(
       state.pending,
       head_delta,
-      fn(local, remote) { transform(local, remote, rich_text.Left) },
-      fn(remote, local) { transform(remote, local, rich_text.Right) },
+      fn(local, remote) { transform(local, remote, rich_text_ot.Left) },
+      fn(remote, local) { transform(remote, local, rich_text_ot.Right) },
     ),
   )
   let log =
@@ -178,19 +185,19 @@ pub fn apply_remote(
       minimum_sequence_number,
     )
   let state =
-    RichTextState(..state, sequenced: sequenced, log: log, pending: pending)
-  Ok(#(state, [RichTextChanged(remote_after_pending, False)]))
+    RichTextOtState(..state, sequenced: sequenced, log: log, pending: pending)
+  Ok(#(state, [RichTextOtChanged(remote_after_pending, False)]))
 }
 
 /// Commit the operation on the wire, which the kernel can have rebased. The
 /// function ignores the echoed body on purpose, because the FIFO order of the
 /// acknowledgement identifies the operation.
 pub fn ack_local(
-  state: RichTextState,
-  _echoed_wire: RichTextWireOperation,
+  state: RichTextOtState,
+  _echoed_wire: RichTextOtWireOperation,
   sequence_number: Int,
   minimum_sequence_number: Int,
-) -> Result(#(RichTextState, List(RichTextEvent)), KernelError) {
+) -> Result(#(RichTextOtState, List(RichTextOtEvent)), KernelError) {
   use in_flight <- result.try(
     ot_client.in_flight(state.pending)
     |> result.replace_error(UnexpectedAck("ack with nothing in flight")),
@@ -205,11 +212,11 @@ pub fn ack_local(
     ot_client.promote_buffer(
       state.pending,
       sequence_number,
-      RichTextWireOperation,
+      RichTextOtWireOperation,
     )
   Ok(
     #(
-      RichTextState(
+      RichTextOtState(
         sequenced: sequenced,
         log: log,
         pending: pending,
@@ -223,8 +230,8 @@ pub fn ack_local(
 /// Take the operation that an acknowledgement released. After that, each
 /// further call gives `None`.
 pub fn take_outbound(
-  state: RichTextState,
-) -> #(RichTextState, Option(RichTextWireOperation)) {
+  state: RichTextOtState,
+) -> #(RichTextOtState, Option(RichTextOtWireOperation)) {
   let #(outbound, taken) = ot_client.take_pending(state.outbound)
-  #(RichTextState(..state, outbound: outbound), taken)
+  #(RichTextOtState(..state, outbound: outbound), taken)
 }

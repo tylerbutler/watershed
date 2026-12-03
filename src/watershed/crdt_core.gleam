@@ -1321,7 +1321,7 @@ fn init_for(snapshot: Snapshot) -> Result(ChannelInit, P2pError) {
     | channel.JsonOtSnapshot(_)
     | channel.DirectorySnapshot(_)
     | channel.FifoWorkQueueSnapshot(..)
-    | channel.RichTextSnapshot(_) ->
+    | channel.RichTextOtSnapshot(_) ->
       Error(p2p.UnsupportedChannel(channel.snapshot_type(snapshot)))
     channel.TreeSnapshot(_) ->
       Error(p2p.UnsupportedChannel(channel.TreeChannel))

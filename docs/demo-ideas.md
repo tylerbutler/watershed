@@ -11,7 +11,7 @@ Status reconciled against the repository on 2026-09-08:
 - `docs/plans/2026-08-08-work-queue-demo-plan.md` — `FifoWorkQueue` + `TaskManager`, **shipped, WQ1–WQ7**, `examples/work_queue_lustre/`
 - `docs/plans/2026-08-08-drum-machine-demo-plan.md` — `OrSet` + `PactMap`, **shipped, DM1–DM7**
 - `docs/plans/2026-08-19-json-workspace-demo-plan.md` — `SharedDirectory` + `JsonOt` + presence, **shipped, JW1–JW7**, `examples/json_workspace_lustre/`; retired the "one site only" row's directory/JSON OT entry
-- `docs/plans/2026-08-19-rfc-room-demo-plan.md` — `SharedRichText` + `PactMap` + presence, **open**; Project Room has reusable rich-document and Quill modules, but not the RFC draft-to-publication workflow
+- `docs/plans/2026-08-19-rfc-room-demo-plan.md` — `RichTextOt` + `PactMap` + presence, **open**; Project Room has reusable rich-document and Quill modules, but not the RFC draft-to-publication workflow
 - `docs/plans/2026-08-19-markdown-notes-demo-plan.md` — **shipped**, including its P2P port and durable IndexedDB persistence
 - [MV-register integration](superpowers/plans/2026-09-07-mv-register-integration.md#review-checkpoints-and-execution-record) — **shipped**; the shared revision slate runs on `/structures/maps` and `/mv-register`, with concurrent alternatives, ordinary-write resolution, and stale-delta replay
 
@@ -31,11 +31,11 @@ Coverage across `examples/` and the website demos as of 2026-08-08, updated 2026
 | State | Kinds |
 |---|---|
 | Well demoed | `SharedMap`, typed maps, `SequenceCrdt`, `TextCrdt`, `SharedCounter`, presence, ripples, `OrSet`, `GSet`, `TwoPSet`, `FifoWorkQueue`, `TaskManager`, `PactMap`, `RegisterMap`, `OrMap` (pixel canvas, retro board), `PnCounter` (clap counter), `Claims` (sudoku, release checklist), `SharedDirectory` + `JsonOt` (JSON workspace) |
-| Reusable example code; standalone app pending | `SharedRichText` (Project Room headless component and Quill bridge; RFC publishing room still open) |
+| Reusable example code; standalone app pending | `RichTextOt` (Project Room headless component and Quill bridge; RFC publishing room still open) |
 | Website conflict-resolution demo | `MvRegister` (shared revision slate, with typed sequenced and CRDT samples) |
 | **No demo** | none |
 
-`PactMap` came off the bottom row with the drum machine; `OrMap` and `PnCounter` came off it with the pixel canvas / retro board and the clap counter respectively; `Claims` moved from "one site only" to "well demoed" with the release checklist's captain seat and compare-and-set take-over; `SharedDirectory` and `JsonOt` moved there with the JSON workspace's tree of folders and live documents. Every kind now has at least one example — the remaining gap is `SharedRichText` (getting its own proper Lustre example). `GCounter` is no longer the exception it was: `g_counter_kernel` now ships across both facades, the CRDT runtime, and Lustre, and the website's inspection-tally demo runs on it rather than on a hand-rolled lattice wrapper.
+`PactMap` came off the bottom row with the drum machine; `OrMap` and `PnCounter` came off it with the pixel canvas / retro board and the clap counter respectively; `Claims` moved from "one site only" to "well demoed" with the release checklist's captain seat and compare-and-set take-over; `SharedDirectory` and `JsonOt` moved there with the JSON workspace's tree of folders and live documents. Every kind now has at least one example — the remaining gap is `RichTextOt` (getting its own proper Lustre example). `GCounter` is no longer the exception it was: `g_counter_kernel` now ships across both facades, the CRDT runtime, and Lustre, and the website's inspection-tally demo runs on it rather than on a hand-rolled lattice wrapper.
 
 ## Two corrections worth not re-learning
 
@@ -152,11 +152,11 @@ Hierarchical namespace maps to sheet → row → cell; formulas as `JsonOt`. The
 **Prerequisites:** FP5 — `watershed_lustre` has neither `ensure_directory`/`subscribe_directory` nor `ensure_json_ot`/`subscribe_json_ot`.
 **Cost: heavy.** Formula evaluation, dependency graphs, and cell selection are a lot of non-watershed code. Only worth it if a flagship demo is wanted for a launch, and probably not before then.
 
-### Collaborative rich-text editor — `SharedRichText`
+### Collaborative rich-text editor — `RichTextOt`
 
-Not on the original list, but FP2 makes the case. `SharedRichText` is fully present on the BEAM facade and entirely absent from the JS one, and the existing website demo works only by importing private modules. Once FP2 lands, a proper Lustre rich-text example — the Quill bridge the website demo already prototypes, packaged the way `watershed_lustre/textarea` packaged the plain-text one — is mostly extraction rather than invention.
+Not on the original list, but FP2 makes the case. `RichTextOt` is fully present on the BEAM facade and entirely absent from the JS one, and the existing website demo works only by importing private modules. Once FP2 lands, a proper Lustre rich-text example — the Quill bridge the website demo already prototypes, packaged the way `watershed_lustre/textarea` packaged the plain-text one — is mostly extraction rather than invention.
 
-**Prerequisites:** FP2, then FP5's `ensure_rich_text` / `subscribe_rich_text`.
+**Prerequisites:** FP2, then FP5's `ensure_rich_text_ot` / `subscribe_rich_text_ot`.
 **Cost:** medium, and much of it already written in `website/src/scripts/rich-text-demo.ts`.
 
 ### Whiteboard / diagram editor — `OrMap` + `SequenceCrdt` + presence
@@ -190,7 +190,7 @@ reconnecting — both pinned in `test/convergence_test.gleam`.
 **Prerequisites:** none. FP5 shipped the Lustre directory and JSON OT effects.
 **Cost:** medium.
 
-### RFC publishing room: `SharedRichText` + `PactMap` + presence
+### RFC publishing room: `RichTextOt` + `PactMap` + presence
 
 → Promoted to `docs/plans/2026-08-19-rfc-room-demo-plan.md` (RR1–RR8).
 
@@ -205,7 +205,7 @@ submits accept operations automatically, so controls such as "approve" or
 optimistic drafting beside a publication state that the room has not settled
 yet.
 
-This gives `SharedRichText` a proper Lustre example and reuses the Quill bridge
+This gives `RichTextOt` a proper Lustre example and reuses the Quill bridge
 already prototyped on the website. A deterministic test can hold one client's
 frames, assert that publication remains pending, then deliver its
 acknowledgement and observe acceptance.

@@ -58,8 +58,8 @@ import watershed/or_set_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
 import watershed/register_map_kernel
-import watershed/rich_text
-import watershed/rich_text_kernel
+import watershed/rich_text_ot
+import watershed/rich_text_ot_kernel
 import watershed/sequence_crdt_kernel
 import watershed/task_manager_kernel
 import watershed/text_crdt_kernel
@@ -92,7 +92,7 @@ pub type ChannelType {
   DirectoryChannel
   FifoWorkQueueChannel
   SequenceCrdtChannel
-  RichTextChannel
+  RichTextOtChannel
   TextCrdtChannel
   TreeChannel
 }
@@ -119,7 +119,7 @@ pub type ChannelInit {
   InitDirectory
   InitFifoWorkQueue
   InitSequenceCrdt
-  InitRichText
+  InitRichTextOt
   InitTextCrdt
   InitTree(state: tree_kernel.TreeState)
 }
@@ -145,7 +145,7 @@ pub fn type_to_string(channel_type: ChannelType) -> String {
     DirectoryChannel -> wire.channel_type_directory
     FifoWorkQueueChannel -> wire.channel_type_fifo_work_queue
     SequenceCrdtChannel -> wire.channel_type_sequence_crdt
-    RichTextChannel -> wire.channel_type_rich_text
+    RichTextOtChannel -> wire.channel_type_rich_text_ot
     TextCrdtChannel -> wire.channel_type_text_crdt
     TreeChannel -> "tree"
   }
@@ -211,7 +211,7 @@ pub fn string_to_type(raw: String) -> Result(ChannelType, Nil) {
     _ if raw == wire.channel_type_directory -> Ok(DirectoryChannel)
     _ if raw == wire.channel_type_fifo_work_queue -> Ok(FifoWorkQueueChannel)
     _ if raw == wire.channel_type_sequence_crdt -> Ok(SequenceCrdtChannel)
-    _ if raw == wire.channel_type_rich_text -> Ok(RichTextChannel)
+    _ if raw == wire.channel_type_rich_text_ot -> Ok(RichTextOtChannel)
     _ if raw == wire.channel_type_text_crdt -> Ok(TextCrdtChannel)
     "tree" -> Ok(TreeChannel)
     _ -> Error(Nil)
@@ -239,7 +239,7 @@ pub fn init_type(init: ChannelInit) -> ChannelType {
     InitDirectory -> DirectoryChannel
     InitFifoWorkQueue -> FifoWorkQueueChannel
     InitSequenceCrdt -> SequenceCrdtChannel
-    InitRichText -> RichTextChannel
+    InitRichTextOt -> RichTextOtChannel
     InitTextCrdt -> TextCrdtChannel
     InitTree(_) -> TreeChannel
   }
@@ -269,7 +269,7 @@ pub fn supports_p2p(channel_type: ChannelType) -> Bool {
     | JsonOtChannel
     | DirectoryChannel
     | FifoWorkQueueChannel
-    | RichTextChannel -> False
+    | RichTextOtChannel -> False
     TreeChannel -> False
   }
 }
@@ -295,7 +295,7 @@ pub type ChannelState {
   DirectoryState(directory_kernel.DirectoryState)
   FifoWorkQueueState(fifo_work_queue_kernel.FifoWorkQueueState)
   SequenceCrdtState(sequence_crdt_kernel.SequenceCrdtState)
-  RichTextState(rich_text_kernel.RichTextState)
+  RichTextOtState(rich_text_ot_kernel.RichTextOtState)
   TextCrdtState(text_crdt_kernel.TextCrdtState)
   TreeState(state: tree_kernel.TreeState)
 }
@@ -332,7 +332,7 @@ pub type ChannelOperation {
   )
   FifoWorkQueueOperation(fifo_work_queue_kernel.FifoWorkQueueOperation)
   SequenceCrdtOperation(sequence_crdt_kernel.SequenceCrdtOperation)
-  RichTextOperation(rich_text_kernel.RichTextWireOperation)
+  RichTextOtOperation(rich_text_ot_kernel.RichTextOtWireOperation)
   TextCrdtOperation(text_crdt_kernel.TextCrdtOperation)
   TreeOperation(commit: history.Commit)
 }
@@ -392,7 +392,7 @@ pub type ChannelEvent {
   DirectoryEvent(directory_kernel.DirectoryEvent)
   FifoWorkQueueEvent(fifo_work_queue_kernel.FifoWorkQueueEvent)
   SequenceCrdtEvent(sequence_crdt_kernel.SequenceCrdtEvent)
-  RichTextEvent(rich_text_kernel.RichTextEvent)
+  RichTextOtEvent(rich_text_ot_kernel.RichTextOtEvent)
   TextCrdtEvent(text_crdt_kernel.TextCrdtEvent)
   TreeEvent(event: tree_kernel.TreeEvent)
   TreeCommitApplied(
@@ -433,7 +433,7 @@ pub type Snapshot {
     jobs: List(#(String, fifo_work_queue_kernel.JobEntry)),
   )
   SequenceCrdtSummary(state: Sequence(Json))
-  RichTextSnapshot(document: rich_text.Document)
+  RichTextOtSnapshot(document: rich_text_ot.Document)
   TextCrdtSummary(state: Text)
   TreeSnapshot(snapshot: tree_kernel.TreeSnapshot)
 }
@@ -557,7 +557,7 @@ pub fn channel_type(state: ChannelState) -> ChannelType {
     DirectoryState(_) -> DirectoryChannel
     FifoWorkQueueState(_) -> FifoWorkQueueChannel
     SequenceCrdtState(_) -> SequenceCrdtChannel
-    RichTextState(_) -> RichTextChannel
+    RichTextOtState(_) -> RichTextOtChannel
     TextCrdtState(_) -> TextCrdtChannel
     TreeState(_) -> TreeChannel
   }
@@ -584,7 +584,7 @@ pub fn snapshot_type(snapshot: Snapshot) -> ChannelType {
     DirectorySnapshot(_) -> DirectoryChannel
     FifoWorkQueueSnapshot(_, _) -> FifoWorkQueueChannel
     SequenceCrdtSummary(_) -> SequenceCrdtChannel
-    RichTextSnapshot(_) -> RichTextChannel
+    RichTextOtSnapshot(_) -> RichTextOtChannel
     TextCrdtSummary(_) -> TextCrdtChannel
     TreeSnapshot(_) -> TreeChannel
   }
@@ -622,7 +622,7 @@ pub fn new(init: ChannelInit, replica replica: String) -> ChannelState {
     InitFifoWorkQueue -> FifoWorkQueueState(fifo_work_queue_kernel.new())
     InitSequenceCrdt ->
       SequenceCrdtState(sequence_crdt_kernel.new(replica_id.new(replica)))
-    InitRichText -> RichTextState(rich_text_kernel.new())
+    InitRichTextOt -> RichTextOtState(rich_text_ot_kernel.new())
     InitTextCrdt -> TextCrdtState(text_crdt_kernel.new(replica_id.new(replica)))
     InitTree(state) -> TreeState(state)
   }
@@ -704,8 +704,8 @@ pub fn from_snapshot(
           replica_id.new(replica),
         )),
       )
-    RichTextSnapshot(document) ->
-      Ok(RichTextState(rich_text_kernel.from_summary(document)))
+    RichTextOtSnapshot(document) ->
+      Ok(RichTextOtState(rich_text_ot_kernel.from_summary(document)))
     TextCrdtSummary(state) ->
       Ok(
         TextCrdtState(text_crdt_kernel.from_sequenced(
@@ -763,8 +763,8 @@ pub fn snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
         fifo_work_queue_kernel.summary_jobs(kernel),
       ))
     SequenceCrdtState(kernel) -> Ok(SequenceCrdtSummary(kernel.sequenced))
-    RichTextState(kernel) ->
-      Ok(RichTextSnapshot(rich_text_kernel.summary(kernel)))
+    RichTextOtState(kernel) ->
+      Ok(RichTextOtSnapshot(rich_text_ot_kernel.summary(kernel)))
     TextCrdtState(kernel) -> Ok(TextCrdtSummary(kernel.sequenced))
     TreeState(kernel) ->
       tree_kernel.snapshot(kernel)
@@ -827,10 +827,10 @@ pub fn attach_snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
         fifo_work_queue_kernel.summary_jobs(kernel),
       ))
     SequenceCrdtState(kernel) -> Ok(SequenceCrdtSummary(kernel.optimistic))
-    RichTextState(kernel) ->
-      case rich_text_kernel.view(kernel) {
-        Ok(document) -> Ok(RichTextSnapshot(document))
-        Error(_) -> Ok(RichTextSnapshot(rich_text_kernel.summary(kernel)))
+    RichTextOtState(kernel) ->
+      case rich_text_ot_kernel.view(kernel) {
+        Ok(document) -> Ok(RichTextOtSnapshot(document))
+        Error(_) -> Ok(RichTextOtSnapshot(rich_text_ot_kernel.summary(kernel)))
       }
     TextCrdtState(kernel) -> Ok(TextCrdtSummary(kernel.optimistic))
     TreeState(_) ->
@@ -882,7 +882,7 @@ pub fn attach_state(
     | JsonOtState(_)
     | DirectoryState(_)
     | FifoWorkQueueState(_)
-    | RichTextState(_) ->
+    | RichTextOtState(_) ->
       case attach_snapshot(state) {
         Ok(snapshot) ->
           case from_snapshot(snapshot, replica: replica) {
@@ -1045,9 +1045,9 @@ pub fn apply_remote(
         sequence_crdt_kernel.apply_remote(kernel, operation)
       Ok(#(SequenceCrdtState(kernel), list.map(events, SequenceCrdtEvent), []))
     }
-    RichTextState(kernel), RichTextOperation(operation) ->
+    RichTextOtState(kernel), RichTextOtOperation(operation) ->
       case
-        rich_text_kernel.apply_remote(
+        rich_text_ot_kernel.apply_remote(
           kernel,
           operation,
           meta.sequence_number,
@@ -1055,11 +1055,11 @@ pub fn apply_remote(
         )
       {
         Ok(#(kernel, events)) ->
-          Ok(#(RichTextState(kernel), list.map(events, RichTextEvent), []))
-        Error(rich_text_kernel.UnexpectedAck(detail)) ->
+          Ok(#(RichTextOtState(kernel), list.map(events, RichTextOtEvent), []))
+        Error(rich_text_ot_kernel.UnexpectedAck(detail)) ->
           Error(UnexpectedAck(detail))
-        Error(rich_text_kernel.RichTextFailure(error)) ->
-          Error(CorruptRemoteOperation(rich_text_error_detail(error)))
+        Error(rich_text_ot_kernel.RichTextOtFailure(error)) ->
+          Error(CorruptRemoteOperation(rich_text_ot_error_detail(error)))
       }
     TextCrdtState(kernel), TextCrdtOperation(operation) -> {
       let #(kernel, events) = text_crdt_kernel.apply_remote(kernel, operation)
@@ -1084,7 +1084,7 @@ pub fn apply_remote(
     | DirectoryState(_), _
     | FifoWorkQueueState(_), _
     | SequenceCrdtState(_), _
-    | RichTextState(_), _
+    | RichTextOtState(_), _
     | TextCrdtState(_), _
     | TreeState(_), _
     -> Error(wrong_channel_type(state, "remote op"))
@@ -1177,7 +1177,7 @@ pub fn applies_own_on_sequence(state: ChannelState) -> Bool {
     | DirectoryState(_)
     | FifoWorkQueueState(_)
     | SequenceCrdtState(_)
-    | RichTextState(_)
+    | RichTextOtState(_)
     | TextCrdtState(_)
     | TreeState(_) -> False
   }
@@ -1230,7 +1230,7 @@ pub fn on_leave(
     | JsonOtState(_)
     | DirectoryState(_)
     | SequenceCrdtState(_)
-    | RichTextState(_)
+    | RichTextOtState(_)
     | TextCrdtState(_)
     | TreeState(_) -> #(state, [])
   }
@@ -1795,9 +1795,9 @@ pub fn ack_local(
           ))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
-    RichTextState(kernel), RichTextOperation(operation) ->
+    RichTextOtState(kernel), RichTextOtOperation(operation) ->
       case
-        rich_text_kernel.ack_local(
+        rich_text_ot_kernel.ack_local(
           kernel,
           operation,
           meta.sequence_number,
@@ -1805,11 +1805,11 @@ pub fn ack_local(
         )
       {
         Ok(#(kernel, events)) ->
-          Ok(#(RichTextState(kernel), list.map(events, RichTextEvent), None))
-        Error(rich_text_kernel.UnexpectedAck(detail)) ->
+          Ok(#(RichTextOtState(kernel), list.map(events, RichTextOtEvent), None))
+        Error(rich_text_ot_kernel.UnexpectedAck(detail)) ->
           Error(UnexpectedAck(detail))
-        Error(rich_text_kernel.RichTextFailure(error)) ->
-          Error(CorruptRemoteOperation(rich_text_error_detail(error)))
+        Error(rich_text_ot_kernel.RichTextOtFailure(error)) ->
+          Error(CorruptRemoteOperation(rich_text_ot_error_detail(error)))
       }
     TextCrdtState(kernel), TextCrdtOperation(operation) ->
       case local {
@@ -1862,7 +1862,7 @@ pub fn ack_local(
     | DirectoryState(_), _
     | FifoWorkQueueState(_), _
     | SequenceCrdtState(_), _
-    | RichTextState(_), _
+    | RichTextOtState(_), _
     | TextCrdtState(_), _
     | TreeState(_), _
     -> Error(wrong_channel_type(state, "local ack"))
@@ -1920,13 +1920,13 @@ fn json_ot_error_detail(error: json_ot.OtError) -> String {
 
 /// A detail string for a person to read, for a failure in the pure rich-text
 /// algebra. The caller puts it in a `ChannelError` value.
-fn rich_text_error_detail(error: rich_text.Error) -> String {
+fn rich_text_ot_error_detail(error: rich_text_ot.Error) -> String {
   case error {
-    rich_text.Malformed(component, reason) ->
-      "rich-text malformed " <> component <> ": " <> reason
-    rich_text.InvalidApply(reason) -> "rich-text invalid apply: " <> reason
-    rich_text.InvalidBoundary(offset) ->
-      "rich-text invalid boundary at offset " <> int.to_string(offset)
+    rich_text_ot.Malformed(component, reason) ->
+      "RichTextOt malformed " <> component <> ": " <> reason
+    rich_text_ot.InvalidApply(reason) -> "RichTextOt invalid apply: " <> reason
+    rich_text_ot.InvalidBoundary(offset) ->
+      "RichTextOt invalid boundary at offset " <> int.to_string(offset)
   }
 }
 
@@ -2213,7 +2213,7 @@ pub fn apply_p2p_local(
     | DirectoryState(_), _
     | FifoWorkQueueState(_), _
     | SequenceCrdtState(_), _
-    | RichTextState(_), _
+    | RichTextOtState(_), _
     | TextCrdtState(_), _
     | TreeState(_), _
     -> Error(unsupported_p2p(state, "local p2p edit"))
@@ -2355,7 +2355,7 @@ pub fn merge_p2p_snapshot(
     | DirectoryState(_), _
     | FifoWorkQueueState(_), _
     | SequenceCrdtState(_), _
-    | RichTextState(_), _
+    | RichTextOtState(_), _
     | TextCrdtState(_), _
     | TreeState(_), _
     -> Error(unsupported_p2p(state, "remote p2p snapshot"))
@@ -2407,9 +2407,9 @@ pub fn take_outbound(
       let #(kernel, out) = json_ot_kernel.take_outbound(kernel)
       #(JsonOtState(kernel), option.map(out, JsonOtOperation))
     }
-    RichTextState(kernel) -> {
-      let #(kernel, out) = rich_text_kernel.take_outbound(kernel)
-      #(RichTextState(kernel), option.map(out, RichTextOperation))
+    RichTextOtState(kernel) -> {
+      let #(kernel, out) = rich_text_ot_kernel.take_outbound(kernel)
+      #(RichTextOtState(kernel), option.map(out, RichTextOtOperation))
     }
     MapState(_)
     | CounterState(_)
@@ -2490,7 +2490,7 @@ pub fn same_shape(ours: ChannelOperation, echoed: ChannelOperation) -> Bool {
       same_fifo_work_queue_shape(ours, echoed)
     SequenceCrdtOperation(ours), SequenceCrdtOperation(echoed) ->
       same_sequence_crdt_shape(ours, echoed)
-    RichTextOperation(ours), RichTextOperation(echoed) ->
+    RichTextOtOperation(ours), RichTextOtOperation(echoed) ->
       ours.reference_sequence_number == echoed.reference_sequence_number
       && ours.delta == echoed.delta
     TextCrdtOperation(ours), TextCrdtOperation(echoed) ->
@@ -2514,7 +2514,7 @@ pub fn same_shape(ours: ChannelOperation, echoed: ChannelOperation) -> Bool {
     | DirectoryOperation(_, _), _
     | FifoWorkQueueOperation(_), _
     | SequenceCrdtOperation(_), _
-    | RichTextOperation(_), _
+    | RichTextOtOperation(_), _
     | TextCrdtOperation(_), _
     | TreeOperation(_), _
     -> False
@@ -2776,7 +2776,7 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
         sequence.to_json(ours, fn(value) { value }),
         sequence.to_json(echoed, fn(value) { value }),
       )
-    RichTextSnapshot(ours), RichTextSnapshot(echoed) -> ours == echoed
+    RichTextOtSnapshot(ours), RichTextOtSnapshot(echoed) -> ours == echoed
     TextCrdtSummary(ours), TextCrdtSummary(echoed) ->
       same_json_value(text.to_json(ours), text.to_json(echoed))
     LwwMapSnapshot(_), _
@@ -2798,7 +2798,7 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
     | DirectorySnapshot(_), _
     | FifoWorkQueueSnapshot(_, _), _
     | SequenceCrdtSummary(_), _
-    | RichTextSnapshot(_), _
+    | RichTextOtSnapshot(_), _
     | TextCrdtSummary(_), _
     | TreeSnapshot(_), _
     -> False
@@ -2912,12 +2912,12 @@ fn handle_values(state: ChannelState) -> List(Json) {
         }),
       )
     SequenceCrdtState(kernel) -> sequence_crdt_kernel.values(kernel)
-    RichTextState(kernel) -> {
-      let document = case rich_text_kernel.view(kernel) {
+    RichTextOtState(kernel) -> {
+      let document = case rich_text_ot_kernel.view(kernel) {
         Ok(document) -> document
-        Error(_) -> rich_text_kernel.summary(kernel)
+        Error(_) -> rich_text_ot_kernel.summary(kernel)
       }
-      [rich_text.document_to_json(document)]
+      [rich_text_ot.document_to_json(document)]
     }
     // Text holds only graphemes, never nested DDS handles.
     TextCrdtState(_) -> []
@@ -2951,7 +2951,7 @@ pub fn encode_snapshot(snapshot: Snapshot) -> Result(Json, ChannelError) {
       Ok(encode_fifo_work_queue_snapshot(queue, jobs))
     SequenceCrdtSummary(state) ->
       Ok(sequence.to_json(state, fn(value) { value }))
-    RichTextSnapshot(document) -> Ok(rich_text.document_to_json(document))
+    RichTextOtSnapshot(document) -> Ok(rich_text_ot.document_to_json(document))
     TextCrdtSummary(state) -> Ok(text.to_json(state))
     TreeSnapshot(_) ->
       Error(MissingDocumentContext("tree snapshot requires document context"))
@@ -3025,16 +3025,16 @@ pub fn snapshot_decoder(
       Ok(directory_summary_decoder() |> decode.map(DirectorySnapshot))
     FifoWorkQueueChannel -> Ok(fifo_work_queue_snapshot_decoder())
     SequenceCrdtChannel -> Ok(sequence_crdt_summary_decoder())
-    RichTextChannel -> Ok(rich_text_snapshot_decoder())
+    RichTextOtChannel -> Ok(rich_text_ot_snapshot_decoder())
     TextCrdtChannel -> Ok(text_crdt_summary_decoder())
   }
 }
 
-fn rich_text_snapshot_decoder() -> Decoder(Snapshot) {
+fn rich_text_ot_snapshot_decoder() -> Decoder(Snapshot) {
   use value <- decode.then(json_ot.decoder())
-  case rich_text.document_from_json(value) {
-    Ok(document) -> decode.success(RichTextSnapshot(document))
-    Error(_) -> decode.failure(MapSnapshot([]), "RichTextSnapshot")
+  case rich_text_ot.document_from_json(value) {
+    Ok(document) -> decode.success(RichTextOtSnapshot(document))
+    Error(_) -> decode.failure(MapSnapshot([]), "RichTextOtSnapshot")
   }
 }
 

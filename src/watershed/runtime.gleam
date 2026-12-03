@@ -86,7 +86,7 @@ import watershed/recovery
 @target(javascript)
 import watershed/register_map_kernel.{type ReadPolicy}
 @target(javascript)
-import watershed/rich_text
+import watershed/rich_text_ot
 @target(javascript)
 import watershed/runtime_core
 @target(javascript)
@@ -1286,13 +1286,13 @@ pub fn json_ot_view(
 
 @target(javascript)
 /// Submit a rich-text delta to the channel at `address`, optimistically.
-pub fn submit_rich_text(
+pub fn submit_rich_text_ot(
   runtime: Runtime,
   address: String,
-  delta: rich_text.Delta,
+  delta: rich_text_ot.Delta,
 ) -> Nil {
   edit(runtime.cell, fn(core) {
-    runtime_core.submit_rich_text(core, address, delta)
+    runtime_core.submit_rich_text_ot(core, address, delta)
   })
 }
 
@@ -1300,11 +1300,11 @@ pub fn submit_rich_text(
 /// The optimistic document of the rich-text channel. The result is `Error(Nil)` when
 /// the address does not exist, and when it does not name a rich-text
 /// channel.
-pub fn rich_text_view(
+pub fn rich_text_ot_view(
   runtime: Runtime,
   address: String,
-) -> Result(rich_text.Document, Nil) {
-  read(runtime.cell, Error(Nil), runtime_core.rich_text_view(_, address))
+) -> Result(rich_text_ot.Document, Nil) {
+  read(runtime.cell, Error(Nil), runtime_core.rich_text_ot_view(_, address))
 }
 
 @target(javascript)
@@ -2301,8 +2301,8 @@ pub fn create_json_ot(runtime: Runtime) -> Result(String, String) {
 @target(javascript)
 /// Create a new detached rich-text channel. The lifecycle is the same as for
 /// `create_map`.
-pub fn create_rich_text(runtime: Runtime) -> Result(String, String) {
-  create_channel(runtime, channel.InitRichText, "create_rich_text")
+pub fn create_rich_text_ot(runtime: Runtime) -> Result(String, String) {
+  create_channel(runtime, channel.InitRichTextOt, "create_rich_text_ot")
 }
 
 @target(javascript)

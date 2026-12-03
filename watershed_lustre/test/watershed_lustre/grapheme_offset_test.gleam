@@ -1,7 +1,7 @@
 import gleam/list
 import gleam/string
 
-import watershed/rich_text/utf16
+import watershed/rich_text_ot/utf16
 
 import watershed_lustre/grapheme_offset
 

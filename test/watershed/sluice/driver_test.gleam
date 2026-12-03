@@ -30,9 +30,9 @@ import watershed/json_ot
 @target(erlang)
 import watershed/presence
 @target(erlang)
-import watershed/rich_text
+import watershed/rich_text_ot
 @target(erlang)
-import watershed/rich_text_kernel
+import watershed/rich_text_ot_kernel
 @target(erlang)
 import watershed/runtime_beam
 @target(erlang)
@@ -52,7 +52,7 @@ import watershed_beam
 type SequenceFields
 
 @target(erlang)
-type RichTextFields
+type RichTextOtFields
 
 @target(erlang)
 type TextFields
@@ -159,14 +159,14 @@ fn normalize(entries: List(#(String, json.Json))) -> List(#(String, String)) {
 }
 
 @target(erlang)
-fn rich_text_document(raw: String) -> rich_text.Document {
-  let assert Ok(document) = rich_text.parse_document(raw)
+fn rich_text_ot_document(raw: String) -> rich_text_ot.Document {
+  let assert Ok(document) = rich_text_ot.parse_document(raw)
   document
 }
 
 @target(erlang)
-fn rich_text_delta(raw: String) -> rich_text.Delta {
-  let assert Ok(delta) = rich_text.parse_delta(raw)
+fn rich_text_ot_delta(raw: String) -> rich_text_ot.Delta {
+  let assert Ok(delta) = rich_text_ot.parse_delta(raw)
   delta
 }
 
@@ -465,86 +465,88 @@ pub fn sequence_crdt_converges_test() -> Nil {
 }
 
 @target(erlang)
-pub fn shared_rich_text_create_resolve_submit_view_subscribe_test() -> Nil {
+pub fn rich_text_ot_create_resolve_submit_view_subscribe_test() -> Nil {
   let sluice = start("shared-rich-text")
   let document_a = connect(sluice, "user-a")
   let document_b = connect(sluice, "user-b")
   sluice.settle(sluice)
 
-  let assert Ok(rich_text_a) = watershed_beam.create_rich_text(document_a)
-  let events = watershed_beam.subscribe_rich_text(rich_text_a)
-  let first = rich_text_delta("[{\"insert\":\"A\"}]")
-  watershed_beam.submit_rich_text(rich_text_a, first)
+  let assert Ok(rich_text_ot_a) = watershed_beam.create_rich_text_ot(document_a)
+  let events = watershed_beam.subscribe_rich_text_ot(rich_text_ot_a)
+  let first = rich_text_ot_delta("[{\"insert\":\"A\"}]")
+  watershed_beam.submit_rich_text_ot(rich_text_ot_a, first)
   let assert Ok(local_event) = process.receive(from: events, within: 100)
   local_event
-  |> expect.to_equal(rich_text_kernel.RichTextChanged(first, True))
-  watershed_beam.rich_text_view(rich_text_a)
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"A\"}]")))
+  |> expect.to_equal(rich_text_ot_kernel.RichTextOtChanged(first, True))
+  watershed_beam.rich_text_ot_view(rich_text_ot_a)
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"A\"}]")))
 
-  let handle = watershed_beam.rich_text_handle_of(rich_text_a)
+  let handle = watershed_beam.rich_text_ot_handle_of(rich_text_ot_a)
   watershed_beam.set(watershed_beam.root(document_a), "rich", handle)
   sluice.settle(sluice)
   watershed_beam.get(watershed_beam.root(document_b), "rich")
   |> expect.to_equal(Ok(handle))
-  let assert Ok(rich_text_b) =
-    watershed_beam.resolve_rich_text(document_b, handle)
-  watershed_beam.rich_text_view(rich_text_b)
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"A\"}]")))
+  let assert Ok(rich_text_ot_b) =
+    watershed_beam.resolve_rich_text_ot(document_b, handle)
+  watershed_beam.rich_text_ot_view(rich_text_ot_b)
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"A\"}]")))
 
-  watershed_beam.submit_rich_text(
-    rich_text_b,
-    rich_text_delta("[{\"retain\":1},{\"insert\":\"B\"}]"),
+  watershed_beam.submit_rich_text_ot(
+    rich_text_ot_b,
+    rich_text_ot_delta("[{\"retain\":1},{\"insert\":\"B\"}]"),
   )
   sluice.settle(sluice)
-  watershed_beam.rich_text_view(rich_text_a)
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"AB\"}]")))
-  watershed_beam.rich_text_view(rich_text_b)
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"AB\"}]")))
+  watershed_beam.rich_text_ot_view(rich_text_ot_a)
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"AB\"}]")))
+  watershed_beam.rich_text_ot_view(rich_text_ot_b)
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"AB\"}]")))
 }
 
 @target(erlang)
-pub fn typed_rich_text_field_set_resolve_and_ensure_test() -> Nil {
+pub fn typed_rich_text_ot_field_set_resolve_and_ensure_test() -> Nil {
   let sluice = start("typed-rich-text")
   let document_a = connect(sluice, "user-a")
   let document_b = connect(sluice, "user-b")
-  let field: schema.ChannelField(RichTextFields, schema.RichTextChannel) =
+  let field: schema.ChannelField(RichTextOtFields, schema.RichTextOtChannel) =
     schema.channel_field("rich")
-  let root_a: watershed_beam.TypedMap(RichTextFields) =
+  let root_a: watershed_beam.TypedMap(RichTextOtFields) =
     watershed_beam.root_typed(document_a)
-  let root_b: watershed_beam.TypedMap(RichTextFields) =
+  let root_b: watershed_beam.TypedMap(RichTextOtFields) =
     watershed_beam.root_typed(document_b)
   sluice.settle(sluice)
 
-  let assert Ok(rich_text_a) = watershed_beam.create_rich_text(document_a)
+  let assert Ok(rich_text_ot_a) = watershed_beam.create_rich_text_ot(document_a)
   let assert Ok(Nil) =
-    watershed_beam.set_rich_text_field(root_a, field, rich_text_a)
+    watershed_beam.set_rich_text_ot_field(root_a, field, rich_text_ot_a)
   sluice.settle(sluice)
-  let assert Ok(Some(rich_text_b)) =
-    watershed_beam.resolve_rich_text_field(document_b, root_b, field)
+  let assert Ok(Some(rich_text_ot_b)) =
+    watershed_beam.resolve_rich_text_ot_field(document_b, root_b, field)
 
-  watershed_beam.submit_rich_text(
-    rich_text_a,
-    rich_text_delta("[{\"insert\":\"typed\"}]"),
+  watershed_beam.submit_rich_text_ot(
+    rich_text_ot_a,
+    rich_text_ot_delta("[{\"insert\":\"typed\"}]"),
   )
   sluice.settle(sluice)
-  watershed_beam.rich_text_view(rich_text_b)
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"typed\"}]")))
+  watershed_beam.rich_text_ot_view(rich_text_ot_b)
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"typed\"}]")))
 
-  let empty_field: schema.ChannelField(RichTextFields, schema.RichTextChannel) =
-    schema.channel_field("ensured")
+  let empty_field: schema.ChannelField(
+    RichTextOtFields,
+    schema.RichTextOtChannel,
+  ) = schema.channel_field("ensured")
   let reply = process.new_subject()
   let _worker =
     process.spawn(fn() {
       process.send(
         reply,
-        watershed_beam.ensure_rich_text(document_b, root_b, empty_field),
+        watershed_beam.ensure_rich_text_ot(document_b, root_b, empty_field),
       )
     })
   let assert Ok(ensured) = settle_until(sluice, reply, 100)
   let assert Ok(Some(resolved)) =
-    watershed_beam.resolve_rich_text_field(document_b, root_b, empty_field)
-  watershed_beam.rich_text_view(ensured)
-  |> expect.to_equal(watershed_beam.rich_text_view(resolved))
+    watershed_beam.resolve_rich_text_ot_field(document_b, root_b, empty_field)
+  watershed_beam.rich_text_ot_view(ensured)
+  |> expect.to_equal(watershed_beam.rich_text_ot_view(resolved))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -6,12 +6,12 @@ import penlight/testing
 import simplifile
 import test_support/expect
 import watershed/json_ot.{type JsonValue, VObject}
-import watershed/rich_text
-import watershed/rich_text/utf16
+import watershed/rich_text_ot
+import watershed/rich_text_ot/utf16
 
-const fixture_directory = "test/fixtures/shared_rich_text"
+const fixture_directory = "test/fixtures/rich_text_ot"
 
-pub fn rich_text_fixture_test() -> Nil {
+pub fn rich_text_ot_fixture_test() -> Nil {
   let assert Ok(files) = simplifile.read_directory(fixture_directory)
   let files =
     files
@@ -30,66 +30,71 @@ pub fn rich_text_fixture_test() -> Nil {
 
 pub fn normalization_and_malformed_input_test() -> Nil {
   let assert Ok(delta) =
-    rich_text.parse_delta(
+    rich_text_ot.parse_delta(
       "[{\"delete\":1},{\"insert\":\"a\"},{\"delete\":2},{\"retain\":3}]",
     )
   encoded_delta(delta) |> expect.to_equal("[{\"insert\":\"a\"},{\"delete\":3}]")
-  rich_text.parse_delta("[{\"insert\":null}]")
+  rich_text_ot.parse_delta("[{\"insert\":null}]")
   |> expect.to_equal(
-    Error(rich_text.Malformed("operation 0", "null insert is invalid")),
+    Error(rich_text_ot.Malformed("operation 0", "null insert is invalid")),
   )
-  rich_text.parse_delta("[{\"retain\":0}]")
+  rich_text_ot.parse_delta("[{\"retain\":0}]")
   |> expect.to_equal(
-    Error(rich_text.Malformed(
+    Error(rich_text_ot.Malformed(
       "operation 0",
       "retain must be a positive integer",
     )),
   )
-  rich_text.parse_delta("[{\"insert\":\"x\",\"delete\":1}]")
+  rich_text_ot.parse_delta("[{\"insert\":\"x\",\"delete\":1}]")
   |> expect.to_equal(
-    Error(rich_text.Malformed("operation 0", "must have exactly one action key")),
+    Error(rich_text_ot.Malformed(
+      "operation 0",
+      "must have exactly one action key",
+    )),
   )
-  rich_text.parse_delta("[{\"insert\":\"x\",\"unknown\":true}]")
+  rich_text_ot.parse_delta("[{\"insert\":\"x\",\"unknown\":true}]")
   |> expect.to_equal(
-    Error(rich_text.Malformed("operation 0", "contains an unknown field")),
+    Error(rich_text_ot.Malformed("operation 0", "contains an unknown field")),
   )
 }
 
 pub fn compose_apply_invert_and_utf16_test() -> Nil {
   utf16.boundary("A😀B", 2) |> expect.to_equal(False)
-  let assert Ok(base) = rich_text.parse_document("[{\"insert\":\"A😀B\"}]")
+  let assert Ok(base) = rich_text_ot.parse_document("[{\"insert\":\"A😀B\"}]")
   let assert Ok(delta) =
-    rich_text.parse_delta("[{\"retain\":1},{\"insert\":\"x\"},{\"delete\":2}]")
-  let assert Ok(applied) = rich_text.apply(base, delta)
+    rich_text_ot.parse_delta(
+      "[{\"retain\":1},{\"insert\":\"x\"},{\"delete\":2}]",
+    )
+  let assert Ok(applied) = rich_text_ot.apply(base, delta)
   encoded_document(applied) |> expect.to_equal("[{\"insert\":\"AxB\"}]")
-  let assert Ok(inverse) = rich_text.invert(delta, base)
-  let assert Ok(restored) = rich_text.apply(applied, inverse)
+  let assert Ok(inverse) = rich_text_ot.invert(delta, base)
+  let assert Ok(restored) = rich_text_ot.apply(applied, inverse)
   restored |> expect.to_equal(base)
-  rich_text.parse_document("[{\"insert\":\"A😀B\"}]")
+  rich_text_ot.parse_document("[{\"insert\":\"A😀B\"}]")
   |> expect.to_equal(Ok(base))
   let assert Ok(split) =
-    rich_text.parse_delta("[{\"retain\":2},{\"delete\":1}]")
-  rich_text.apply(base, split)
-  |> expect.to_equal(Error(rich_text.InvalidBoundary(2)))
+    rich_text_ot.parse_delta("[{\"retain\":2},{\"delete\":1}]")
+  rich_text_ot.apply(base, split)
+  |> expect.to_equal(Error(rich_text_ot.InvalidBoundary(2)))
 }
 
 pub fn direct_algebra_surrogate_boundaries_are_checked_test() -> Nil {
-  let assert Ok(emoji) = rich_text.parse_delta("[{\"insert\":\"😀\"}]")
+  let assert Ok(emoji) = rich_text_ot.parse_delta("[{\"insert\":\"😀\"}]")
   let assert Ok(split) =
-    rich_text.parse_delta("[{\"retain\":1},{\"delete\":1}]")
+    rich_text_ot.parse_delta("[{\"retain\":1},{\"delete\":1}]")
 
   // Compose must split the left insert at this boundary, so it reports the
   // UTF-16 offset rather than leaking the iterator's old pattern-match panic.
-  rich_text.compose(emoji, split)
-  |> expect.to_equal(Error(rich_text.InvalidBoundary(1)))
+  rich_text_ot.compose(emoji, split)
+  |> expect.to_equal(Error(rich_text_ot.InvalidBoundary(1)))
 
-  let assert Ok(base) = rich_text.parse_document("[{\"insert\":\"😀\"}]")
-  rich_text.invert(split, base)
-  |> expect.to_equal(Error(rich_text.InvalidBoundary(1)))
+  let assert Ok(base) = rich_text_ot.parse_document("[{\"insert\":\"😀\"}]")
+  rich_text_ot.invert(split, base)
+  |> expect.to_equal(Error(rich_text_ot.InvalidBoundary(1)))
 
   // Transform itself does not split inserts in Quill's control flow, but its
   // public checked Result ensures any iterator split is typed rather than raw.
-  case rich_text.transform(split, emoji, rich_text.Left) {
+  case rich_text_ot.transform(split, emoji, rich_text_ot.Left) {
     Ok(_) -> Nil
     Error(error) ->
       panic as { "unexpected transform error: " <> string.inspect(error) }
@@ -101,38 +106,38 @@ pub fn delete_then_insert_cursor_and_selection_test() -> Nil {
   // operation order. The delete must leave `offset` unchanged so the cursor
   // and range collapse before later operations are considered.
   let assert Ok(delta) =
-    rich_text.parse_delta(
+    rich_text_ot.parse_delta(
       "[{\"delete\":5},{\"retain\":1},{\"insert\":\"abc\"}]",
     )
 
   // Local priority reaches the later insertion after the deletion.
-  rich_text.transform_position(delta, 6, True) |> expect.to_equal(Ok(4))
-  let assert Ok(cursor) = rich_text.selection(6, 0)
-  rich_text.transform_selection(delta, cursor, True)
-  |> expect.to_equal(Ok(rich_text.Selection(4, 0)))
+  rich_text_ot.transform_position(delta, 6, True) |> expect.to_equal(Ok(4))
+  let assert Ok(cursor) = rich_text_ot.selection(6, 0)
+  rich_text_ot.transform_selection(delta, cursor, True)
+  |> expect.to_equal(Ok(rich_text_ot.Selection(4, 0)))
 
   // Remote priority leaves the cursor at the retained boundary.
-  rich_text.transform_position(delta, 6, False) |> expect.to_equal(Ok(1))
-  rich_text.transform_selection(delta, cursor, False)
-  |> expect.to_equal(Ok(rich_text.Selection(1, 0)))
+  rich_text_ot.transform_position(delta, 6, False) |> expect.to_equal(Ok(1))
+  rich_text_ot.transform_selection(delta, cursor, False)
+  |> expect.to_equal(Ok(rich_text_ot.Selection(1, 0)))
 }
 
 pub fn same_position_side_and_selection_test() -> Nil {
-  let assert Ok(a) = rich_text.parse_delta("[{\"insert\":\"A\"}]")
-  let assert Ok(b) = rich_text.parse_delta("[{\"insert\":\"B\"}]")
-  let assert Ok(left) = rich_text.transform(a, b, rich_text.Left)
+  let assert Ok(a) = rich_text_ot.parse_delta("[{\"insert\":\"A\"}]")
+  let assert Ok(b) = rich_text_ot.parse_delta("[{\"insert\":\"B\"}]")
+  let assert Ok(left) = rich_text_ot.transform(a, b, rich_text_ot.Left)
   left
   |> encoded_delta
   |> expect.to_equal("[{\"retain\":1},{\"insert\":\"A\"}]")
-  let assert Ok(right) = rich_text.transform(a, b, rich_text.Right)
+  let assert Ok(right) = rich_text_ot.transform(a, b, rich_text_ot.Right)
   right
   |> encoded_delta
   |> expect.to_equal("[{\"insert\":\"A\"}]")
-  let assert Ok(composed) = rich_text.compose(a, b)
-  rich_text.transform_position(composed, 0, True) |> expect.to_equal(Ok(2))
-  let assert Ok(selection) = rich_text.selection(0, 0)
-  rich_text.transform_selection(composed, selection, True)
-  |> expect.to_equal(Ok(rich_text.Selection(2, 0)))
+  let assert Ok(composed) = rich_text_ot.compose(a, b)
+  rich_text_ot.transform_position(composed, 0, True) |> expect.to_equal(Ok(2))
+  let assert Ok(selection) = rich_text_ot.selection(0, 0)
+  rich_text_ot.transform_selection(composed, selection, True)
+  |> expect.to_equal(Ok(rich_text_ot.Selection(2, 0)))
 }
 
 fn replay_fixture(file: String) -> Nil {
@@ -141,8 +146,8 @@ fn replay_fixture(file: String) -> Nil {
   let base_json = required(root, "base")
   let deltas = object(required(root, "deltas"))
   let a_json = required(deltas, "a")
-  let assert Ok(base) = rich_text.document_from_json(base_json)
-  let assert Ok(a) = rich_text.delta_from_json(a_json)
+  let assert Ok(base) = rich_text_ot.document_from_json(base_json)
+  let assert Ok(a) = rich_text_ot.delta_from_json(a_json)
   expect_document(base, required(object(required(root, "normalized")), "base"))
   expect_delta(
     a,
@@ -152,38 +157,38 @@ fn replay_fixture(file: String) -> Nil {
     ),
   )
   let apply = object(required(root, "apply"))
-  let assert Ok(applied_a) = rich_text.apply(base, a)
+  let assert Ok(applied_a) = rich_text_ot.apply(base, a)
   expect_document(applied_a, required(apply, "a"))
   let inverse = object(required(root, "inverse"))
-  let assert Ok(inverse_a) = rich_text.invert(a, base)
+  let assert Ok(inverse_a) = rich_text_ot.invert(a, base)
   expect_delta(inverse_a, required(inverse, "a"))
   let composed = case get(deltas, "b") {
     Error(_) -> None
     Ok(b_json) -> {
-      let assert Ok(b) = rich_text.delta_from_json(b_json)
-      let assert Ok(applied_b) = rich_text.apply(base, b)
+      let assert Ok(b) = rich_text_ot.delta_from_json(b_json)
+      let assert Ok(applied_b) = rich_text_ot.apply(base, b)
       expect_document(applied_b, required(apply, "b"))
-      let assert Ok(composed) = rich_text.compose(a, b)
+      let assert Ok(composed) = rich_text_ot.compose(a, b)
       expect_delta(composed, required(root, "compose"))
-      let inverse_composed = case rich_text.invert(composed, base) {
+      let inverse_composed = case rich_text_ot.invert(composed, base) {
         Ok(value) -> value
         Error(error) ->
           panic as { "composed inverse failed: " <> string.inspect(error) }
       }
       expect_delta(inverse_composed, required(inverse, "compose"))
       let transform = object(required(root, "transform"))
-      let assert Ok(left) = rich_text.transform(a, b, rich_text.Left)
+      let assert Ok(left) = rich_text_ot.transform(a, b, rich_text_ot.Left)
       expect_delta(left, required(transform, "left"))
-      let assert Ok(right) = rich_text.transform(a, b, rich_text.Right)
+      let assert Ok(right) = rich_text_ot.transform(a, b, rich_text_ot.Right)
       expect_delta(right, required(transform, "right"))
-      let assert Ok(b_star) = rich_text.transform(b, a, rich_text.Right)
-      let assert Ok(after_a_then_b) = rich_text.apply(applied_a, b_star)
-      let assert Ok(a_star) = rich_text.transform(a, b, rich_text.Left)
-      let assert Ok(after_b_then_a) = rich_text.apply(applied_b, a_star)
+      let assert Ok(b_star) = rich_text_ot.transform(b, a, rich_text_ot.Right)
+      let assert Ok(after_a_then_b) = rich_text_ot.apply(applied_a, b_star)
+      let assert Ok(a_star) = rich_text_ot.transform(a, b, rich_text_ot.Left)
+      let assert Ok(after_b_then_a) = rich_text_ot.apply(applied_b, a_star)
       after_a_then_b |> expect.to_equal(after_b_then_a)
       case get(apply, "compose") {
         Ok(expected) -> {
-          let assert Ok(applied_composed) = rich_text.apply(base, composed)
+          let assert Ok(applied_composed) = rich_text_ot.apply(base, composed)
           expect_document(applied_composed, expected)
         }
         Error(_) -> Nil
@@ -194,22 +199,22 @@ fn replay_fixture(file: String) -> Nil {
   check_cursor_and_selection(root, a, composed)
 }
 
-fn expect_document(actual: rich_text.Document, expected: JsonValue) -> Nil {
-  let assert Ok(expected) = rich_text.document_from_json(expected)
+fn expect_document(actual: rich_text_ot.Document, expected: JsonValue) -> Nil {
+  let assert Ok(expected) = rich_text_ot.document_from_json(expected)
   actual |> encoded_document |> expect.to_equal(encoded_document(expected))
 }
 
-fn expect_delta(actual: rich_text.Delta, expected: JsonValue) -> Nil {
-  let assert Ok(expected) = rich_text.delta_from_json(expected)
+fn expect_delta(actual: rich_text_ot.Delta, expected: JsonValue) -> Nil {
+  let assert Ok(expected) = rich_text_ot.delta_from_json(expected)
   actual |> encoded_delta |> expect.to_equal(encoded_delta(expected))
 }
 
-fn encoded_document(document: rich_text.Document) -> String {
-  rich_text.document_to_json(document) |> json.to_string
+fn encoded_document(document: rich_text_ot.Document) -> String {
+  rich_text_ot.document_to_json(document) |> json.to_string
 }
 
-fn encoded_delta(delta: rich_text.Delta) -> String {
-  rich_text.delta_to_json(delta) |> json.to_string
+fn encoded_delta(delta: rich_text_ot.Delta) -> String {
+  rich_text_ot.delta_to_json(delta) |> json.to_string
 }
 
 fn required(fields: List(#(String, JsonValue)), key: String) -> JsonValue {
@@ -231,12 +236,12 @@ fn object(value: JsonValue) -> List(#(String, JsonValue)) {
 
 fn check_cursor_and_selection(
   root: List(#(String, JsonValue)),
-  a: rich_text.Delta,
-  composed: Option(rich_text.Delta),
+  a: rich_text_ot.Delta,
+  composed: Option(rich_text_ot.Delta),
 ) -> Nil {
   let cursor = object(required(root, "cursor"))
   let cursor_delta = through_delta(required(cursor, "through"), a, composed)
-  rich_text.transform_position(
+  rich_text_ot.transform_position(
     cursor_delta,
     integer(required(cursor, "index")),
     boolean(required(cursor, "isOwnOp")),
@@ -247,18 +252,18 @@ fn check_cursor_and_selection(
   let selection_delta =
     through_delta(required(selection, "through"), a, composed)
   let assert Ok(input) =
-    rich_text.selection(
+    rich_text_ot.selection(
       integer(required(selection, "index")),
       integer(required(selection, "length")),
     )
   let result = object(required(selection, "result"))
-  rich_text.transform_selection(
+  rich_text_ot.transform_selection(
     selection_delta,
     input,
     boolean(required(selection, "isOwnOp")),
   )
   |> expect.to_equal(
-    Ok(rich_text.Selection(
+    Ok(rich_text_ot.Selection(
       integer(required(result, "index")),
       integer(required(result, "length")),
     )),
@@ -267,9 +272,9 @@ fn check_cursor_and_selection(
 
 fn through_delta(
   through: JsonValue,
-  a: rich_text.Delta,
-  composed: Option(rich_text.Delta),
-) -> rich_text.Delta {
+  a: rich_text_ot.Delta,
+  composed: Option(rich_text_ot.Delta),
+) -> rich_text_ot.Delta {
   case through {
     json_ot.VString("a") -> a
     json_ot.VString("compose") -> {

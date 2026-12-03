@@ -18,7 +18,7 @@
 import gleam/list
 import gleam/string
 
-import watershed/rich_text/utf16
+import watershed/rich_text_ot/utf16
 
 /// The UTF-16 offset of the grapheme at `index`. This is where the browser
 /// must put a caret that the CRDT calls `index`.

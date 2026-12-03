@@ -10,10 +10,10 @@ const clients = [
 
 <section id="rt-demo" class="demo" aria-labelledby="rt-demo-title">
   <div class="demo-head" data-reveal="rise">
-    <h2 id="rt-demo-title">SharedRichText, live</h2>
+    <h2 id="rt-demo-title">RichTextOt, live</h2>
     <p>
       Three <code>watershed</code> documents share one
-      rich-text channel over the <code>rich_text_kernel</code>. It runs the
+      rich-text channel over the <code>rich_text_ot_kernel</code>. It runs the
       same single-op-in-flight client-transform protocol as the{" "}
       <a href="/json-ot">json_ot demo</a>, but over quill-delta's algebra:
       operations <em>retain</em>, <em>insert</em>, or <em>delete</em> spans of
@@ -152,7 +152,7 @@ const clients = [
   <noscript>
     <p class="demo-noscript">
       The live demo needs JavaScript: it runs the production client runtime,
-      the <code>rich_text_kernel</code>, and the in-memory <code>sluice</code>
+      the <code>rich_text_ot_kernel</code>, and the in-memory <code>sluice</code>
       as compiled JavaScript in your browser, plus Quill for the editor
       surface. The rest of the page works fine without it.
     </p>

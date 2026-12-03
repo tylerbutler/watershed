@@ -63,10 +63,10 @@ import watershed/summary_policy
 import watershed.{
   type Claims, type Document, type FifoWorkQueue, type GCounter, type GSet,
   type JsonOt, type LwwMap, type LwwRegister, type MvRegister, type OrMap,
-  type OrSet, type PactMap, type PnCounter, type RegisterMap, type Ripple,
-  type SequenceCrdt, type SharedCounter, type SharedDirectory, type SharedMap,
-  type SharedRichText, type TaskManager, type TextCrdt, type TwoPSet,
-  type TypedMap, type WatershedConfig, WatershedConfig,
+  type OrSet, type PactMap, type PnCounter, type RegisterMap, type RichTextOt,
+  type Ripple, type SequenceCrdt, type SharedCounter, type SharedDirectory,
+  type SharedMap, type TaskManager, type TextCrdt, type TwoPSet, type TypedMap,
+  type WatershedConfig, WatershedConfig,
 }
 import watershed/claim_outcome_js
 import watershed/claims_kernel
@@ -85,7 +85,7 @@ import watershed/or_set_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
 import watershed/register_map_kernel
-import watershed/rich_text_kernel
+import watershed/rich_text_ot_kernel
 import watershed/runtime
 import watershed/schema.{
   type ChannelField, type ChildField, type Field, type FieldChange,
@@ -571,16 +571,16 @@ pub fn subscribe_text_crdt_cancellable(
 }
 
 /// Subscribe to a rich text channel. `to_msg` receives every local and remote
-/// `rich_text_kernel.RichTextChanged` value, which carries the `Delta` that the
-/// kernel applied. Read the channel again with `watershed.rich_text_view` to
+/// `rich_text_ot_kernel.RichTextOtChanged` value, which carries the `Delta` that the
+/// kernel applied. Read the channel again with `watershed.rich_text_ot_view` to
 /// render it.
-pub fn subscribe_rich_text(
-  rich_text: SharedRichText,
-  to_msg to_msg: fn(rich_text_kernel.RichTextEvent) -> msg,
+pub fn subscribe_rich_text_ot(
+  rich_text_ot: RichTextOt,
+  to_msg to_msg: fn(rich_text_ot_kernel.RichTextOtEvent) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
   let _ =
-    watershed.subscribe_rich_text(rich_text, fn(event) {
+    watershed.subscribe_rich_text_ot(rich_text_ot, fn(event) {
       queue_microtask(fn() { dispatch(to_msg(event)) })
     })
   Nil
@@ -911,14 +911,14 @@ pub fn ensure_text_crdt(
 
 /// Make sure that a rich text channel exists under `field`. If none exists, the
 /// effect creates one with an empty document.
-pub fn ensure_rich_text(
+pub fn ensure_rich_text_ot(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RichTextChannel),
-  to_msg to_msg: fn(Result(SharedRichText, String)) -> msg,
+  field: ChannelField(s, schema.RichTextOtChannel),
+  to_msg to_msg: fn(Result(RichTextOt, String)) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
-  watershed.ensure_rich_text(document, typed_map, field, fn(result) {
+  watershed.ensure_rich_text_ot(document, typed_map, field, fn(result) {
     queue_microtask(fn() { dispatch(to_msg(result)) })
   })
 }

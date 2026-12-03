@@ -96,7 +96,7 @@ pub const channel_type_directory = "directory"
 
 pub const channel_type_sequence_crdt = "sequenceCrdt"
 
-pub const channel_type_rich_text = "richText"
+pub const channel_type_rich_text_ot = "richTextOt"
 
 pub const channel_type_text_crdt = "textCrdt"
 

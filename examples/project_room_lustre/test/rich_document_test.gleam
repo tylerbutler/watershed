@@ -5,7 +5,7 @@ import gleeunit/should
 
 import watershed
 import watershed/component
-import watershed/rich_text
+import watershed/rich_text_ot
 import watershed/sluice_js
 import watershed/transport_js
 
@@ -54,12 +54,12 @@ fn start(
   running
 }
 
-fn insert(text: String) -> rich_text.Delta {
+fn insert(text: String) -> rich_text_ot.Delta {
   let assert Ok(delta) =
-    rich_text.delta_insert_text(
-      rich_text.empty_delta(),
+    rich_text_ot.delta_insert_text(
+      rich_text_ot.empty_delta(),
       text,
-      rich_text.attributes([]),
+      rich_text_ot.attributes([]),
     )
   delta
 }
@@ -95,17 +95,17 @@ pub fn config_rejects_a_non_string_title_test() -> Nil {
   |> should.be_true
 }
 
-pub fn initialize_attaches_rich_text_to_detached_subtree_test() -> Nil {
+pub fn initialize_attaches_rich_text_ot_to_detached_subtree_test() -> Nil {
   let #(_sluice, document) = document("rich-document-initialize")
   let subtree = new_subtree(document)
 
   rich_document.initialize(document, subtree) |> should.equal(Ok(Nil))
 
   let assert Ok(handle) = watershed.get(subtree, "document")
-  let assert Ok(channel) = watershed.resolve_rich_text(document, handle)
-  watershed.rich_text_handle_of(channel) |> should.equal(handle)
-  let assert Ok(contents) = watershed.rich_text_view(channel)
-  rich_text.document_to_json(contents)
+  let assert Ok(channel) = watershed.resolve_rich_text_ot(document, handle)
+  watershed.rich_text_ot_handle_of(channel) |> should.equal(handle)
+  let assert Ok(contents) = watershed.rich_text_ot_view(channel)
+  rich_text_ot.document_to_json(contents)
   |> json.to_string
   |> should.equal("[{\"insert\":\"\\n\"}]")
 }
@@ -113,8 +113,8 @@ pub fn initialize_attaches_rich_text_to_detached_subtree_test() -> Nil {
 pub fn start_adopts_existing_document_handle_test() -> Nil {
   let #(_sluice, document) = document("rich-document-existing")
   let subtree = new_subtree(document)
-  let assert Ok(existing) = watershed.create_rich_text(document)
-  watershed.set(subtree, "document", watershed.rich_text_handle_of(existing))
+  let assert Ok(existing) = watershed.create_rich_text_ot(document)
+  watershed.set(subtree, "document", watershed.rich_text_ot_handle_of(existing))
 
   let running =
     start(
@@ -125,8 +125,8 @@ pub fn start_adopts_existing_document_handle_test() -> Nil {
       rich_document.Config(title: "Project brief"),
     )
 
-  watershed.rich_text_handle_of(rich_document.channel(running))
-  |> should.equal(watershed.rich_text_handle_of(existing))
+  watershed.rich_text_ot_handle_of(rich_document.channel(running))
+  |> should.equal(watershed.rich_text_ot_handle_of(existing))
   rich_document.stop(running) |> should.equal(Ok(Nil))
 }
 
@@ -143,7 +143,8 @@ pub fn start_is_idempotent_test() -> Nil {
       invalidations(),
       rich_document.Config(title: "Project brief"),
     )
-  let first_handle = watershed.rich_text_handle_of(rich_document.channel(first))
+  let first_handle =
+    watershed.rich_text_ot_handle_of(rich_document.channel(first))
   let second =
     start(
       document,
@@ -154,14 +155,14 @@ pub fn start_is_idempotent_test() -> Nil {
     )
   let assert Ok(subtree_handle) = watershed.get(subtree, "document")
 
-  watershed.rich_text_handle_of(rich_document.channel(first))
+  watershed.rich_text_ot_handle_of(rich_document.channel(first))
   |> should.equal(first_handle)
-  watershed.rich_text_handle_of(rich_document.channel(second))
+  watershed.rich_text_ot_handle_of(rich_document.channel(second))
   |> should.equal(first_handle)
   subtree_handle |> should.equal(first_handle)
   let assert Ok(contents) =
-    watershed.rich_text_view(rich_document.channel(second))
-  rich_text.document_to_json(contents)
+    watershed.rich_text_ot_view(rich_document.channel(second))
+  rich_text_ot.document_to_json(contents)
   |> json.to_string
   |> should.equal("[{\"insert\":\"\\n\"}]")
   rich_document.stop(first) |> should.equal(Ok(Nil))
@@ -181,16 +182,20 @@ pub fn replacing_document_field_rebinds_and_unsubscribes_old_channel_test() -> N
       rich_document.Config(title: "Project brief"),
     )
   let old_channel = rich_document.channel(running)
-  let assert Ok(replacement) = watershed.create_rich_text(document)
+  let assert Ok(replacement) = watershed.create_rich_text_ot(document)
 
-  watershed.set(subtree, "document", watershed.rich_text_handle_of(replacement))
+  watershed.set(
+    subtree,
+    "document",
+    watershed.rich_text_ot_handle_of(replacement),
+  )
 
-  watershed.rich_text_handle_of(rich_document.channel(running))
-  |> should.equal(watershed.rich_text_handle_of(replacement))
+  watershed.rich_text_ot_handle_of(rich_document.channel(running))
+  |> should.equal(watershed.rich_text_ot_handle_of(replacement))
   let after_rebind = transport_js.get_cell(counter)
-  watershed.submit_rich_text(old_channel, insert("old"))
+  watershed.submit_rich_text_ot(old_channel, insert("old"))
   transport_js.get_cell(counter) |> should.equal(after_rebind)
-  watershed.submit_rich_text(replacement, insert("new"))
+  watershed.submit_rich_text_ot(replacement, insert("new"))
   transport_js.get_cell(counter) |> should.equal(after_rebind + 1)
   rich_document.stop(running) |> should.equal(Ok(Nil))
 }
@@ -207,7 +212,7 @@ pub fn channel_edits_emit_no_output_and_publish_emits_component_event_test() -> 
       rich_document.Config(title: "Project brief"),
     )
 
-  watershed.submit_rich_text(rich_document.channel(running), insert("Draft"))
+  watershed.submit_rich_text_ot(rich_document.channel(running), insert("Draft"))
   transport_js.get_cell(counter) |> should.equal(1)
 
   let assert #(running, [event]) = rich_document.publish(running)
@@ -244,9 +249,13 @@ pub fn stop_unsubscribes_channel_and_subtree_test() -> Nil {
   rich_document.stop(running) |> should.equal(Ok(Nil))
   let after_stop = transport_js.get_cell(counter)
 
-  watershed.submit_rich_text(channel, insert("stopped"))
-  let assert Ok(replacement) = watershed.create_rich_text(document)
-  watershed.set(subtree, "document", watershed.rich_text_handle_of(replacement))
+  watershed.submit_rich_text_ot(channel, insert("stopped"))
+  let assert Ok(replacement) = watershed.create_rich_text_ot(document)
+  watershed.set(
+    subtree,
+    "document",
+    watershed.rich_text_ot_handle_of(replacement),
+  )
 
   transport_js.get_cell(counter) |> should.equal(after_stop)
 }

@@ -1,8 +1,8 @@
 {
-  "name": "shared-rich-text-oracle",
+  "name": "rich-text-ot-oracle",
   "version": "1.0.0",
   "private": true,
-  "description": "Generator for SharedRichText behavioral oracle fixtures",
+  "description": "Generator for RichTextOt behavioral oracle fixtures",
   "scripts": {
     "generate": "node generate.js",
     "test": "node generate.js --check"

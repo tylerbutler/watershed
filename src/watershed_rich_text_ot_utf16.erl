@@ -1,4 +1,4 @@
--module(watershed_rich_text_utf16).
+-module(watershed_rich_text_ot_utf16).
 -export([length/1, valid/1, boundary/2, slice/3]).
 
 length(Value) -> count(unicode:characters_to_list(Value)).

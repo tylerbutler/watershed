@@ -116,8 +116,8 @@ pub fn fifo_work_queue_channel_field_test() -> Nil {
   schema.channel_field_key(jobs) |> expect.to_equal("jobs")
 }
 
-pub fn rich_text_channel_field_test() -> Nil {
-  let body: schema.ChannelField(Player, schema.RichTextChannel) =
+pub fn rich_text_ot_channel_field_test() -> Nil {
+  let body: schema.ChannelField(Player, schema.RichTextOtChannel) =
     schema.channel_field("body")
   schema.channel_field_key(body) |> expect.to_equal("body")
 }

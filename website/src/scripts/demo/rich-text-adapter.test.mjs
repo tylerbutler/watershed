@@ -1,9 +1,9 @@
-// Focused unit tests for the Quill-compatible SharedRichText adapter, using
+// Focused unit tests for the Quill-compatible RichTextOt adapter, using
 // a fake Quill-like editor and Node's built-in test runner. No test
 // framework or Quill dependency required: `node --test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRichTextAdapter } from "./rich-text-adapter.js";
+import { createRichTextOtAdapter } from "./rich-text-adapter.js";
 
 /** Minimal structural stand-in for a Quill instance. */
 function createFakeEditor() {
@@ -60,7 +60,7 @@ function makeConfig(overrides = {}) {
   const localSelections = [];
   const peerRenders = [];
   const transformSelection = overrides.transformSelection ?? createFakeTransform();
-  const adapter = createRichTextAdapter({
+  const adapter = createRichTextOtAdapter({
     editor,
     submitChange: (delta) => submitted.push(delta),
     onLocalSelection: (selection) => localSelections.push(selection),
@@ -100,7 +100,7 @@ test("remote apply uses editor.updateContents with source exactly 'api'", () => 
   assert.equal(appliedDelta, delta);
 });
 
-test("local RichTextChanged events are ignored for editor application", () => {
+test("local RichTextOtChanged events are ignored for editor application", () => {
   const { editor, adapter } = makeConfig();
   adapter.applyChange({ delta: { ops: [{ insert: "echo" }] }, local: true });
   assert.equal(editor.calls.updateContents.length, 0);
@@ -368,7 +368,7 @@ test("caller-owned inputs are not mutated", () => {
 });
 
 test("transformSelection contract: wrapper reorders args and unwraps a generated-style Result", () => {
-  // Stand-in for the generated `rich_text.transform_selection(delta,
+  // Stand-in for the generated `rich_text_ot.transform_selection(delta,
   // selection, is_own_operation) -> Result(Selection, Error)` FFI export: Gleam's
   // argument order (delta first), returning a tagged Ok/Error rather than a
   // plain Selection.

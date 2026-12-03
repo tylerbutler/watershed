@@ -5,7 +5,7 @@ const Delta = require('quill-delta');
 const { type } = require('rich-text');
 
 const repoRoot = path.resolve(__dirname, '../..');
-const fixtureDir = path.join(repoRoot, 'test/fixtures/shared_rich_text');
+const fixtureDir = path.join(repoRoot, 'test/fixtures/rich_text_ot');
 
 function D(build) {
   const delta = new Delta();
@@ -290,8 +290,8 @@ const check = process.argv.includes('--check');
 
 if (check) {
   validateFixtures();
-  console.log(`validated ${scenarios.length} SharedRichText fixtures`);
+  console.log(`validated ${scenarios.length} RichTextOt fixtures`);
 } else {
   writeFixtures();
-  console.log(`wrote ${scenarios.length} SharedRichText fixtures`);
+  console.log(`wrote ${scenarios.length} RichTextOt fixtures`);
 }

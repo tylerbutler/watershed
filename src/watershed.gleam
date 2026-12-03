@@ -115,9 +115,9 @@ import watershed/pn_counter_kernel
 @target(javascript)
 import watershed/register_map_kernel.{type ReadPolicy, Atomic}
 @target(javascript)
-import watershed/rich_text
+import watershed/rich_text_ot
 @target(javascript)
-import watershed/rich_text_kernel
+import watershed/rich_text_ot_kernel
 @target(javascript)
 import watershed/runtime
 @target(javascript)
@@ -294,8 +294,8 @@ pub opaque type JsonOt {
 }
 
 @target(javascript)
-pub opaque type SharedRichText {
-  SharedRichText(runtime: runtime.Runtime, address: String)
+pub opaque type RichTextOt {
+  RichTextOt(runtime: runtime.Runtime, address: String)
 }
 
 @target(javascript)
@@ -1489,28 +1489,28 @@ pub fn resolve_json_ot_field(
 }
 
 @target(javascript)
-/// Store a handle to `rich_text` under a typed channel field.
-pub fn set_rich_text_field(
+/// Store a handle to `rich_text_ot` under a typed channel field.
+pub fn set_rich_text_ot_field(
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RichTextChannel),
-  rich_text: SharedRichText,
+  field: ChannelField(s, schema.RichTextOtChannel),
+  rich_text_ot: RichTextOt,
 ) -> Result(Nil, String) {
   put_channel_field(
     typed_map,
     field,
-    rich_text.runtime,
-    rich_text_handle_of(rich_text),
+    rich_text_ot.runtime,
+    rich_text_ot_handle_of(rich_text_ot),
   )
 }
 
 @target(javascript)
 /// Resolve the rich-text channel referenced by a typed channel field.
-pub fn resolve_rich_text_field(
+pub fn resolve_rich_text_ot_field(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RichTextChannel),
-) -> Result(Option(SharedRichText), String) {
-  get_channel_field(document, typed_map, field, resolve_rich_text)
+  field: ChannelField(s, schema.RichTextOtChannel),
+) -> Result(Option(RichTextOt), String) {
+  get_channel_field(document, typed_map, field, resolve_rich_text_ot)
 }
 
 @target(javascript)
@@ -2020,21 +2020,21 @@ pub fn ensure_json_ot(
 @target(javascript)
 /// Make sure that a rich-text channel exists under `field`. If none exists,
 /// the function creates one.
-pub fn ensure_rich_text(
+pub fn ensure_rich_text_ot(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.RichTextChannel),
-  done: fn(Result(SharedRichText, String)) -> Nil,
+  field: ChannelField(s, schema.RichTextOtChannel),
+  done: fn(Result(RichTextOt, String)) -> Nil,
 ) -> Nil {
   ensure_channel(
     document,
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use rich_text <- result.try(create_rich_text(document))
-      set_rich_text_field(typed_map, field, rich_text)
+      use rich_text_ot <- result.try(create_rich_text_ot(document))
+      set_rich_text_ot_field(typed_map, field, rich_text_ot)
     },
-    fn() { resolve_rich_text_field(document, typed_map, field) },
+    fn() { resolve_rich_text_ot_field(document, typed_map, field) },
     done,
   )
 }
@@ -2246,7 +2246,7 @@ pub fn subscribe_counter(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -2390,7 +2390,7 @@ pub fn subscribe_or_map(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -2470,7 +2470,7 @@ pub fn subscribe_or_set(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -2598,7 +2598,7 @@ pub fn subscribe_sequence_crdt(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -2779,7 +2779,7 @@ pub fn subscribe_text_crdt(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -2886,7 +2886,7 @@ pub fn subscribe_register_map(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -2973,7 +2973,7 @@ pub fn subscribe_claims(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3074,7 +3074,7 @@ pub fn subscribe_task_manager(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3160,7 +3160,7 @@ pub fn subscribe_pn_counter(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3241,7 +3241,7 @@ pub fn subscribe_g_counter(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3374,7 +3374,7 @@ pub fn subscribe_lww_map(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3464,7 +3464,7 @@ pub fn subscribe_lww_register(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3560,7 +3560,7 @@ pub fn subscribe_pact_map(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3761,7 +3761,7 @@ pub fn subscribe_fifo_work_queue(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3843,7 +3843,7 @@ pub fn subscribe_json_ot(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3856,65 +3856,73 @@ pub fn subscribe_json_ot(
 @target(javascript)
 /// Create a new rich-text channel. The detached lifecycle is the same as for
 /// `create_map`. The channel is local only, until a caller stores its handle,
-/// from `rich_text_handle_of`, into an attached container.
-pub fn create_rich_text(
+/// from `rich_text_ot_handle_of`, into an attached container.
+pub fn create_rich_text_ot(
   document: Document(root),
-) -> Result(SharedRichText, String) {
-  runtime.create_rich_text(document.runtime)
+) -> Result(RichTextOt, String) {
+  runtime.create_rich_text_ot(document.runtime)
   |> result.map(fn(address) {
-    SharedRichText(runtime: document.runtime, address: address)
+    RichTextOt(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
-/// The Fluid handle marker that references `rich_text`. Store it as a value in a
+/// The Fluid handle marker that references `rich_text_ot`. Store it as a value in a
 /// map. See `handle_of`.
-pub fn rich_text_handle_of(rich_text: SharedRichText) -> Json {
-  handle.encode_handle(rich_text.address)
+pub fn rich_text_ot_handle_of(rich_text_ot: RichTextOt) -> Json {
+  handle.encode_handle(rich_text_ot.address)
 }
 
 @target(javascript)
 /// Resolve a handle to rich text. Return an error for a different channel type.
 /// A caller can retry after an unresolved handle error.
-pub fn resolve_rich_text(
+pub fn resolve_rich_text_ot(
   document: Document(root),
   value: Json,
-) -> Result(SharedRichText, String) {
-  runtime.resolve_typed_handle(document.runtime, value, channel.RichTextChannel)
+) -> Result(RichTextOt, String) {
+  runtime.resolve_typed_handle(
+    document.runtime,
+    value,
+    channel.RichTextOtChannel,
+  )
   |> result.map(fn(address) {
-    SharedRichText(runtime: document.runtime, address: address)
+    RichTextOt(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
 /// Submit a rich-text delta to the channel, optimistically.
-pub fn submit_rich_text(
-  rich_text: SharedRichText,
-  delta: rich_text.Delta,
+pub fn submit_rich_text_ot(
+  rich_text_ot: RichTextOt,
+  delta: rich_text_ot.Delta,
 ) -> Nil {
-  runtime.submit_rich_text(rich_text.runtime, rich_text.address, delta)
+  runtime.submit_rich_text_ot(rich_text_ot.runtime, rich_text_ot.address, delta)
 }
 
 @target(javascript)
 /// The current optimistic rich-text document of the channel. The result is
 /// `Error(Nil)` when the address does not name a rich-text channel.
-pub fn rich_text_view(
-  rich_text: SharedRichText,
-) -> Result(rich_text.Document, Nil) {
-  runtime.rich_text_view(rich_text.runtime, rich_text.address)
+pub fn rich_text_ot_view(
+  rich_text_ot: RichTextOt,
+) -> Result(rich_text_ot.Document, Nil) {
+  runtime.rich_text_ot_view(rich_text_ot.runtime, rich_text_ot.address)
 }
 
 @target(javascript)
 /// Register a callback for every local change and remote change to this
 /// rich-text channel.
-pub fn subscribe_rich_text(
-  rich_text: SharedRichText,
-  handler: fn(rich_text_kernel.RichTextEvent) -> Nil,
+pub fn subscribe_rich_text_ot(
+  rich_text_ot: RichTextOt,
+  handler: fn(rich_text_ot_kernel.RichTextOtEvent) -> Nil,
 ) -> SubscriptionToken {
-  use event <- subscribe_narrowed(rich_text.runtime, rich_text.address, handler)
+  use event <- subscribe_narrowed(
+    rich_text_ot.runtime,
+    rich_text_ot.address,
+    handler,
+  )
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
-    channel.RichTextEvent(inner) -> Some(inner)
+    channel.RichTextOtEvent(inner) -> Some(inner)
     channel.MapEvent(_)
     | channel.CounterEvent(_)
     | channel.PnCounterEvent(_)
@@ -4016,7 +4024,7 @@ pub fn subscribe_g_set(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -4111,7 +4119,7 @@ pub fn subscribe_two_p_set(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -4291,7 +4299,7 @@ pub fn subscribe_directory(
     | channel.JsonOtEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -4613,7 +4621,7 @@ pub fn subscribe(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -4671,7 +4679,7 @@ fn field_change(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -4837,7 +4845,7 @@ pub fn subscribe_mv_register(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)

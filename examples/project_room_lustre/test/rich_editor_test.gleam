@@ -4,8 +4,8 @@ import gleeunit/should
 import lustre/effect
 
 import watershed
-import watershed/rich_text
-import watershed/rich_text_kernel
+import watershed/rich_text_ot
+import watershed/rich_text_ot_kernel
 import watershed/sluice_js
 import watershed/transport_js
 
@@ -17,20 +17,20 @@ fn fake_editor(on_update: fn() -> Nil) -> rich_editor.Editor
 @external(javascript, "./rich_editor_test_ffi.mjs", "editorDestroyed")
 fn editor_destroyed(editor: rich_editor.Editor) -> Bool
 
-fn channel(name: String) -> watershed.SharedRichText {
+fn channel(name: String) -> watershed.RichTextOt {
   let sluice = sluice_js.start(tenant: "default", document: name)
   let document = sluice_js.connect(sluice, "user-a")
   sluice_js.settle(sluice)
-  let assert Ok(channel) = watershed.create_rich_text(document)
+  let assert Ok(channel) = watershed.create_rich_text_ot(document)
   channel
 }
 
-fn delta(text: String) -> rich_text.Delta {
+fn delta(text: String) -> rich_text_ot.Delta {
   let assert Ok(delta) =
-    rich_text.delta_insert_text(
-      rich_text.empty_delta(),
+    rich_text_ot.delta_insert_text(
+      rich_text_ot.empty_delta(),
       text,
-      rich_text.attributes([]),
+      rich_text_ot.attributes([]),
     )
   delta
 }
@@ -60,7 +60,7 @@ pub fn remote_editor_work_runs_in_an_effect_test() -> Nil {
   let #(_model, remote) =
     rich_editor.update(
       model,
-      rich_editor.ChannelChanged(rich_text_kernel.RichTextChanged(
+      rich_editor.ChannelChanged(rich_text_ot_kernel.RichTextOtChanged(
         delta("remote"),
         False,
       )),

@@ -55,9 +55,9 @@ import watershed/or_set_kernel.{type OrSetOperation}
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel.{type PnCounterOperation}
 import watershed/register_map_kernel.{type WriteOperation, Write}
-import watershed/rich_text
-import watershed/rich_text_kernel.{
-  type RichTextWireOperation, RichTextWireOperation,
+import watershed/rich_text_ot
+import watershed/rich_text_ot_kernel.{
+  type RichTextOtWireOperation, RichTextOtWireOperation,
 }
 import watershed/sequence_crdt_kernel.{type SequenceCrdtOperation}
 import watershed/task_manager_kernel.{type TaskManagerOperation}
@@ -538,8 +538,8 @@ pub fn encode_channel_operation(
       Ok(encode_fifo_work_queue_operation(operation))
     channel.SequenceCrdtOperation(operation) ->
       Ok(encode_sequence_crdt_operation(operation))
-    channel.RichTextOperation(operation) ->
-      Ok(encode_rich_text_operation(operation))
+    channel.RichTextOtOperation(operation) ->
+      Ok(encode_rich_text_ot_operation(operation))
     channel.TextCrdtOperation(operation) ->
       Ok(encode_text_crdt_operation(operation))
   }
@@ -616,8 +616,11 @@ pub fn channel_operation_decoder(
         sequence_crdt_operation_decoder()
         |> decode.map(channel.SequenceCrdtOperation),
       )
-    channel.RichTextChannel ->
-      Ok(rich_text_operation_decoder() |> decode.map(channel.RichTextOperation))
+    channel.RichTextOtChannel ->
+      Ok(
+        rich_text_ot_operation_decoder()
+        |> decode.map(channel.RichTextOtOperation),
+      )
     channel.TextCrdtChannel ->
       Ok(text_crdt_operation_decoder() |> decode.map(channel.TextCrdtOperation))
   }
@@ -1230,10 +1233,12 @@ pub fn encode_json_ot_operation(operation: JsonOtWireOperation) -> Json {
 /// Encode a rich-text operation envelope. It contains the reference sequence
 /// number that the delta was written against, and the canonical Quill Delta
 /// JSON array of that delta.
-pub fn encode_rich_text_operation(operation: RichTextWireOperation) -> Json {
+pub fn encode_rich_text_ot_operation(
+  operation: RichTextOtWireOperation,
+) -> Json {
   json.object([
     #("refSeq", json.int(operation.reference_sequence_number)),
-    #("delta", rich_text.delta_to_json(operation.delta)),
+    #("delta", rich_text_ot.delta_to_json(operation.delta)),
   ])
 }
 
@@ -1980,17 +1985,17 @@ pub fn json_ot_operation_decoder() -> Decoder(JsonOtWireOperation) {
 /// decode as a correct Quill Delta, which is an array of insert, delete, and
 /// retain operations. A malformed delta fails the whole decode. The decoder
 /// does not drop the operation.
-pub fn rich_text_operation_decoder() -> Decoder(RichTextWireOperation) {
+pub fn rich_text_ot_operation_decoder() -> Decoder(RichTextOtWireOperation) {
   use reference_sequence_number <- decode.field("refSeq", decode.int)
-  use delta <- decode.field("delta", rich_text_delta_decoder())
-  decode.success(RichTextWireOperation(reference_sequence_number, delta))
+  use delta <- decode.field("delta", rich_text_ot_delta_decoder())
+  decode.success(RichTextOtWireOperation(reference_sequence_number, delta))
 }
 
-fn rich_text_delta_decoder() -> Decoder(rich_text.Delta) {
+fn rich_text_ot_delta_decoder() -> Decoder(rich_text_ot.Delta) {
   use raw <- decode.then(json_ot.decoder())
-  case rich_text.delta_from_json(raw) {
+  case rich_text_ot.delta_from_json(raw) {
     Ok(delta) -> decode.success(delta)
-    Error(_) -> decode.failure(rich_text.empty_delta(), "RichTextDelta")
+    Error(_) -> decode.failure(rich_text_ot.empty_delta(), "RichTextOtDelta")
   }
 }
 

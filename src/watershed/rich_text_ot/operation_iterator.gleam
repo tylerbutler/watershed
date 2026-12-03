@@ -3,8 +3,8 @@
 import gleam/int
 import gleam/result
 import watershed/json_ot.{type JsonValue}
-import watershed/rich_text/attribute_map.{type Attributes}
-import watershed/rich_text/utf16
+import watershed/rich_text_ot/attribute_map.{type Attributes}
+import watershed/rich_text_ot/utf16
 
 pub type Operation {
   InsertText(String, Attributes)

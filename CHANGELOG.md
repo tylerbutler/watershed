@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Breaking:** Rename `SharedRichText` to `RichTextOt`. Use `rich_text_ot`
+  and the `*_rich_text_ot` APIs. The `richTextOt` channel tag replaces
+  `richText`, so old clients and saved rich-text channels are not compatible.
+
 - **Breaking:** Rename `SharedSequence` to `SequenceCrdt` and `SharedText` to
   `TextCrdt`. Use `sequence_crdt_*` and `text_crdt_*` for their operations.
   The new `sequenceCrdt` and `textCrdt` channel and operation tags are not

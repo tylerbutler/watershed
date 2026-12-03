@@ -53,8 +53,8 @@ import watershed/or_set_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
 import watershed/register_map_kernel
-import watershed/rich_text
-import watershed/rich_text_kernel
+import watershed/rich_text_ot
+import watershed/rich_text_ot_kernel
 import watershed/sequence_crdt_kernel
 import watershed/summary_policy.{type Policy}
 import watershed/task_manager_kernel
@@ -9810,52 +9810,70 @@ pub fn json_ot_view(
 /// sends one delta immediately, and it buffers each later delta until
 /// `collect_released_operations` takes the promoted outbound operation of the
 /// kernel.
-pub fn submit_rich_text(
+pub fn submit_rich_text_ot(
   core: Core,
   address: String,
-  delta: rich_text.Delta,
+  delta: rich_text_ot.Delta,
 ) -> Result(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  case locate_rich_text(core, address) {
+  case locate_rich_text_ot(core, address) {
     Error(core_error) -> Error(core_error)
     Ok(Detached(kernel)) ->
       case
-        rich_text_kernel.submit(kernel, delta, core.last_seen_sequence_number)
+        rich_text_ot_kernel.submit(
+          kernel,
+          delta,
+          core.last_seen_sequence_number,
+        )
       {
         Ok(#(kernel, _wire, events)) ->
           Ok(
             #(
-              put_detached_channel(core, address, channel.RichTextState(kernel)),
-              tag_rich_text_events(address, events),
+              put_detached_channel(
+                core,
+                address,
+                channel.RichTextOtState(kernel),
+              ),
+              tag_rich_text_ot_events(address, events),
               [],
             ),
           )
-        Error(error) -> Error(AckMismatch(rich_text_kernel_error_detail(error)))
+        Error(error) ->
+          Error(AckMismatch(rich_text_ot_kernel_error_detail(error)))
       }
     Ok(Attached(kernel)) ->
       case
-        rich_text_kernel.submit(kernel, delta, core.last_seen_sequence_number)
+        rich_text_ot_kernel.submit(
+          kernel,
+          delta,
+          core.last_seen_sequence_number,
+        )
       {
         Ok(#(kernel, Some(wire), events)) ->
           stamp_attached(
             core,
             address,
-            channel.RichTextState(kernel),
-            tag_rich_text_events(address, events),
-            channel.RichTextOperation(wire),
+            channel.RichTextOtState(kernel),
+            tag_rich_text_ot_events(address, events),
+            channel.RichTextOtOperation(wire),
             channel.NoMeta,
           )
         Ok(#(kernel, None, events)) ->
           Ok(
             #(
-              put_attached_channel(core, address, channel.RichTextState(kernel)),
-              tag_rich_text_events(address, events),
+              put_attached_channel(
+                core,
+                address,
+                channel.RichTextOtState(kernel),
+              ),
+              tag_rich_text_ot_events(address, events),
               [],
             ),
           )
-        Error(error) -> Error(AckMismatch(rich_text_kernel_error_detail(error)))
+        Error(error) ->
+          Error(AckMismatch(rich_text_ot_kernel_error_detail(error)))
       }
   }
 }
@@ -9863,13 +9881,13 @@ pub fn submit_rich_text(
 /// The current optimistic rich-text document of the channel. The result is
 /// `Error(Nil)` when the address does not name a rich-text channel, and when the core
 /// cannot compute the view.
-pub fn rich_text_view(
+pub fn rich_text_ot_view(
   core: Core,
   address: String,
-) -> Result(rich_text.Document, Nil) {
+) -> Result(rich_text_ot.Document, Nil) {
   case find_channel(core, address) {
-    Ok(channel.RichTextState(kernel)) ->
-      rich_text_kernel.view(kernel) |> result.replace_error(Nil)
+    Ok(channel.RichTextOtState(kernel)) ->
+      rich_text_ot_kernel.view(kernel) |> result.replace_error(Nil)
     Ok(_) | Error(Nil) -> Error(Nil)
   }
 }
@@ -9886,18 +9904,19 @@ fn json_ot_kernel_error_detail(error: json_ot_kernel.KernelError) -> String {
   }
 }
 
-fn rich_text_kernel_error_detail(
-  error: rich_text_kernel.KernelError,
+fn rich_text_ot_kernel_error_detail(
+  error: rich_text_ot_kernel.KernelError,
 ) -> String {
   case error {
-    rich_text_kernel.UnexpectedAck(detail) -> detail
-    rich_text_kernel.RichTextFailure(algebra) ->
+    rich_text_ot_kernel.UnexpectedAck(detail) -> detail
+    rich_text_ot_kernel.RichTextOtFailure(algebra) ->
       case algebra {
-        rich_text.Malformed(component, reason) ->
-          "rich-text malformed " <> component <> ": " <> reason
-        rich_text.InvalidApply(reason) -> "rich-text invalid apply: " <> reason
-        rich_text.InvalidBoundary(offset) ->
-          "rich-text invalid boundary at offset " <> int.to_string(offset)
+        rich_text_ot.Malformed(component, reason) ->
+          "RichTextOt malformed " <> component <> ": " <> reason
+        rich_text_ot.InvalidApply(reason) ->
+          "RichTextOt invalid apply: " <> reason
+        rich_text_ot.InvalidBoundary(offset) ->
+          "RichTextOt invalid boundary at offset " <> int.to_string(offset)
       }
   }
 }
@@ -11219,18 +11238,18 @@ fn locate_json_ot(
   }
 }
 
-fn locate_rich_text(
+fn locate_rich_text_ot(
   core: Core,
   address: String,
-) -> Result(Located(rich_text_kernel.RichTextState), CoreError) {
+) -> Result(Located(rich_text_ot_kernel.RichTextOtState), CoreError) {
   use located <- result.try(locate_channel(core, address))
   case located {
-    Detached(channel.RichTextState(kernel)) -> Ok(Detached(kernel))
-    Attached(channel.RichTextState(kernel)) -> Ok(Attached(kernel))
+    Detached(channel.RichTextOtState(kernel)) -> Ok(Detached(kernel))
+    Attached(channel.RichTextOtState(kernel)) -> Ok(Attached(kernel))
     Detached(other) | Attached(other) ->
       Error(WrongChannelType(
         address,
-        expected: channel.RichTextChannel,
+        expected: channel.RichTextOtChannel,
         actual: channel.channel_type(other),
       ))
   }
@@ -12274,11 +12293,11 @@ fn tag_json_ot_events(
   list.map(events, fn(event) { #(address, channel.JsonOtEvent(event)) })
 }
 
-fn tag_rich_text_events(
+fn tag_rich_text_ot_events(
   address: String,
-  events: List(rich_text_kernel.RichTextEvent),
+  events: List(rich_text_ot_kernel.RichTextOtEvent),
 ) -> List(#(String, ChannelEvent)) {
-  list.map(events, fn(event) { #(address, channel.RichTextEvent(event)) })
+  list.map(events, fn(event) { #(address, channel.RichTextOtEvent(event)) })
 }
 
 fn tag_fifo_work_queue_events(

@@ -1,26 +1,26 @@
-// Live SharedRichText convergence demo: three real Quill editors share one
-// rich_text (Quill-Delta-shaped OT) document, driven through the in-memory
+// Live RichTextOt convergence demo: three real Quill editors share one
+// rich_text_ot (Quill-Delta-shaped OT) document, driven through the in-memory
 // sluice (see ./demo/sluice-rig.ts for the shared orchestration) exactly like
-// ../json-ot-demo.ts. rich_text is the *other* single-op-in-flight OT kernel —
+// ../json-ot-demo.ts. rich_text_ot is the *other* single-op-in-flight OT kernel —
 // same client-transform protocol as json_ot, but its algebra is quill-delta's
 // retain/insert/delete + attribute patches + embeds, addressed by UTF-16 code
 // unit, not a JSON path. This file only bridges watershed's public JS facade
-// and the generated `rich_text` codec to a real Quill instance through the
+// and the generated `rich_text_ot` codec to a real Quill instance through the
 // approved ./demo/rich-text-adapter.js; it never reimplements OT or transform.
 //
 // Everything DDS-shaped goes through `watershed` — create/resolve, submit,
-// view, subscribe, and the handle round-trip. `rich_text` is imported for its
+// view, subscribe, and the handle round-trip. `rich_text_ot` is imported for its
 // delta/selection codec only, which is public API in the same sense
 // `watershed/json_ot` is: the facade's own signatures are written in its types
-// (`submit_rich_text(delta: rich_text.Delta)`).
+// (`submit_rich_text_ot(delta: rich_text_ot.Delta)`).
 //
 // Each editor:
 //   - submits only user-sourced Quill deltas, decoded through the generated
-//     `rich_text` codec (`parse_delta`) and routed through
-//     `watershed.submit_rich_text` via the shared rig's `submit` (so pending
+//     `rich_text_ot` codec (`parse_delta`) and routed through
+//     `watershed.submit_rich_text_ot` via the shared rig's `submit` (so pending
 //     markers, op log, and convergence status all come from the same place
 //     every other rig demo uses);
-//   - applies remote deltas incrementally via `watershed.subscribe_rich_text`,
+//   - applies remote deltas incrementally via `watershed.subscribe_rich_text_ot`,
 //     which narrows the channel's event stream to rich-text changes — no
 //     polling of the full document after an edit, only on setup/reset;
 //   - keeps Quill's native History (undo/redo) scoped to user edits only
@@ -34,12 +34,12 @@
 //     exercises the identical adapter reconciliation semantics the real
 //     ripple transport would. That broadcaster is synchronous (same-page,
 //     no simulated latency) and always races ahead of the rig's
-//     latency-modelled op delivery, so a remote RichTextChanged's author
+//     latency-modelled op delivery, so a remote RichTextOtChanged's author
 //     entry is already post-edit by the time it lands here; `applyChange`
 //     is called with `authorSelectionAlreadyApplied: true` so the adapter
 //     leaves that one cached entry alone instead of double-shifting it.
 import { watershed } from "./demo/generated-runtime.ts";
-import { richText } from "./demo/generated-runtime.ts";
+import { richTextOt } from "./demo/generated-runtime.ts";
 import { json } from "./demo/generated-runtime.ts";
 import {
   createSluiceRig,
@@ -56,10 +56,10 @@ import {
 import { settleNetwork } from "./demo/sluice-runtime.ts";
 import { withLegacyGeneratedDocument } from "./demo/legacy-generated-document.ts";
 import {
-  createRichTextAdapter,
-  type RichTextAdapter,
+  createRichTextOtAdapter,
+  type RichTextOtAdapter,
   type PeerSelectionEntry,
-  type RichTextSelection,
+  type RichTextOtSelection,
 } from "./demo/rich-text-adapter.js";
 
 import Quill from "quill";
@@ -68,42 +68,42 @@ import QuillCursors from "quill-cursors";
 
 Quill.register("modules/cursors", QuillCursors);
 
-// ── Quill delta <-> generated rich_text codec ───────────────────────────────
+// ── Quill delta <-> generated rich_text_ot codec ───────────────────────────────
 // The generated codec's `delta_from_json`/`delta_to_json` (de)serialize a
 // *bare* array of ops (`[{...}, ...]`), matching every `test/fixtures/
-// shared_rich_text/*.json` fixture's `base`/`deltas.*` shape — not Quill's
+// rich_text_ot/*.json` fixture's `base`/`deltas.*` shape — not Quill's
 // own `{ops: [...]}` wrapper. Quill's own `Delta` constructor happens to
 // accept a bare op array directly (`new Delta(opsArray)`), so the bare array
 // is exactly what both `updateContents`/`setContents` and this codec want.
 type QuillOp = Record<string, unknown>;
-type GleamDelta = ResultValue<ReturnType<typeof richText.parse_delta>>;
-type RichTextDocument = ResultValue<
-  ReturnType<typeof watershed.rich_text_view>
+type GleamDelta = ResultValue<ReturnType<typeof richTextOt.parse_delta>>;
+type RichTextOtDocument = ResultValue<
+  ReturnType<typeof watershed.rich_text_ot_view>
 >;
-type SharedRichText = ResultValue<
-  ReturnType<typeof watershed.create_rich_text>
+type RichTextOt = ResultValue<
+  ReturnType<typeof watershed.create_rich_text_ot>
 >;
 
 /** Decode a Quill Delta's `.ops` (or a bare op array) through the generated
  * codec, or `null` on a decode `Error` (logged, never thrown/swallowed). */
 function decodeDelta(ops: QuillOp[], context: string): GleamDelta | null {
-  const parsed = richText.parse_delta(JSON.stringify(ops));
+  const parsed = richTextOt.parse_delta(JSON.stringify(ops));
   const value = resultValue(parsed);
   if (value !== null) return value;
   console.error(
-    `watershed rich-text demo: could not decode ${context} as a rich_text delta`,
+    `watershed rich-text demo: could not decode ${context} as a rich_text_ot delta`,
     resultError(parsed),
   );
   return null;
 }
 
 function deltaToOps(delta: GleamDelta): QuillOp[] {
-  return JSON.parse(json.to_string(richText.delta_to_json(delta))) as QuillOp[];
+  return JSON.parse(json.to_string(richTextOt.delta_to_json(delta))) as QuillOp[];
 }
 
-function documentToOps(document: RichTextDocument): QuillOp[] {
+function documentToOps(document: RichTextOtDocument): QuillOp[] {
   return JSON.parse(
-    json.to_string(richText.document_to_json(document)),
+    json.to_string(richTextOt.document_to_json(document)),
   ) as QuillOp[];
 }
 
@@ -123,24 +123,24 @@ function opsOf(delta: unknown): QuillOp[] {
 /**
  * The adapter's `TransformSelection` callback: reorders args to
  * `(selection, delta, isOwnOperation)`, calls the generated
- * `rich_text.transform_selection(delta, selection, isOwnOperation)`, and
+ * `rich_text_ot.transform_selection(delta, selection, isOwnOperation)`, and
  * unwraps its `Result(Selection, Error)` — falling back to the
  * untransformed selection and logging on `Error` rather than ever passing
  * the `Result` wrapper through as a selection.
  */
 function transformSelection(
-  selection: RichTextSelection,
+  selection: RichTextOtSelection,
   delta: unknown,
   isOwnOperation: boolean,
-): RichTextSelection {
+): RichTextOtSelection {
   const gleamDelta = decodeDelta(opsOf(delta), "a peer-selection delta");
   if (gleamDelta == null) return selection;
   const length = Math.max(0, selection.length);
   const gleamSelection = resultValue(
-    richText.selection(Math.max(0, selection.index), length),
+    richTextOt.selection(Math.max(0, selection.index), length),
   );
   if (gleamSelection === null) return selection;
-  const transformed = richText.transform_selection(
+  const transformed = richTextOt.transform_selection(
     gleamDelta,
     gleamSelection,
     isOwnOperation,
@@ -148,8 +148,8 @@ function transformSelection(
   if (isOk(transformed)) {
     const out = transformed[0];
     return {
-      index: richText.selection_index(out),
-      length: richText.selection_length(out),
+      index: richTextOt.selection_index(out),
+      length: richTextOt.selection_length(out),
     };
   } else {
     console.error(
@@ -218,19 +218,19 @@ const IMAGE_DATA_URI =
       "</svg>",
   );
 
-function h(client: RigClient): SharedRichText {
-  return client.handle as SharedRichText;
+function h(client: RigClient): RichTextOt {
+  return client.handle as RichTextOt;
 }
 
 interface ClientUI {
   quill: InstanceType<typeof Quill>;
-  adapter: RichTextAdapter;
+  adapter: RichTextOtAdapter;
   cursors: QuillCursors;
   knownCursors: Set<string>;
 }
 
-function optimisticDocument(client: RigClient): RichTextDocument | null {
-  return resultValue(watershed.rich_text_view(h(client)));
+function optimisticDocument(client: RigClient): RichTextOtDocument | null {
+  return resultValue(watershed.rich_text_ot_view(h(client)));
 }
 
 // ── Peer-selection roster: an isolated in-page broadcaster ──────────────────
@@ -241,8 +241,8 @@ function optimisticDocument(client: RigClient): RichTextDocument | null {
 // call — it just delivers synchronously, in-page, instead of over a document
 // channel.
 function createRoster(clientIds: string[]) {
-  const state: Record<string, RichTextSelection | null> = {};
-  const adapters: Record<string, RichTextAdapter> = {};
+  const state: Record<string, RichTextOtSelection | null> = {};
+  const adapters: Record<string, RichTextOtAdapter> = {};
   for (const id of clientIds) state[id] = null;
 
   function snapshotFor(excludeId: string): PeerSelectionEntry[] {
@@ -257,10 +257,10 @@ function createRoster(clientIds: string[]) {
   }
 
   return {
-    register(id: string, adapter: RichTextAdapter) {
+    register(id: string, adapter: RichTextOtAdapter) {
       adapters[id] = adapter;
     },
-    publish(id: string, selection: RichTextSelection | null) {
+    publish(id: string, selection: RichTextOtSelection | null) {
       state[id] = selection;
       for (const otherId of clientIds) {
         if (otherId === id) continue;
@@ -305,9 +305,9 @@ export function initRichTextDemo() {
     });
     const cursors = quill.getModule("cursors") as QuillCursors;
 
-    const adapter = createRichTextAdapter({
+    const adapter = createRichTextOtAdapter({
       editor:
-        quill as Parameters<typeof createRichTextAdapter>[0]["editor"],
+        quill as Parameters<typeof createRichTextOtAdapter>[0]["editor"],
       submitChange: (delta) => {
         const ops = opsOf(delta);
         const gleamDelta = decodeDelta(ops, `${client.id}'s local edit`);
@@ -316,7 +316,7 @@ export function initRichTextDemo() {
         rig?.submit(
           client,
           "richtext",
-          () => watershed.submit_rich_text(rt, gleamDelta),
+          () => watershed.submit_rich_text_ot(rt, gleamDelta),
           describeOps(ops),
         );
       },
@@ -393,10 +393,10 @@ export function initRichTextDemo() {
     clientUi.cursors.clearCursors();
   }
 
-  function seedInto(rt: SharedRichText) {
+  function seedInto(rt: RichTextOt) {
     const seed = decodeDelta(BASELINE_OPS, "the baseline seed");
     if (seed == null) return;
-    watershed.submit_rich_text(rt, seed);
+    watershed.submit_rich_text_ot(rt, seed);
   }
 
   function render(client: RigClient) {
@@ -413,7 +413,7 @@ export function initRichTextDemo() {
     }
   }
 
-  function canonicalOf(_client: RigClient, doc: RichTextDocument): string {
+  function canonicalOf(_client: RigClient, doc: RichTextOtDocument): string {
     const text = documentToOps(doc)
       .map((op) => (typeof op.insert === "string" ? op.insert : op.insert !== undefined ? "▣" : ""))
       .join("")
@@ -439,21 +439,21 @@ export function initRichTextDemo() {
 
       const a = clients["a"];
       const rtA = expectOk(
-        withLegacyGeneratedDocument(a.doc, watershed.create_rich_text),
-        "rich-text channel creation failed",
+        withLegacyGeneratedDocument(a.doc, watershed.create_rich_text_ot),
+        "RichTextOt channel creation failed",
       );
       seedInto(rtA);
       watershed.set(
         withLegacyGeneratedDocument(a.doc, watershed.root),
         DOC_KEY,
-        watershed.rich_text_handle_of(rtA),
+        watershed.rich_text_ot_handle_of(rtA),
       );
       a.handle = rtA;
       settleNetwork(server);
 
       for (const id of CLIENT_IDS) {
         const client = clients[id];
-        let rt: SharedRichText;
+        let rt: RichTextOt;
         if (id === "a") {
           rt = rtA;
         } else {
@@ -462,21 +462,21 @@ export function initRichTextDemo() {
               withLegacyGeneratedDocument(client.doc, watershed.root),
               DOC_KEY,
             ),
-            "rich-text handle lookup failed",
+            "RichTextOt handle lookup failed",
           );
           rt = expectOk(
             withLegacyGeneratedDocument(
               client.doc,
-              watershed.resolve_rich_text,
+              watershed.resolve_rich_text_ot,
               stored,
             ),
-            "rich-text channel resolve failed",
+            "RichTextOt channel resolve failed",
           );
           client.handle = rt;
         }
         // The facade narrows the channel's event stream for us, so there is no
         // `instanceof` tag to test and no wrapper to unpack.
-        watershed.subscribe_rich_text(rt, (changed) => {
+        watershed.subscribe_rich_text_ot(rt, (changed) => {
           const ops = deltaToOps(changed.delta);
           ui(client).adapter.applyChange({
             delta: ops,
@@ -487,7 +487,7 @@ export function initRichTextDemo() {
             // recomputes it — including right after that client's own
             // local edit — while the corresponding op still travels the
             // rig's simulated network latency. So by the time that op
-            // lands here as a remote RichTextChanged, every peer's cache
+            // lands here as a remote RichTextOtChanged, every peer's cache
             // already holds the author's *post-edit* selection, not their
             // pre-edit one. Transforming it again through this same delta
             // (the adapter's default contract) would double-shift it; tell
@@ -503,7 +503,7 @@ export function initRichTextDemo() {
     render,
     canonical: (client) => {
       const doc = optimisticDocument(client);
-      return doc == null ? "" : json.to_string(richText.document_to_json(doc));
+      return doc == null ? "" : json.to_string(richTextOt.document_to_json(doc));
     },
   });
   if (!rig) return;

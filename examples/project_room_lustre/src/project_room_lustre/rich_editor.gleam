@@ -4,15 +4,15 @@ import gleam/option.{type Option, None, Some}
 import lustre/effect.{type Effect}
 
 import watershed
-import watershed/rich_text
-import watershed/rich_text_kernel
+import watershed/rich_text_ot
+import watershed/rich_text_ot_kernel
 import watershed/transport_js
 
 pub type Editor
 
 pub opaque type Model {
   Model(
-    channel: watershed.SharedRichText,
+    channel: watershed.RichTextOt,
     editor: transport_js.Cell(Option(Editor)),
     subscription: transport_js.Cell(Option(watershed.SubscriptionToken)),
     stopped: transport_js.Cell(Bool),
@@ -22,7 +22,7 @@ pub opaque type Model {
 
 pub type Msg {
   Mounted(Editor)
-  ChannelChanged(rich_text_kernel.RichTextEvent)
+  ChannelChanged(rich_text_ot_kernel.RichTextOtEvent)
   MountFailed(String)
 }
 
@@ -46,7 +46,7 @@ fn queue(action: fn() -> Nil) -> Nil
 
 pub fn init(
   element_id: String,
-  channel: watershed.SharedRichText,
+  channel: watershed.RichTextOt,
 ) -> #(Model, Effect(Msg)) {
   let model =
     Model(
@@ -74,11 +74,11 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
           transport_js.set_cell(model.editor, Some(editor))
           #(model, effect.none())
         }
-        ChannelChanged(rich_text_kernel.RichTextChanged(_, True)) -> #(
+        ChannelChanged(rich_text_ot_kernel.RichTextOtChanged(_, True)) -> #(
           model,
           effect.none(),
         )
-        ChannelChanged(rich_text_kernel.RichTextChanged(delta, False)) -> #(
+        ChannelChanged(rich_text_ot_kernel.RichTextOtChanged(delta, False)) -> #(
           model,
           apply_remote_effect(model, delta_json(delta)),
         )
@@ -90,7 +90,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
   }
 }
 
-pub fn channel(model: Model) -> watershed.SharedRichText {
+pub fn channel(model: Model) -> watershed.RichTextOt {
   model.channel
 }
 
@@ -126,13 +126,13 @@ fn mount_effect(model: Model, element_id: String) -> Effect(Msg) {
   case transport_js.get_cell(model.stopped) {
     True -> Nil
     False ->
-      case watershed.rich_text_view(model.channel) {
-        Error(_) -> dispatch(MountFailed("rich-text channel is unavailable"))
+      case watershed.rich_text_ot_view(model.channel) {
+        Error(_) -> dispatch(MountFailed("RichTextOt channel is unavailable"))
         Ok(document) -> {
           let subscription =
-            watershed.subscribe_rich_text(model.channel, fn(event) {
+            watershed.subscribe_rich_text_ot(model.channel, fn(event) {
               case event, transport_js.get_cell(model.stopped) {
-                rich_text_kernel.RichTextChanged(_, True), _ -> Nil
+                rich_text_ot_kernel.RichTextOtChanged(_, True), _ -> Nil
                 _, True -> Nil
                 _, False ->
                   queue(fn() {
@@ -153,9 +153,9 @@ fn mount_effect(model: Model, element_id: String) -> Effect(Msg) {
                 case transport_js.get_cell(model.stopped) {
                   True -> Nil
                   False ->
-                    case rich_text.parse_delta(raw_delta) {
+                    case rich_text_ot.parse_delta(raw_delta) {
                       Ok(delta) ->
-                        watershed.submit_rich_text(model.channel, delta)
+                        watershed.submit_rich_text_ot(model.channel, delta)
                       Error(_) ->
                         dispatch(MountFailed(
                           "rich editor rejected a user delta",
@@ -221,10 +221,10 @@ fn cleanup_effect(model: Model) -> Effect(Msg) {
   }
 }
 
-fn delta_json(delta: rich_text.Delta) -> String {
-  delta |> rich_text.delta_to_json |> json.to_string
+fn delta_json(delta: rich_text_ot.Delta) -> String {
+  delta |> rich_text_ot.delta_to_json |> json.to_string
 }
 
-fn document_json(document: rich_text.Document) -> String {
-  document |> rich_text.document_to_json |> json.to_string
+fn document_json(document: rich_text_ot.Document) -> String {
+  document |> rich_text_ot.document_to_json |> json.to_string
 }

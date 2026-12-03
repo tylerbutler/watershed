@@ -1,8 +1,8 @@
 // Reusable bridge between a Quill-compatible editor and Watershed's
-// SharedRichText callbacks. This module is dependency-free (no Quill import)
+// RichTextOt callbacks. This module is dependency-free (no Quill import)
 // so it can be unit-tested with a fake editor and Node's built-in test runner.
 // The rich-text demo wires an actual Quill instance plus the generated
-// `rich_text`/`rich_text_kernel` bindings through the injected callbacks below.
+// `rich_text_ot`/`rich_text_ot_kernel` bindings through the injected callbacks below.
 //
 // The adapter never hard-codes a generated Gleam module path: conversion,
 // submission, and transform behaviour all arrive as plain functions in
@@ -11,7 +11,7 @@
 
 /**
  * A normalized cursor/selection range, independent of Quill's `Range` class.
- * @typedef {Object} RichTextSelection
+ * @typedef {Object} RichTextOtSelection
  * @property {number} index
  * @property {number} length
  */
@@ -29,16 +29,16 @@
  * entries for display.
  * @typedef {Object} PeerSelectionEntry
  * @property {string|number} id
- * @property {RichTextSelection|null} selection
+ * @property {RichTextOtSelection|null} selection
  * @property {string} [name]
  * @property {string} [color]
  */
 
 /**
- * The caller passes a RichText change event with these fields
- * (e.g. from `rich_text_kernel.RichTextChanged`), without coupling this
+ * The caller passes a RichTextOt change event with these fields
+ * (e.g. from `rich_text_ot_kernel.RichTextOtChanged`), without coupling this
  * module to that generated type.
- * @typedef {Object} RichTextChangeEvent
+ * @typedef {Object} RichTextOtChangeEvent
  * @property {unknown} delta - Quill-style delta (e.g. `{ops: [...]}`).
  * @property {boolean} local - `true` for the optimistic echo of our own
  *   submitted edit; `false` for a genuine remote change.
@@ -77,7 +77,7 @@
 
 /**
  * Pure selection-transform callback. This is **not** the generated
- * `rich_text.transform_selection` FFI export itself — that Gleam function
+ * `rich_text_ot.transform_selection` FFI export itself — that Gleam function
  * has signature `transform_selection(delta, selection, is_own_operation) ->
  * Result(Selection, Error)`, a different argument order and a wrapped
  * result. Callers must supply a thin integration wrapper around it that:
@@ -88,23 +88,23 @@
  *   2. Unwraps the returned `Result(Selection, Error)`, surfacing or
  *      falling back explicitly on `Error` (e.g. log and return the
  *      untransformed `selection`, or rethrow) — never pass the `Result`
- *      wrapper itself through as if it were a `RichTextSelection`.
+ *      wrapper itself through as if it were a `RichTextOtSelection`.
  *
  * Must not mutate `selection` or `delta`.
  *
  * @callback TransformSelection
- * @param {RichTextSelection} selection
+ * @param {RichTextOtSelection} selection
  * @param {unknown} delta
  * @param {boolean} isOwnOperation
- * @returns {RichTextSelection}
+ * @returns {RichTextOtSelection}
  */
 
 /**
- * @typedef {Object} RichTextAdapterConfig
+ * @typedef {Object} RichTextOtAdapterConfig
  * @property {QuillLikeEditor} editor
  * @property {(delta: unknown) => void} submitChange - Forward a
  *   user-originated delta to Watershed (e.g. a kernel's `change`/`submit`).
- * @property {(selection: RichTextSelection|null) => void} onLocalSelection -
+ * @property {(selection: RichTextOtSelection|null) => void} onLocalSelection -
  *   Publish the local user's normalized selection (e.g. into presence).
  * @property {(peers: ReadonlyArray<PeerSelectionEntry>) => void} onPeerSelections -
  *   Render the current peer-selection roster. Called with an immutable
@@ -115,8 +115,8 @@
  */
 
 /**
- * @typedef {Object} RichTextAdapter
- * @property {(event: RichTextChangeEvent) => void} applyChange
+ * @typedef {Object} RichTextOtAdapter
+ * @property {(event: RichTextOtChangeEvent) => void} applyChange
  * @property {(peers: Iterable<PeerSelectionEntry>) => void} replacePeerSelections
  * @property {(documentDelta: unknown) => void} loadDocument
  * @property {() => void} destroy
@@ -143,7 +143,7 @@ function canonicalId(id) {
   return typeof id === "number" ? String(id) : id;
 }
 
-/** @param {RichTextSelection|null|undefined} selection */
+/** @param {RichTextOtSelection|null|undefined} selection */
 function cloneSelection(selection) {
   if (selection == null) return null;
   return { index: selection.index, length: selection.length };
@@ -155,12 +155,12 @@ function clonePeerEntry(entry) {
 }
 
 /**
- * @param {RichTextAdapterConfig} config
- * @returns {RichTextAdapter}
+ * @param {RichTextOtAdapterConfig} config
+ * @returns {RichTextOtAdapter}
  */
-export function createRichTextAdapter(config) {
+export function createRichTextOtAdapter(config) {
   if (!config || typeof config !== "object") {
-    throw new TypeError("createRichTextAdapter requires a config object");
+    throw new TypeError("createRichTextOtAdapter requires a config object");
   }
   const {
     editor,
@@ -178,7 +178,7 @@ export function createRichTextAdapter(config) {
     ["transformSelection", transformSelection],
   ]) {
     if (value == null) {
-      throw new TypeError(`createRichTextAdapter requires config.${key}`);
+      throw new TypeError(`createRichTextOtAdapter requires config.${key}`);
     }
   }
 
@@ -209,7 +209,7 @@ export function createRichTextAdapter(config) {
    * cached peer ids via `canonicalId`, so numeric and string forms of the
    * same id (e.g. `1` and `"1"`) match.
    *
-   * `skipAuthorTransform` — see `RichTextChangeEvent.authorSelectionAlreadyApplied`
+   * `skipAuthorTransform` — see `RichTextOtChangeEvent.authorSelectionAlreadyApplied`
    * — leaves `ownAuthorId`'s cached entry untouched instead of transforming
    * it, when the caller's own presence path has already delivered that
    * peer's post-edit selection ahead of `delta`. Every other cached peer is
@@ -279,7 +279,7 @@ export function createRichTextAdapter(config) {
   editor.on("selection-change", handleSelectionChange);
 
   return {
-    /** @param {RichTextChangeEvent} event */
+    /** @param {RichTextOtChangeEvent} event */
     applyChange(event) {
       if (destroyed) return;
       const { delta, local, author, authorSelectionAlreadyApplied } = event;

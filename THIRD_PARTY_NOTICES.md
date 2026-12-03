@@ -5,20 +5,20 @@ upstream JavaScript packages whose documented behavior watershed's Gleam
 kernels are a **checked, mechanical port of** (no upstream source files are
 copied or vendored into this repository; each port is reimplemented in Gleam
 and validated against the upstream package as a behavioral oracle — see
-`tools/shared-rich-text-oracle`). Their license notices are reproduced below
+`tools/rich-text-ot-oracle`). Their license notices are reproduced below
 as required by their licenses.
 
-## rich-text (`SharedRichText`)
+## rich-text (`RichTextOt`)
 
 - **Package:** [`rich-text@4.1.0`](https://www.npmjs.com/package/rich-text/v/4.1.0)
 - **Repository:** <https://github.com/ottypes/rich-text>
 - **Commit (the published 4.1.0 package's `gitHead`):**
   `b53cd97690804e544370423ce27c6d852abb2c7f`
 - **License:** MIT
-- **Derived modules:** `src/watershed/rich_text.gleam`,
-  `src/watershed/rich_text_kernel.gleam`,
-  `src/watershed/rich_text/attribute_map.gleam`,
-  `src/watershed/rich_text/operation_iterator.gleam` (the Delta apply/compose/
+- **Derived modules:** `src/watershed/rich_text_ot.gleam`,
+  `src/watershed/rich_text_ot_kernel.gleam`,
+  `src/watershed/rich_text_ot/attribute_map.gleam`,
+  `src/watershed/rich_text_ot/operation_iterator.gleam` (the Delta apply/compose/
   transform/invert algebra and its `type`/attribute-map/operation-iterator
   support code)
 
@@ -46,14 +46,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## quill-delta (`SharedRichText`)
+## quill-delta (`RichTextOt`)
 
 - **Package:** [`quill-delta@4.2.1`](https://www.npmjs.com/package/quill-delta/v/4.2.1)
 - **Repository:** <https://github.com/quilljs/delta>
 - **Commit (the published 4.2.1 package's `gitHead`):**
   `06ca777f67905ea6533272b2f88189ee06bb4197`
 - **License:** MIT
-- **Derived modules:** `src/watershed/rich_text.gleam` (the `Delta` document
+- **Derived modules:** `src/watershed/rich_text_ot.gleam` (the `Delta` document
   model: `insert`/`retain`/`delete` op normalization, `length`, `compose`,
   `transform`, `invert`, and `transformPosition`/`transformCursor`-equivalent
   selection transforms), which `rich-text@4.1.0` composes on top of

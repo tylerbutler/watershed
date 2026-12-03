@@ -3048,7 +3048,7 @@ pub fn subscribe_pn_counter(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3081,7 +3081,7 @@ pub fn subscribe_or_map(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3114,7 +3114,7 @@ pub fn subscribe_or_set(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3147,7 +3147,7 @@ pub fn subscribe_g_set(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3180,7 +3180,7 @@ pub fn subscribe_two_p_set(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3213,7 +3213,7 @@ pub fn subscribe_sequence_crdt(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3247,7 +3247,7 @@ pub fn subscribe_text_crdt(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3471,7 +3471,7 @@ pub fn subscribe_mv_register(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3540,7 +3540,7 @@ pub fn subscribe_lww_register(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3642,7 +3642,7 @@ pub fn subscribe_lww_map(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3687,7 +3687,7 @@ pub fn g_counter_value(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> 0
   }
@@ -3720,7 +3720,7 @@ pub fn subscribe_g_counter(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.SequenceCrdtEvent(_)
-    | channel.RichTextEvent(_)
+    | channel.RichTextOtEvent(_)
     | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3780,7 +3780,7 @@ pub fn pn_counter_value(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> 0
   }
@@ -3907,7 +3907,7 @@ pub fn or_map_value(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> Error(Nil)
   }
@@ -3961,7 +3961,7 @@ pub fn or_map_entries(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
@@ -4011,7 +4011,7 @@ pub fn or_set_contains(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> False
   }
@@ -4042,7 +4042,7 @@ pub fn or_set_values(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
@@ -4084,7 +4084,7 @@ pub fn g_set_contains(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> False
   }
@@ -4115,7 +4115,7 @@ pub fn g_set_values(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
@@ -4165,7 +4165,7 @@ pub fn two_p_set_contains(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> False
   }
@@ -4196,7 +4196,7 @@ pub fn two_p_set_values(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
@@ -4264,7 +4264,7 @@ pub fn sequence_crdt_values(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
@@ -4334,7 +4334,7 @@ pub fn text_crdt_value(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TreeState(_) -> ""
   }
 }
@@ -4366,7 +4366,7 @@ pub fn text_crdt_length(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.SequenceCrdtState(_)
-    | channel.RichTextState(_)
+    | channel.RichTextOtState(_)
     | channel.TreeState(_) -> 0
   }
 }

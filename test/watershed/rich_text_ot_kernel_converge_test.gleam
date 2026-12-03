@@ -7,22 +7,22 @@ import watershed/fuzz/kernel_fuzz
 import watershed/json_ot.{VBool, VObject, VString}
 import watershed/json_ot_gen.{type Random}
 import watershed/ot_client
-import watershed/rich_text
-import watershed/rich_text_kernel.{
-  type RichTextState, type RichTextWireOperation,
+import watershed/rich_text_ot
+import watershed/rich_text_ot_kernel.{
+  type RichTextOtState, type RichTextOtWireOperation,
 } as kernel
 
 const client_count = 3
 
 type Entry {
-  Entry(sequence_number: Int, author: Int, wire: RichTextWireOperation)
+  Entry(sequence_number: Int, author: Int, wire: RichTextOtWireOperation)
 }
 
 type Client {
   Client(
-    state: RichTextState,
+    state: RichTextOtState,
     delivered: Int,
-    outbox: List(RichTextWireOperation),
+    outbox: List(RichTextOtWireOperation),
   )
 }
 
@@ -34,9 +34,9 @@ fn ids() -> List(Int) {
   list.index_map(list.repeat(Nil, client_count), fn(_, id) { id })
 }
 
-fn initial_document() -> rich_text.Document {
+fn initial_document() -> rich_text_ot.Document {
   let assert Ok(document) =
-    rich_text.parse_document(
+    rich_text_ot.parse_document(
       "[{\"insert\":\"a😀\"},{\"insert\":{\"image\":\"seed\"}}]",
     )
   document
@@ -74,51 +74,51 @@ fn new_simulation() -> Simulation {
 /// Every generated delta uses only document start/end or total-length spans.
 /// Thus deletes and formatting never split a supplementary UTF-16 character.
 fn gen_delta(
-  document: rich_text.Document,
+  document: rich_text_ot.Document,
   random: Random,
-) -> #(rich_text.Delta, Random) {
+) -> #(rich_text_ot.Delta, Random) {
   let #(choice, random) = json_ot_gen.random_int(random, 5)
-  let length = rich_text.document_length(document)
-  let empty = rich_text.empty_delta()
+  let length = rich_text_ot.document_length(document)
+  let empty = rich_text_ot.empty_delta()
   case choice {
     // Front insertion. The seeded document carries a supplementary code
     // point; generated edits avoid an upstream compose split of an inserted
     // surrogate pair against a leading embed.
     0 -> {
       let assert Ok(delta) =
-        rich_text.delta_insert_text(empty, "x", rich_text.attributes([]))
+        rich_text_ot.delta_insert_text(empty, "x", rich_text_ot.attributes([]))
       #(delta, random)
     }
     // End insertion is always a scalar boundary.
     1 if length > 0 -> {
       let assert Ok(prefix) =
-        rich_text.delta_retain(empty, length, rich_text.attributes([]))
+        rich_text_ot.delta_retain(empty, length, rich_text_ot.attributes([]))
       let assert Ok(delta) =
-        rich_text.delta_insert_text(prefix, "y", rich_text.attributes([]))
+        rich_text_ot.delta_insert_text(prefix, "y", rich_text_ot.attributes([]))
       #(delta, random)
     }
     // Formatting covers an entire valid document span.
     2 if length > 0 -> {
       let assert Ok(delta) =
-        rich_text.delta_retain(
+        rich_text_ot.delta_retain(
           empty,
           length,
-          rich_text.attributes([#("bold", VBool(True))]),
+          rich_text_ot.attributes([#("bold", VBool(True))]),
         )
       #(delta, random)
     }
     // Deletes also cover the full document, preserving UTF-16 boundaries.
     3 if length > 0 -> {
-      let assert Ok(delta) = rich_text.delta_delete(empty, length)
+      let assert Ok(delta) = rich_text_ot.delta_delete(empty, length)
       #(delta, random)
     }
     // Embedded inserts exercise unit-length non-text content.
     _ -> {
       let assert Ok(delta) =
-        rich_text.delta_insert_embed(
+        rich_text_ot.delta_insert_embed(
           empty,
           VObject([#("image", VString("generated"))]),
-          rich_text.attributes([]),
+          rich_text_ot.attributes([]),
         )
       #(delta, random)
     }
@@ -159,7 +159,11 @@ fn submit(
     Error(error) ->
       panic as {
         "generated valid delta was rejected: "
-        <> string.inspect(#(rich_text.document_to_json(document), delta, error))
+        <> string.inspect(#(
+          rich_text_ot.document_to_json(document),
+          delta,
+          error,
+        ))
       }
   }
   let outbox = case maybe_wire {
@@ -302,7 +306,7 @@ fn run(seed: Int) -> Result(Nil, String) {
             <> string.inspect(
               list.map(simulation.clients, fn(client) {
                 #(
-                  rich_text.document_to_json(client.state.sequenced),
+                  rich_text_ot.document_to_json(client.state.sequenced),
                   client.state.pending,
                 )
               }),

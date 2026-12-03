@@ -106,7 +106,7 @@ merge rule, optimistic behaviour, and what it is best for.
 | Counters | `SharedCounter`, `G-Counter`, `PN Counter` | numbers many people add to at once |
 | Sets | `OR-Set`, `G-Set`, `2P-Set` | membership: re-addable, add-only, or permanent removal |
 | Sequences | `SequenceCrdt`, `TextCrdt` | ordered lists with `move` (a sequence CRDT with YATA-style left and right origins), and plain text many people type into |
-| Transforms | `JSON OT`, `SharedRichText` | one JSON document, or Quill-style rich text with formatting |
+| Transforms | `JSON OT`, `RichTextOt` | one JSON document, or Quill-style rich text with formatting |
 | Coordination | `Claims`, `TaskManager`, `FifoWorkQueue`, `Register collection`, `Pact map` | ownership, work queues, and quorum agreement |
 
 Each has matching `create_*`, `ensure_*`, mutation, read, and `subscribe_*`
@@ -124,7 +124,7 @@ watershed.sequence_crdt_values(items)
 
 Indexing rules differ by structure and are enforced, not clamped:
 `SequenceCrdt` indexes by list item, `TextCrdt` by **Unicode grapheme cluster**, and
-`SharedRichText` uses **UTF-16 code units** to match Quill and JavaScript string
+`RichTextOt` uses **UTF-16 code units** to match Quill and JavaScript string
 indexing exactly.
 
 ### G-Counter
@@ -580,7 +580,7 @@ is a real app test.
   format (`{type: "set"|"delete"|"clear", key?, value?: {type: "Plain", value}}`);
   SharedCounter ops match `@fluidframework/counter`
   (`{type: "increment", incrementAmount}`).
-- `SharedRichText` documents and deltas are JSON arrays of Quill Delta ops, the
+- `RichTextOt` documents and deltas are JSON arrays of Quill Delta ops, the
   same wire format Quill itself emits and consumes.
 - `TextCrdt` is **not** Fluid's `SharedString`: it uses watershed's own delta
   format over an identity CRDT, so it does not interoperate with Fluid's

@@ -411,9 +411,9 @@ const transforms: Structure[] = [
     ],
   },
   {
-    id: "rich_text",
-    name: "SharedRichText",
-    module: "rich_text_kernel",
+    id: "rich-text-ot",
+    name: "RichTextOt",
+    module: "rich_text_ot_kernel",
     kind: "OT",
     onHomepage: false,
     demoHref: "/rich-text",
@@ -422,7 +422,7 @@ const transforms: Structure[] = [
     optimistic: "you edit instantly in Quill; your in-flight delta is adjusted as other people's confirmed edits arrive",
     summary: "the document reloads to the same text, formatting, and embeds everywhere",
     how: [
-      "SharedRichText runs the same single-op-in-flight client-transform protocol as json_ot, over a different algebra: a port of rich-text/quill-delta. Operations retain, insert, or delete spans of text, each optionally carrying an attribute patch (bold, color, …) or wrapping an embed (an image) instead of plain text. Positions are counted in UTF-16 code units (the same units Quill and JavaScript strings use), so the runtime and the editor never disagree about where an edit lands.",
+      "RichTextOt runs the same single-op-in-flight client-transform protocol as json_ot, over a different algebra: a port of rich-text/quill-delta. Operations retain, insert, or delete spans of text, each optionally carrying an attribute patch (bold, color, …) or wrapping an embed (an image) instead of plain text. Positions are counted in UTF-16 code units (the same units Quill and JavaScript strings use), so the runtime and the editor never disagree about where an edit lands.",
       "Each client keeps at most one op in flight; anything typed while it's outstanding composes into a single buffered op behind it. Remote deltas arrive already advanced into the client's optimistic view, and the runtime applies them incrementally to the editor rather than replacing the whole document. Cursor and selection positions are transformed through every local and remote edit the same way the text itself is. This is Watershed's OT-backed rich text. TextCrdt is the CRDT-backed plain-text counterpart: it indexes graphemes by stable identity and converges by merge instead of transform.",
     ],
     useCases: [
@@ -584,7 +584,7 @@ export const categories: Category[] = [
     tagline: "One shared document, kept in agreement as everyone edits.",
     lede: [
       "The other families converge by rule: server order picks a winner, or a commutative merge makes order irrelevant. This family converges the other way: operational transform, where concurrent ops are rewritten to account for one another.",
-      "Both structures here share the single-op-in-flight client protocol: each client edits optimistically, a central server sequences every op, and concurrent ops are transformed past one another until every replica holds the same state. JsonOt applies it to JSON documents, SharedRichText to Quill's rich-text deltas. For plain text, see TextCrdt in the Sequences family, which merges by identity.",
+      "Both structures here share the single-op-in-flight client protocol: each client edits optimistically, a central server sequences every op, and concurrent ops are transformed past one another until every replica holds the same state. JsonOt applies it to JSON documents, RichTextOt to Quill's rich-text deltas. For plain text, see TextCrdt in the Sequences family, which merges by identity.",
     ],
     structures: transforms,
   },

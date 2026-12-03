@@ -31,7 +31,7 @@ fn channel_cases() -> List(#(channel.ChannelType, Bool)) {
     #(channel.DirectoryChannel, False),
     #(channel.FifoWorkQueueChannel, False),
     #(channel.SequenceCrdtChannel, True),
-    #(channel.RichTextChannel, False),
+    #(channel.RichTextOtChannel, False),
     #(channel.TextCrdtChannel, True),
   ]
 }
@@ -133,7 +133,7 @@ pub fn unsupported_create_paths_are_rejected_test() -> Nil {
     channel.InitJsonOt,
     channel.InitDirectory,
     channel.InitFifoWorkQueue,
-    channel.InitRichText,
+    channel.InitRichTextOt,
   ]
   |> list.each(fn(init) {
     p2p.validate_create(init)

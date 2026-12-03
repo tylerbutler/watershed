@@ -29,7 +29,7 @@ import watershed/fifo_work_queue_kernel
 @target(javascript)
 import watershed/pact_map_kernel
 @target(javascript)
-import watershed/rich_text
+import watershed/rich_text_ot
 @target(javascript)
 import watershed/runtime
 @target(javascript)
@@ -75,14 +75,14 @@ fn normalize(entries: List(#(String, json.Json))) -> List(#(String, String)) {
 }
 
 @target(javascript)
-fn rich_text_document(raw: String) -> rich_text.Document {
-  let assert Ok(document) = rich_text.parse_document(raw)
+fn rich_text_ot_document(raw: String) -> rich_text_ot.Document {
+  let assert Ok(document) = rich_text_ot.parse_document(raw)
   document
 }
 
 @target(javascript)
-fn rich_text_delta(raw: String) -> rich_text.Delta {
-  let assert Ok(delta) = rich_text.parse_delta(raw)
+fn rich_text_ot_delta(raw: String) -> rich_text_ot.Delta {
+  let assert Ok(delta) = rich_text_ot.parse_delta(raw)
   delta
 }
 
@@ -439,26 +439,26 @@ pub fn concurrent_sequence_move_preserves_every_element_test() -> Nil {
 }
 
 @target(javascript)
-pub fn runtime_rich_text_create_submit_and_view_test() -> Nil {
+pub fn runtime_rich_text_ot_create_submit_and_view_test() -> Nil {
   let sluice =
     sluice_js.start(tenant: "default", document: "runtime-rich-text-js")
   let document = sluice_js.connect(sluice, "user-a")
   sluice_js.settle(sluice)
   let runtime = watershed.runtime_of(document)
-  let assert Ok(address) = runtime.create_rich_text(runtime)
-  let first = rich_text_delta("[{\"insert\":\"A\"}]")
+  let assert Ok(address) = runtime.create_rich_text_ot(runtime)
+  let first = rich_text_ot_delta("[{\"insert\":\"A\"}]")
 
-  runtime.submit_rich_text(runtime, address, first)
-  runtime.rich_text_view(runtime, address)
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"A\"}]")))
+  runtime.submit_rich_text_ot(runtime, address, first)
+  runtime.rich_text_ot_view(runtime, address)
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"A\"}]")))
 
-  runtime.submit_rich_text(
+  runtime.submit_rich_text_ot(
     runtime,
     address,
-    rich_text_delta("[{\"retain\":1},{\"insert\":\"B\"}]"),
+    rich_text_ot_delta("[{\"retain\":1},{\"insert\":\"B\"}]"),
   )
-  runtime.rich_text_view(runtime, address)
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"AB\"}]")))
+  runtime.rich_text_ot_view(runtime, address)
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"AB\"}]")))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

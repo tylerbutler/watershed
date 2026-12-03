@@ -65,7 +65,7 @@ import watershed/pact_map_kernel
 @target(erlang)
 import watershed/pn_counter_kernel
 @target(erlang)
-import watershed/rich_text
+import watershed/rich_text_ot
 @target(erlang)
 import watershed/runtime_beam
 @target(erlang)
@@ -2007,47 +2007,49 @@ fn resolve_json_ot_key_or_panic(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SharedRichText live tests
+// RichTextOt live tests
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(erlang)
-/// Two clients converge on concurrent SharedRichText edits over the
-/// `richText` wire channel: client A creates the channel and stores its
+/// Two clients converge on concurrent RichTextOt edits over the
+/// `richTextOt` wire channel: client A creates the channel and stores its
 /// handle on the root map (the normal detached create/attach lifecycle),
 /// client B resolves it from that handle, and both submit non-overlapping
 /// concurrent edits — A bolds a text prefix, B appends emoji text — that
 /// must transform against each other and land in the same optimistic
 /// document on both sides regardless of author tie-break order.
-pub fn rich_text_converges_test() -> Nil {
+pub fn rich_text_ot_converges_test() -> Nil {
   case envoy.get("WATERSHED_INTEGRATION") {
-    Ok("1") -> run_rich_text_converge_test()
+    Ok("1") -> run_rich_text_ot_converge_test()
     _ -> io.println("  (skipped: set WATERSHED_INTEGRATION=1 to run live)")
   }
 }
 
 @target(erlang)
-fn run_rich_text_converge_test() -> Nil {
+fn run_rich_text_ot_converge_test() -> Nil {
   let document_id = "ws-rt-cv-" <> int.to_string(system_time(Second))
   let document_a = connect_or_panic(document_id, "user-a")
   let document_b = connect_or_panic(document_id, "user-b")
   let map_a = watershed_beam.root(document_a)
   let map_b = watershed_beam.root(document_b)
 
-  let assert Ok(rich_text_a) = watershed_beam.create_rich_text(document_a)
+  let assert Ok(rich_text_ot_a) = watershed_beam.create_rich_text_ot(document_a)
   watershed_beam.set(
     map_a,
     "doc",
-    watershed_beam.rich_text_handle_of(rich_text_a),
+    watershed_beam.rich_text_ot_handle_of(rich_text_ot_a),
   )
-  let rich_text_b = resolve_rich_text_key_or_panic(document_b, map_b, "doc")
+  let rich_text_ot_b =
+    resolve_rich_text_ot_key_or_panic(document_b, map_b, "doc")
 
   // Seed plain text and wait for both sides to see it before diverging.
-  let assert Ok(seed) = rich_text.parse_delta("[{\"insert\":\"Hello World\"}]")
-  watershed_beam.submit_rich_text(rich_text_a, seed)
+  let assert Ok(seed) =
+    rich_text_ot.parse_delta("[{\"insert\":\"Hello World\"}]")
+  watershed_beam.submit_rich_text_ot(rich_text_ot_a, seed)
   let assert Ok(seeded) =
-    rich_text.parse_document("[{\"insert\":\"Hello World\"}]")
+    rich_text_ot.parse_document("[{\"insert\":\"Hello World\"}]")
   wait_until(50, fn() {
-    watershed_beam.rich_text_view(rich_text_b) == Ok(seeded)
+    watershed_beam.rich_text_ot_view(rich_text_ot_b) == Ok(seeded)
   })
   |> expect.to_be_true()
 
@@ -2056,31 +2058,31 @@ fn run_rich_text_converge_test() -> Nil {
   // formatting and the inserted emoji text survive OT transform on both
   // sides no matter which author the server treats as lower priority.
   let assert Ok(a_edit) =
-    rich_text.delta_retain(
-      rich_text.empty_delta(),
+    rich_text_ot.delta_retain(
+      rich_text_ot.empty_delta(),
       5,
-      rich_text.attributes([#("bold", json_ot.VBool(True))]),
+      rich_text_ot.attributes([#("bold", json_ot.VBool(True))]),
     )
-  watershed_beam.submit_rich_text(rich_text_a, a_edit)
+  watershed_beam.submit_rich_text_ot(rich_text_ot_a, a_edit)
 
   let assert Ok(b_retain) =
-    rich_text.delta_retain(
-      rich_text.empty_delta(),
+    rich_text_ot.delta_retain(
+      rich_text_ot.empty_delta(),
       11,
-      rich_text.attributes([]),
+      rich_text_ot.attributes([]),
     )
   let assert Ok(b_edit) =
-    rich_text.delta_insert_text(b_retain, " 😀", rich_text.attributes([]))
-  watershed_beam.submit_rich_text(rich_text_b, b_edit)
+    rich_text_ot.delta_insert_text(b_retain, " 😀", rich_text_ot.attributes([]))
+  watershed_beam.submit_rich_text_ot(rich_text_ot_b, b_edit)
 
   let assert Ok(expected) =
-    rich_text.parse_document(
+    rich_text_ot.parse_document(
       "[{\"insert\":\"Hello\",\"attributes\":{\"bold\":true}},{\"insert\":\" World 😀\"}]",
     )
   wait_until(50, fn() {
-    watershed_beam.rich_text_view(rich_text_a)
-    == watershed_beam.rich_text_view(rich_text_b)
-    && watershed_beam.rich_text_view(rich_text_a) == Ok(expected)
+    watershed_beam.rich_text_ot_view(rich_text_ot_a)
+    == watershed_beam.rich_text_ot_view(rich_text_ot_b)
+    && watershed_beam.rich_text_ot_view(rich_text_ot_a) == Ok(expected)
   })
   |> expect.to_be_true()
 
@@ -2089,22 +2091,24 @@ fn run_rich_text_converge_test() -> Nil {
 }
 
 @target(erlang)
-fn resolve_rich_text_key_or_panic(
+fn resolve_rich_text_ot_key_or_panic(
   document: watershed_beam.Document(root),
   map: watershed_beam.SharedMap,
   key: String,
-) -> watershed_beam.SharedRichText {
+) -> watershed_beam.RichTextOt {
   let resolved =
     wait_until_ok(50, fn() {
       case watershed_beam.get(map, key) {
         Error(Nil) -> Error("key absent")
-        Ok(value) -> watershed_beam.resolve_rich_text(document, value)
+        Ok(value) -> watershed_beam.resolve_rich_text_ot(document, value)
       }
     })
   case resolved {
-    Ok(rich_text) -> rich_text
+    Ok(rich_text_ot) -> rich_text_ot
     Error(reason) ->
-      panic as { "resolving rich_text at key " <> key <> " failed: " <> reason }
+      panic as {
+        "resolving rich_text_ot at key " <> key <> " failed: " <> reason
+      }
   }
 }
 

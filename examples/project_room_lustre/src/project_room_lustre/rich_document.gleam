@@ -7,7 +7,7 @@ import gleam/result
 
 import watershed
 import watershed/component
-import watershed/rich_text
+import watershed/rich_text_ot
 import watershed/schema
 import watershed/transport_js
 
@@ -34,7 +34,7 @@ pub opaque type Running {
   Running(
     instance_id: String,
     config: Config,
-    channel: transport_js.Cell(watershed.SharedRichText),
+    channel: transport_js.Cell(watershed.RichTextOt),
     channel_subscription: transport_js.Cell(watershed.SubscriptionToken),
     subtree_subscription: watershed.SubscriptionToken,
   )
@@ -42,7 +42,7 @@ pub opaque type Running {
 
 fn document_field() -> schema.ChannelField(
   RichDocumentSchema,
-  schema.RichTextChannel,
+  schema.RichTextOtChannel,
 ) {
   schema.channel_field("document")
 }
@@ -54,17 +54,17 @@ pub fn initialize(
 ) -> Result(Nil, String) {
   let typed_subtree: watershed.TypedMap(RichDocumentSchema) =
     watershed.typed(subtree)
-  use channel <- result.try(watershed.create_rich_text(document))
+  use channel <- result.try(watershed.create_rich_text_ot(document))
   use newline <- result.try(
-    rich_text.delta_insert_text(
-      rich_text.empty_delta(),
+    rich_text_ot.delta_insert_text(
+      rich_text_ot.empty_delta(),
       "\n",
-      rich_text.attributes([]),
+      rich_text_ot.attributes([]),
     )
     |> result.map_error(fn(_) { "rich document newline seed failed" }),
   )
-  watershed.submit_rich_text(channel, newline)
-  use _ <- result.try(watershed.set_rich_text_field(
+  watershed.submit_rich_text_ot(channel, newline)
+  use _ <- result.try(watershed.set_rich_text_ot_field(
     typed_subtree,
     document_field(),
     channel,
@@ -82,7 +82,7 @@ pub fn start(
 ) -> Nil {
   let typed_subtree: watershed.TypedMap(RichDocumentSchema) =
     watershed.typed(subtree)
-  watershed.ensure_rich_text(
+  watershed.ensure_rich_text_ot(
     document,
     typed_subtree,
     document_field(),
@@ -93,7 +93,7 @@ pub fn start(
         Ok(channel) -> {
           let channel_cell = transport_js.new_cell(channel)
           let channel_subscription =
-            watershed.subscribe_rich_text(channel, fn(_) { invalidate() })
+            watershed.subscribe_rich_text_ot(channel, fn(_) { invalidate() })
           let channel_subscription_cell =
             transport_js.new_cell(channel_subscription)
           let subtree_subscription =
@@ -131,15 +131,17 @@ pub fn start(
 fn rebind(
   document: watershed.Document(root),
   subtree: watershed.TypedMap(RichDocumentSchema),
-  channel: transport_js.Cell(watershed.SharedRichText),
+  channel: transport_js.Cell(watershed.RichTextOt),
   channel_subscription: transport_js.Cell(watershed.SubscriptionToken),
   invalidate: fn() -> Nil,
 ) -> Nil {
-  case watershed.resolve_rich_text_field(document, subtree, document_field()) {
+  case
+    watershed.resolve_rich_text_ot_field(document, subtree, document_field())
+  {
     Ok(Some(current)) -> {
       case
-        watershed.rich_text_handle_of(current)
-        == watershed.rich_text_handle_of(transport_js.get_cell(channel))
+        watershed.rich_text_ot_handle_of(current)
+        == watershed.rich_text_ot_handle_of(transport_js.get_cell(channel))
       {
         True -> Nil
         False -> {
@@ -147,7 +149,7 @@ fn rebind(
           transport_js.set_cell(channel, current)
           transport_js.set_cell(
             channel_subscription,
-            watershed.subscribe_rich_text(current, fn(_) { invalidate() }),
+            watershed.subscribe_rich_text_ot(current, fn(_) { invalidate() }),
           )
           invalidate()
         }
@@ -158,7 +160,7 @@ fn rebind(
   }
 }
 
-pub fn channel(running: Running) -> watershed.SharedRichText {
+pub fn channel(running: Running) -> watershed.RichTextOt {
   transport_js.get_cell(running.channel)
 }
 

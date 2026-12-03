@@ -34,8 +34,8 @@ import watershed/handle
 import watershed/map_kernel.{Delete, Set, ValueChanged}
 import watershed/or_map_kernel
 import watershed/register_map_kernel
-import watershed/rich_text
-import watershed/rich_text_kernel
+import watershed/rich_text_ot
+import watershed/rich_text_ot_kernel
 import watershed/runtime_core.{type Core}
 import watershed/summary_policy
 import watershed/text_crdt_kernel
@@ -363,22 +363,22 @@ fn root_entries(core: Core) -> List(#(String, Json)) {
   runtime_core.entries(core, "watershed/root")
 }
 
-fn rich_text_document(raw: String) -> rich_text.Document {
-  let assert Ok(document) = rich_text.parse_document(raw)
+fn rich_text_ot_document(raw: String) -> rich_text_ot.Document {
+  let assert Ok(document) = rich_text_ot.parse_document(raw)
   document
 }
 
-fn rich_text_delta(raw: String) -> rich_text.Delta {
-  let assert Ok(delta) = rich_text.parse_delta(raw)
+fn rich_text_ot_delta(raw: String) -> rich_text_ot.Delta {
+  let assert Ok(delta) = rich_text_ot.parse_delta(raw)
   delta
 }
 
-fn rich_text_operation_message(
+fn rich_text_ot_operation_message(
   client_id client_id: String,
   sequence_number sequence_number: Int,
   client_sequence_number client_sequence_number: Int,
   address address: String,
-  operation operation: rich_text_kernel.RichTextWireOperation,
+  operation operation: rich_text_ot_kernel.RichTextOtWireOperation,
 ) -> types.SequencedDocumentMessage(Dynamic) {
   sequenced_message(
     client_id: Some(client_id),
@@ -388,13 +388,13 @@ fn rich_text_operation_message(
     contents: json_to_dynamic(
       expect.to_be_ok(wire_op.encode_channel_envelope(
         address,
-        channel.RichTextOperation(operation),
+        channel.RichTextOtOperation(operation),
       )),
     ),
   )
 }
 
-fn attached_rich_text_core() -> Core {
+fn attached_rich_text_ot_core() -> Core {
   let summary =
     runtime_core.Summary(
       sequence_number: 1,
@@ -402,7 +402,7 @@ fn attached_rich_text_core() -> Core {
         #("watershed/root", channel.MapSnapshot([])),
         #(
           "watershed/rich",
-          channel.RichTextSnapshot(rich_text.empty_document()),
+          channel.RichTextOtSnapshot(rich_text_ot.empty_document()),
         ),
       ],
       members: [],
@@ -1723,68 +1723,71 @@ pub fn detached_edits_produce_no_outbound_test() -> Nil {
   }
 }
 
-pub fn detached_rich_text_submit_updates_view_and_tags_event_test() -> Nil {
+pub fn detached_rich_text_ot_submit_updates_view_and_tags_event_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/rich", channel.InitRichText)
+    runtime_core.create_detached(core, "watershed/rich", channel.InitRichTextOt)
     |> expect.to_be_ok
-  let delta = rich_text_delta("[{\"insert\":\"A\"}]")
+  let delta = rich_text_ot_delta("[{\"insert\":\"A\"}]")
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.submit_rich_text(core, "watershed/rich", delta)
+    runtime_core.submit_rich_text_ot(core, "watershed/rich", delta)
 
   events
   |> expect.to_equal([
     #(
       "watershed/rich",
-      channel.RichTextEvent(rich_text_kernel.RichTextChanged(delta, True)),
+      channel.RichTextOtEvent(rich_text_ot_kernel.RichTextOtChanged(delta, True)),
     ),
   ])
   outbound |> expect.to_equal([])
   core.in_flight |> expect.to_equal([])
-  runtime_core.rich_text_view(core, "watershed/rich")
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"A\"}]")))
+  runtime_core.rich_text_ot_view(core, "watershed/rich")
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"A\"}]")))
 }
 
-pub fn attached_rich_text_submit_buffers_and_ack_promotes_through_collect_test() -> Nil {
-  let core = attached_rich_text_core()
-  let first = rich_text_delta("[{\"insert\":\"A\"}]")
-  let second = rich_text_delta("[{\"retain\":1},{\"insert\":\"B\"}]")
+pub fn attached_rich_text_ot_submit_buffers_and_ack_promotes_through_collect_test() -> Nil {
+  let core = attached_rich_text_ot_core()
+  let first = rich_text_ot_delta("[{\"insert\":\"A\"}]")
+  let second = rich_text_ot_delta("[{\"retain\":1},{\"insert\":\"B\"}]")
 
   let assert Ok(#(core, local_events, [outbound])) =
-    runtime_core.submit_rich_text(core, "watershed/rich", first)
+    runtime_core.submit_rich_text_ot(core, "watershed/rich", first)
   outbound.client_sequence_number |> expect.to_equal(1)
   local_events
   |> expect.to_equal([
     #(
       "watershed/rich",
-      channel.RichTextEvent(rich_text_kernel.RichTextChanged(first, True)),
+      channel.RichTextOtEvent(rich_text_ot_kernel.RichTextOtChanged(first, True)),
     ),
   ])
 
   let assert Ok(#(core, buffered_events, [])) =
-    runtime_core.submit_rich_text(core, "watershed/rich", second)
+    runtime_core.submit_rich_text_ot(core, "watershed/rich", second)
   buffered_events
   |> expect.to_equal([
     #(
       "watershed/rich",
-      channel.RichTextEvent(rich_text_kernel.RichTextChanged(second, True)),
+      channel.RichTextOtEvent(rich_text_ot_kernel.RichTextOtChanged(
+        second,
+        True,
+      )),
     ),
   ])
-  runtime_core.rich_text_view(core, "watershed/rich")
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"AB\"}]")))
+  runtime_core.rich_text_ot_view(core, "watershed/rich")
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"AB\"}]")))
 
   let assert Ok(#(core, ingested)) =
     runtime_core.handle_sequenced(
       core,
       with_pending_rsn(
         core,
-        rich_text_operation_message(
+        rich_text_ot_operation_message(
           client_id: our_client_id,
           sequence_number: 2,
           client_sequence_number: 1,
           address: "watershed/rich",
-          operation: rich_text_kernel.RichTextWireOperation(1, first),
+          operation: rich_text_ot_kernel.RichTextOtWireOperation(1, first),
         ),
       ),
     )
@@ -1797,26 +1800,26 @@ pub fn attached_rich_text_submit_buffers_and_ack_promotes_through_collect_test()
       client_id: our_client_id,
       client_sequence_number: 2,
       address: "watershed/rich",
-      operation: channel.RichTextOperation(
-        rich_text_kernel.RichTextWireOperation(2, second),
+      operation: channel.RichTextOtOperation(
+        rich_text_ot_kernel.RichTextOtWireOperation(2, second),
       ),
       meta: channel.NoMeta,
     ),
   ])
 }
 
-pub fn remote_rich_text_submit_tags_nonlocal_event_test() -> Nil {
-  let core = attached_rich_text_core()
-  let delta = rich_text_delta("[{\"insert\":\"remote\"}]")
+pub fn remote_rich_text_ot_submit_tags_nonlocal_event_test() -> Nil {
+  let core = attached_rich_text_ot_core()
+  let delta = rich_text_ot_delta("[{\"insert\":\"remote\"}]")
   let assert Ok(#(core, ingested)) =
     runtime_core.handle_sequenced(
       core,
-      rich_text_operation_message(
+      rich_text_ot_operation_message(
         client_id: other_client_id,
         sequence_number: 2,
         client_sequence_number: 1,
         address: "watershed/rich",
-        operation: rich_text_kernel.RichTextWireOperation(1, delta),
+        operation: rich_text_ot_kernel.RichTextOtWireOperation(1, delta),
       ),
     )
 
@@ -1824,39 +1827,42 @@ pub fn remote_rich_text_submit_tags_nonlocal_event_test() -> Nil {
   |> expect.to_equal([
     #(
       "watershed/rich",
-      channel.RichTextEvent(rich_text_kernel.RichTextChanged(delta, False)),
+      channel.RichTextOtEvent(rich_text_ot_kernel.RichTextOtChanged(
+        delta,
+        False,
+      )),
     ),
   ])
-  runtime_core.rich_text_view(core, "watershed/rich")
-  |> expect.to_equal(Ok(rich_text_document("[{\"insert\":\"remote\"}]")))
+  runtime_core.rich_text_ot_view(core, "watershed/rich")
+  |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"remote\"}]")))
 }
 
-pub fn rich_text_submit_reports_type_and_algebra_errors_test() -> Nil {
+pub fn rich_text_ot_submit_reports_type_and_algebra_errors_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
-  runtime_core.submit_rich_text(
+  runtime_core.submit_rich_text_ot(
     core,
     "watershed/root",
-    rich_text_delta("[{\"insert\":\"A\"}]"),
+    rich_text_ot_delta("[{\"insert\":\"A\"}]"),
   )
   |> expect.to_equal(
     Error(runtime_core.WrongChannelType(
       "watershed/root",
-      expected: channel.RichTextChannel,
+      expected: channel.RichTextOtChannel,
       actual: channel.MapChannel,
     )),
   )
 
   let core =
-    runtime_core.create_detached(core, "watershed/rich", channel.InitRichText)
+    runtime_core.create_detached(core, "watershed/rich", channel.InitRichTextOt)
     |> expect.to_be_ok
-  runtime_core.submit_rich_text(
+  runtime_core.submit_rich_text_ot(
     core,
     "watershed/rich",
-    rich_text_delta("[{\"delete\":1}]"),
+    rich_text_ot_delta("[{\"delete\":1}]"),
   )
   |> expect.to_equal(
     Error(runtime_core.AckMismatch(
-      "rich-text invalid apply: documents may contain inserts only",
+      "RichTextOt invalid apply: documents may contain inserts only",
     )),
   )
 }

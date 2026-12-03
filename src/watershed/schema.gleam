@@ -155,7 +155,7 @@ pub type TaskManagerChannel
 pub type JsonOtChannel
 
 /// A rich-text document edited by Quill-style deltas.
-pub type RichTextChannel
+pub type RichTextOtChannel
 
 /// A grow-only set. The adds converge, and the set has no remove operation.
 pub type GSetChannel

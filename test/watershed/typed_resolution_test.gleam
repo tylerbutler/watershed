@@ -52,7 +52,7 @@ pub fn typed_resolvers_reject_existing_channels_of_the_wrong_kind_test() {
     facade.resolve_pact_map(document, marker) |> result.replace(Nil),
     facade.resolve_fifo_work_queue(document, marker) |> result.replace(Nil),
     facade.resolve_json_ot(document, marker) |> result.replace(Nil),
-    facade.resolve_rich_text(document, marker) |> result.replace(Nil),
+    facade.resolve_rich_text_ot(document, marker) |> result.replace(Nil),
     facade.resolve_g_set(document, marker) |> result.replace(Nil),
     facade.resolve_two_p_set(document, marker) |> result.replace(Nil),
     facade.resolve_directory(document, marker) |> result.replace(Nil),

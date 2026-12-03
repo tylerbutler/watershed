@@ -984,7 +984,7 @@ pub fn text_empty_edit_still_commits_an_operation_test() -> Nil {
     | channel.DirectoryOperation(..)
     | channel.FifoWorkQueueOperation(..)
     | channel.SequenceCrdtOperation(..)
-    | channel.RichTextOperation(..)
+    | channel.RichTextOtOperation(..)
     | channel.TreeOperation(..) ->
       panic as "expected an Insert(0, \"\", _) op even for an empty edit"
   }

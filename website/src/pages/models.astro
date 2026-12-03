@@ -44,7 +44,7 @@ const models = [
     gloss: "Converges by transforming ops past one another.",
     body: [
       "OT takes the opposite tack from CRDTs. Instead of designing merges that commute, it transforms each op against the concurrent ops it did not see, rewriting indices and positions until any apply order lands in the same place.",
-      "Watershed ships two OT kernels on the same single-op-in-flight client protocol. json_ot is a faithful port of the ottypes json0 algebra for structured JSON documents. SharedRichText runs that protocol over quill-delta's rich-text algebra (retain/insert/delete spans, attribute patches, embeds) for collaborative Quill editors. In both, concurrent ops have their positions transformed so every replica converges identically.",
+      "Watershed ships two OT kernels on the same single-op-in-flight client protocol. json_ot is a faithful port of the ottypes json0 algebra for structured JSON documents. RichTextOt runs that protocol over quill-delta's rich-text algebra (retain/insert/delete spans, attribute patches, embeds) for collaborative Quill editors. In both, concurrent ops have their positions transformed so every replica converges identically.",
     ],
     tradeoff:
       "Minimal per-op metadata and a natural fit for ordered sequences and rich text (SequenceCrdt covers similar ground by merge). The cost: transform functions must be correct for every pair of op types.",
@@ -213,7 +213,7 @@ const rows = [
             edit, are what transform functions were built for. See the{" "}
             <a href="/json-ot">json_ot demo</a> for structured JSON or the
             {" "}
-            <a href="/rich-text">SharedRichText demo</a> for a
+            <a href="/rich-text">RichTextOt demo</a> for a
             three-editor Quill session.
           </li>
         </ol>

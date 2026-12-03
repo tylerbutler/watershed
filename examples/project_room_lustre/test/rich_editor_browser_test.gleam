@@ -4,7 +4,7 @@ import lustre/effect.{type Effect}
 import lustre/element/html
 
 import watershed
-import watershed/rich_text
+import watershed/rich_text_ot
 import watershed/sluice_js
 
 import project_room_lustre/rich_editor
@@ -20,17 +20,17 @@ type Msg {
 @external(javascript, "./rich_editor_browser_test_ffi.mjs", "recordMounted")
 fn record_mounted(editor: rich_editor.Editor) -> Nil
 
-fn channel() -> watershed.SharedRichText {
+fn channel() -> watershed.RichTextOt {
   let sluice =
     sluice_js.start(tenant: "default", document: "rich-editor-browser")
   let document = sluice_js.connect(sluice, "browser")
   sluice_js.settle(sluice)
-  let assert Ok(channel) = watershed.create_rich_text(document)
+  let assert Ok(channel) = watershed.create_rich_text_ot(document)
   let assert Ok(initial) =
-    rich_text.parse_delta(
+    rich_text_ot.parse_delta(
       "[{\"insert\":\"Heading\"},{\"insert\":\"\\n\",\"attributes\":{\"header\":1}}]",
     )
-  watershed.submit_rich_text(channel, initial)
+  watershed.submit_rich_text_ot(channel, initial)
   channel
 }
 
