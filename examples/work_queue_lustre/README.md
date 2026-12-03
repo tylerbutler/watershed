@@ -11,7 +11,7 @@ append log, not card lists with a convention layered on top:
 - **`TaskManager` is not a to-do list.** It is a consensus lock queue: a FIFO
   of clients volunteering for a named role, where the head owns it. This demo
   has exactly one role — the **dispatcher**, the tab that generates jobs.
-- **Done is a `SharedSequence`** because the consensus kernels deliberately
+- **Done is a `SequenceCrdt`** because the consensus kernels deliberately
   drop completed jobs; history needs somewhere boring to live.
 
 A reader arriving at a three-column board will assume a card store on a

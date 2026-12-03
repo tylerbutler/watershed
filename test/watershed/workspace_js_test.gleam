@@ -131,9 +131,9 @@ fn raw_manifest(document: watershed.Document(Root)) -> watershed.SharedMap {
 }
 
 @target(javascript)
-fn raw_layout(document: watershed.Document(Root)) -> watershed.SharedSequence {
+fn raw_layout(document: watershed.Document(Root)) -> watershed.SequenceCrdt {
   let assert Ok(Some(layout)) =
-    watershed.resolve_sequence_field(
+    watershed.resolve_sequence_crdt_field(
       document,
       workspace_map(document),
       workspace.layout_field(),
@@ -417,9 +417,9 @@ pub fn delete_removes_duplicate_layout_entries_and_incident_edges_test() -> Nil 
   // A stray write duplicates the layout reference to "tasks-1"; deletion must
   // remove every occurrence, not just the effective one.
   let layout = raw_layout(document)
-  watershed.sequence_insert(
+  watershed.sequence_crdt_insert(
     layout,
-    watershed.sequence_length(layout),
+    watershed.sequence_crdt_length(layout),
     json.string("tasks-1"),
   )
   |> expect.to_equal(Ok(Nil))
@@ -438,7 +438,7 @@ pub fn delete_removes_duplicate_layout_entries_and_incident_edges_test() -> Nil 
 
   let snapshot = workspace_js.read(store, catalog())
   workspace.layout(snapshot) |> expect.to_equal(["notes-1"])
-  watershed.sequence_values(layout)
+  watershed.sequence_crdt_values(layout)
   |> expect.to_equal([json.string("notes-1")])
   port_graph.connections(workspace.graph(snapshot))
   |> expect.to_equal([])
@@ -505,7 +505,7 @@ pub fn move_collapses_stale_layout_copy_test() -> Nil {
     )
   let layout = raw_layout(document)
   let assert Ok(Nil) =
-    watershed.sequence_insert(layout, 2, json.string("tasks-1"))
+    watershed.sequence_crdt_insert(layout, 2, json.string("tasks-1"))
 
   workspace_js.move_instance(store, catalog(), "tasks-1", 2)
   |> expect.to_equal(Ok(Nil))

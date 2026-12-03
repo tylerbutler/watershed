@@ -105,7 +105,7 @@ merge rule, optimistic behaviour, and what it is best for.
 | Maps & cells | `SharedMap`, `LWWMap`, `OR-Map`, `SharedDirectory`, `LWWRegister`, `MvRegister` | key/value state, nested folders, or a cell with one winner or concurrent alternatives |
 | Counters | `SharedCounter`, `G-Counter`, `PN Counter` | numbers many people add to at once |
 | Sets | `OR-Set`, `G-Set`, `2P-Set` | membership: re-addable, add-only, or permanent removal |
-| Sequences | `SharedSequence`, `SharedText` | ordered lists with `move`, and plain text many people type into |
+| Sequences | `SequenceCrdt`, `TextCrdt` | ordered lists with `move` (a sequence CRDT with YATA-style left and right origins), and plain text many people type into |
 | Transforms | `JSON OT`, `SharedRichText` | one JSON document, or Quill-style rich text with formatting |
 | Coordination | `Claims`, `TaskManager`, `FifoWorkQueue`, `Register collection`, `Pact map` | ownership, work queues, and quorum agreement |
 
@@ -114,16 +114,16 @@ functions on both the Erlang (`watershed_beam`) and JavaScript (`watershed`)
 facades. For example:
 
 ```gleam
-let assert Ok(items) = watershed.create_sequence(document)
-let assert Ok(Nil) = watershed.sequence_insert(items, 0, json.string("first"))
-let assert Ok(Nil) = watershed.sequence_insert(items, 1, json.string("second"))
-let assert Ok(Nil) = watershed.sequence_move(items, 0, 1)
-watershed.sequence_values(items)
+let assert Ok(items) = watershed.create_sequence_crdt(document)
+let assert Ok(Nil) = watershed.sequence_crdt_insert(items, 0, json.string("first"))
+let assert Ok(Nil) = watershed.sequence_crdt_insert(items, 1, json.string("second"))
+let assert Ok(Nil) = watershed.sequence_crdt_move(items, 0, 1)
+watershed.sequence_crdt_values(items)
 // [json.string("second"), json.string("first")]
 ```
 
 Indexing rules differ by structure and are enforced, not clamped:
-`SharedSequence` and `SharedText` index by **Unicode grapheme cluster**, while
+`SequenceCrdt` indexes by list item, `TextCrdt` by **Unicode grapheme cluster**, and
 `SharedRichText` uses **UTF-16 code units** to match Quill and JavaScript string
 indexing exactly.
 
@@ -437,7 +437,7 @@ pub type Document
 pub fn title() -> Field(Document, String) {
   schema.field("title", json.string, decode.string)
 }
-pub fn items() -> ChannelField(Document, SequenceChannel) {
+pub fn items() -> ChannelField(Document, SequenceCrdtChannel) {
   schema.channel_field("items")
 }
 ```
@@ -449,7 +449,7 @@ after `connect` succeeds:
 ```gleam
 let root = watershed_beam.root_typed(document)
 watershed_beam.ensure_field(root, title(), "Untitled")
-let assert Ok(sequence) = watershed_beam.ensure_sequence(document, root, items())
+let assert Ok(sequence) = watershed_beam.ensure_sequence_crdt(document, root, items())
 ```
 
 Channel `ensure_*` calls wait for synchronization before reading or seeding a
@@ -461,7 +461,7 @@ is synchronous: on JavaScript, wait for readiness before calling it.
 For a whole record spread across keys, the `record1`..`record9` builders plus
 `sealed_known` derive the decoder *and* the encoder from one prop list so they
 cannot drift. Events narrow per field or per channel via `subscribe_field`,
-`subscribe_counter`, `subscribe_sequence`, and `subscribe_typed`.
+`subscribe_counter`, `subscribe_sequence_crdt`, and `subscribe_typed`.
 On the BEAM, `subscribe_cancellable` and the `subscribe_*_cancellable`
 variants return `Ok(#(subject, token))`. Call `watershed_beam.unsubscribe(token)`
 to stop future deliveries; messages already in the mailbox remain there.
@@ -582,7 +582,7 @@ is a real app test.
   (`{type: "increment", incrementAmount}`).
 - `SharedRichText` documents and deltas are JSON arrays of Quill Delta ops, the
   same wire format Quill itself emits and consumes.
-- `SharedText` is **not** Fluid's `SharedString`: it uses watershed's own delta
+- `TextCrdt` is **not** Fluid's `SharedString`: it uses watershed's own delta
   format over an identity CRDT, so it does not interoperate with Fluid's
   interval merge-tree format. Use it when watershed is on both ends.
 
@@ -595,7 +595,7 @@ Upstream license notices for ported packages are in
 a [dice roller](examples/dice_lustre) (Lustre) and its
 [CLI counterpart](examples/dice_cli), a
 [collaborative text editor](examples/text_lustre), a
-[reorderable playlist](examples/playlist_lustre) on `SharedSequence`, a
+[reorderable playlist](examples/playlist_lustre) on `SequenceCrdt`, a
 [shared pixel canvas](examples/pixel_canvas_lustre), a
 [Sudoku board](examples/sudoku_lustre) on the typed layer, a
 [drum machine](examples/drum_machine_lustre) with quorum-agreed tempo, a

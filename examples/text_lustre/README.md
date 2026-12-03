@@ -1,9 +1,9 @@
-# watershed text — SharedText demo
+# watershed text — TextCrdt demo
 
 A collaborative, plain-text editor as a Lustre single-page app. Where
-[`playlist_lustre`](../playlist_lustre) exercises a `SharedSequence`'s
+[`playlist_lustre`](../playlist_lustre) exercises a `SequenceCrdt`'s
 convergent `move`, this example exercises the one DDS addressed by **grapheme
-index into a live string**: `SharedText`.
+index into a live string**: `TextCrdt`.
 
 ## The whole-document-replace trap
 
@@ -63,12 +63,12 @@ All four text mutation families, against a single channel:
 
 | UI                    | Call                              | Note                                                        |
 | --------------------- | --------------------------------- | ----------------------------------------------------------- |
-| **typing a char**     | `text_insert(text, i, v)`         | the diff yields an insert at grapheme `i`                   |
-| **backspace / cut**   | `text_delete_range(text, s, e)`   | the diff yields a delete of `[s, e)`                        |
-| **type over selection** | `text_replace_range(text, s, e, v)` | the diff yields one replace, not a delete + insert pair   |
-| **Append**            | `text_append(text, v)`            | an explicit action in its own right, distinct from the diff |
+| **typing a char**     | `text_crdt_insert(text, i, v)`         | the diff yields an insert at grapheme `i`                   |
+| **backspace / cut**   | `text_crdt_delete_range(text, s, e)`   | the diff yields a delete of `[s, e)`                        |
+| **type over selection** | `text_crdt_replace_range(text, s, e, v)` | the diff yields one replace, not a delete + insert pair   |
+| **Append**            | `text_crdt_append(text, v)`            | an explicit action in its own right, distinct from the diff |
 
-Plus `subscribe_text`, which delivers a `TextChanged` carrying the full
+Plus `subscribe_text_crdt`, which delivers a `TextCrdtChanged` carrying the full
 post-edit optimistic string for local and remote edits alike — a state-shaped
 event, so a peer's stale author index is never mistaken for the final position.
 
@@ -82,9 +82,9 @@ runtime's own error message in a banner instead of asserting; it never uses
 
 ## Pinned anchor
 
-`text_anchor_at` pins a stable position that survives concurrent edits and
+`text_crdt_anchor_at` pins a stable position that survives concurrent edits and
 merges. The **Pin anchor at end** button anchors the current tail; as remote
-edits insert or delete text *before* it, `text_resolve_anchor` reports its
+edits insert or delete text *before* it, `text_crdt_resolve_anchor` reports its
 shifted grapheme index, which the panel shows live. This is the primitive that
 makes shared cursors possible; broadcasting them is what the presence wiring
 below does.
@@ -254,7 +254,7 @@ one property assignment.
 
 ```js
 register();                       // once, before any <watershed-textarea>
-editor.channel = text;            // the live SharedText handle
+editor.channel = text;            // the live TextCrdt handle
 ```
 
 Everything the triple exposes as accessors comes back out as `CustomEvent`s —
@@ -283,10 +283,10 @@ one plain field and one channel field:
 
 ```text
 root ─┬─ "title" = "watershed shared document"
-      └─ "body"  = handle ──▶ SharedText
+      └─ "body"  = handle ──▶ TextCrdt
 ```
 
-Every tab calls `watershed_lustre.ensure_text` unconditionally once the
+Every tab calls `watershed_lustre.ensure_text_crdt` unconditionally once the
 handshake completes; it creates and attaches a text channel only when the slot
 is empty, so tabs converge on the *same* `body` instead of seeding rivals.
 Attaching a channel needs a ready connection — the document handle arrives

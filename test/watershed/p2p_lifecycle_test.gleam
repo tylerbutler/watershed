@@ -26,8 +26,8 @@ import watershed/pn_counter_kernel
 import watershed/relay_fake
 @target(javascript)
 import watershed/schema
-import watershed/sequence_kernel
-import watershed/text_kernel
+import watershed/sequence_crdt_kernel
+import watershed/text_crdt_kernel
 @target(javascript)
 import watershed/transport_js
 import watershed/two_p_set_kernel
@@ -782,174 +782,189 @@ pub fn two_p_set_local_edit_commits_immediately_test() -> Nil {
 }
 
 pub fn sequence_local_edit_commits_immediately_test() -> Nil {
-  let state = channel.new(channel.InitSequence, replica: "a")
+  let state = channel.new(channel.InitSequenceCrdt, replica: "a")
   let assert Ok(#(state, _events, _operation)) =
     channel.apply_p2p_local(
       state,
-      channel.SequenceInsertEdit(0, json.string("a")),
+      channel.SequenceCrdtInsertEdit(0, json.string("a")),
     )
 
-  let assert channel.SequenceState(kernel) = state
+  let assert channel.SequenceCrdtState(kernel) = state
   kernel.pending |> expect.to_equal([])
-  sequence_kernel.values(kernel) |> expect.to_equal([json.string("a")])
-  sequence_kernel.sequenced_values(kernel)
+  sequence_crdt_kernel.values(kernel) |> expect.to_equal([json.string("a")])
+  sequence_crdt_kernel.sequenced_values(kernel)
   |> expect.to_equal([json.string("a")])
 }
 
 pub fn sequence_delete_local_edit_commits_immediately_test() -> Nil {
-  let state = channel.new(channel.InitSequence, replica: "a")
+  let state = channel.new(channel.InitSequenceCrdt, replica: "a")
   let assert Ok(#(state, _, _)) =
     channel.apply_p2p_local(
       state,
-      channel.SequenceInsertEdit(0, json.string("a")),
+      channel.SequenceCrdtInsertEdit(0, json.string("a")),
     )
   let assert Ok(#(state, events, _operation)) =
-    channel.apply_p2p_local(state, channel.SequenceDeleteEdit(0))
+    channel.apply_p2p_local(state, channel.SequenceCrdtDeleteEdit(0))
 
   events
   |> expect.to_equal([
-    channel.SequenceEvent(sequence_kernel.SequenceChanged([])),
+    channel.SequenceCrdtEvent(sequence_crdt_kernel.SequenceCrdtChanged([])),
   ])
 
-  let assert channel.SequenceState(kernel) = state
+  let assert channel.SequenceCrdtState(kernel) = state
   kernel.pending |> expect.to_equal([])
-  sequence_kernel.values(kernel) |> expect.to_equal([])
-  sequence_kernel.sequenced_values(kernel) |> expect.to_equal([])
+  sequence_crdt_kernel.values(kernel) |> expect.to_equal([])
+  sequence_crdt_kernel.sequenced_values(kernel) |> expect.to_equal([])
 }
 
 pub fn sequence_move_local_edit_commits_immediately_test() -> Nil {
-  let state = channel.new(channel.InitSequence, replica: "a")
+  let state = channel.new(channel.InitSequenceCrdt, replica: "a")
   let assert Ok(#(state, _, _)) =
     channel.apply_p2p_local(
       state,
-      channel.SequenceInsertEdit(0, json.string("a")),
+      channel.SequenceCrdtInsertEdit(0, json.string("a")),
     )
   let assert Ok(#(state, _, _)) =
     channel.apply_p2p_local(
       state,
-      channel.SequenceInsertEdit(1, json.string("b")),
+      channel.SequenceCrdtInsertEdit(1, json.string("b")),
     )
   let assert Ok(#(state, events, _operation)) =
-    channel.apply_p2p_local(state, channel.SequenceMoveEdit(1, 0))
+    channel.apply_p2p_local(state, channel.SequenceCrdtMoveEdit(1, 0))
 
   events
   |> expect.to_equal([
-    channel.SequenceEvent(
-      sequence_kernel.SequenceChanged([json.string("b"), json.string("a")]),
+    channel.SequenceCrdtEvent(
+      sequence_crdt_kernel.SequenceCrdtChanged([
+        json.string("b"),
+        json.string("a"),
+      ]),
     ),
   ])
 
-  let assert channel.SequenceState(kernel) = state
+  let assert channel.SequenceCrdtState(kernel) = state
   kernel.pending |> expect.to_equal([])
-  sequence_kernel.values(kernel)
+  sequence_crdt_kernel.values(kernel)
   |> expect.to_equal([json.string("b"), json.string("a")])
-  sequence_kernel.sequenced_values(kernel)
+  sequence_crdt_kernel.sequenced_values(kernel)
   |> expect.to_equal([json.string("b"), json.string("a")])
 }
 
 pub fn sequence_replace_local_edit_commits_immediately_test() -> Nil {
-  let state = channel.new(channel.InitSequence, replica: "a")
+  let state = channel.new(channel.InitSequenceCrdt, replica: "a")
   let assert Ok(#(state, _, _)) =
     channel.apply_p2p_local(
       state,
-      channel.SequenceInsertEdit(0, json.string("a")),
+      channel.SequenceCrdtInsertEdit(0, json.string("a")),
     )
   let assert Ok(#(state, events, _operation)) =
     channel.apply_p2p_local(
       state,
-      channel.SequenceReplaceEdit(0, json.string("b")),
+      channel.SequenceCrdtReplaceEdit(0, json.string("b")),
     )
 
   events
   |> expect.to_equal([
-    channel.SequenceEvent(sequence_kernel.SequenceChanged([json.string("b")])),
+    channel.SequenceCrdtEvent(
+      sequence_crdt_kernel.SequenceCrdtChanged([json.string("b")]),
+    ),
   ])
 
-  let assert channel.SequenceState(kernel) = state
+  let assert channel.SequenceCrdtState(kernel) = state
   kernel.pending |> expect.to_equal([])
-  sequence_kernel.values(kernel) |> expect.to_equal([json.string("b")])
-  sequence_kernel.sequenced_values(kernel)
+  sequence_crdt_kernel.values(kernel) |> expect.to_equal([json.string("b")])
+  sequence_crdt_kernel.sequenced_values(kernel)
   |> expect.to_equal([json.string("b")])
 }
 
 pub fn text_local_edit_commits_immediately_test() -> Nil {
-  let state = channel.new(channel.InitText, replica: "a")
+  let state = channel.new(channel.InitTextCrdt, replica: "a")
   let assert Ok(#(state, events, _operation)) =
-    channel.apply_p2p_local(state, channel.TextInsertEdit(0, "hi"))
-
-  events |> expect.to_equal([channel.TextEvent(text_kernel.TextChanged("hi"))])
-
-  let assert channel.TextState(kernel) = state
-  kernel.pending |> expect.to_equal([])
-  text_kernel.value(kernel) |> expect.to_equal("hi")
-  text_kernel.sequenced_value(kernel) |> expect.to_equal("hi")
-}
-
-pub fn text_delete_range_local_edit_commits_immediately_test() -> Nil {
-  let state = channel.new(channel.InitText, replica: "a")
-  let assert Ok(#(state, _, _)) =
-    channel.apply_p2p_local(state, channel.TextInsertEdit(0, "hello"))
-  let assert Ok(#(state, events, _operation)) =
-    channel.apply_p2p_local(state, channel.TextDeleteRangeEdit(1, 3))
-
-  events
-  |> expect.to_equal([channel.TextEvent(text_kernel.TextChanged("hlo"))])
-
-  let assert channel.TextState(kernel) = state
-  kernel.pending |> expect.to_equal([])
-  text_kernel.value(kernel) |> expect.to_equal("hlo")
-  text_kernel.sequenced_value(kernel) |> expect.to_equal("hlo")
-}
-
-pub fn text_replace_range_local_edit_commits_immediately_test() -> Nil {
-  let state = channel.new(channel.InitText, replica: "a")
-  let assert Ok(#(state, _, _)) =
-    channel.apply_p2p_local(state, channel.TextInsertEdit(0, "hello"))
-  let assert Ok(#(state, events, _operation)) =
-    channel.apply_p2p_local(state, channel.TextReplaceRangeEdit(0, 5, "world"))
-
-  events
-  |> expect.to_equal([channel.TextEvent(text_kernel.TextChanged("world"))])
-
-  let assert channel.TextState(kernel) = state
-  kernel.pending |> expect.to_equal([])
-  text_kernel.value(kernel) |> expect.to_equal("world")
-  text_kernel.sequenced_value(kernel) |> expect.to_equal("world")
-}
-
-pub fn text_append_local_edit_commits_immediately_test() -> Nil {
-  let state = channel.new(channel.InitText, replica: "a")
-  let assert Ok(#(state, _, _)) =
-    channel.apply_p2p_local(state, channel.TextInsertEdit(0, "hello "))
-  let assert Ok(#(state, events, _operation)) =
-    channel.apply_p2p_local(state, channel.TextAppendEdit("world"))
+    channel.apply_p2p_local(state, channel.TextCrdtInsertEdit(0, "hi"))
 
   events
   |> expect.to_equal([
-    channel.TextEvent(text_kernel.TextChanged("hello world")),
+    channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("hi")),
   ])
 
-  let assert channel.TextState(kernel) = state
+  let assert channel.TextCrdtState(kernel) = state
   kernel.pending |> expect.to_equal([])
-  text_kernel.value(kernel) |> expect.to_equal("hello world")
-  text_kernel.sequenced_value(kernel) |> expect.to_equal("hello world")
+  text_crdt_kernel.value(kernel) |> expect.to_equal("hi")
+  text_crdt_kernel.sequenced_value(kernel) |> expect.to_equal("hi")
+}
+
+pub fn text_delete_range_local_edit_commits_immediately_test() -> Nil {
+  let state = channel.new(channel.InitTextCrdt, replica: "a")
+  let assert Ok(#(state, _, _)) =
+    channel.apply_p2p_local(state, channel.TextCrdtInsertEdit(0, "hello"))
+  let assert Ok(#(state, events, _operation)) =
+    channel.apply_p2p_local(state, channel.TextCrdtDeleteRangeEdit(1, 3))
+
+  events
+  |> expect.to_equal([
+    channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("hlo")),
+  ])
+
+  let assert channel.TextCrdtState(kernel) = state
+  kernel.pending |> expect.to_equal([])
+  text_crdt_kernel.value(kernel) |> expect.to_equal("hlo")
+  text_crdt_kernel.sequenced_value(kernel) |> expect.to_equal("hlo")
+}
+
+pub fn text_replace_range_local_edit_commits_immediately_test() -> Nil {
+  let state = channel.new(channel.InitTextCrdt, replica: "a")
+  let assert Ok(#(state, _, _)) =
+    channel.apply_p2p_local(state, channel.TextCrdtInsertEdit(0, "hello"))
+  let assert Ok(#(state, events, _operation)) =
+    channel.apply_p2p_local(
+      state,
+      channel.TextCrdtReplaceRangeEdit(0, 5, "world"),
+    )
+
+  events
+  |> expect.to_equal([
+    channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("world")),
+  ])
+
+  let assert channel.TextCrdtState(kernel) = state
+  kernel.pending |> expect.to_equal([])
+  text_crdt_kernel.value(kernel) |> expect.to_equal("world")
+  text_crdt_kernel.sequenced_value(kernel) |> expect.to_equal("world")
+}
+
+pub fn text_append_local_edit_commits_immediately_test() -> Nil {
+  let state = channel.new(channel.InitTextCrdt, replica: "a")
+  let assert Ok(#(state, _, _)) =
+    channel.apply_p2p_local(state, channel.TextCrdtInsertEdit(0, "hello "))
+  let assert Ok(#(state, events, _operation)) =
+    channel.apply_p2p_local(state, channel.TextCrdtAppendEdit("world"))
+
+  events
+  |> expect.to_equal([
+    channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("hello world")),
+  ])
+
+  let assert channel.TextCrdtState(kernel) = state
+  kernel.pending |> expect.to_equal([])
+  text_crdt_kernel.value(kernel) |> expect.to_equal("hello world")
+  text_crdt_kernel.sequenced_value(kernel) |> expect.to_equal("hello world")
 }
 
 pub fn text_empty_edit_still_commits_an_operation_test() -> Nil {
   // Unlike the server-backed `insert`, the p2p path always reports an operation
   // — there is no pending queue to spare from a content-free entry, so even a
   // no-operation edit (inserting "") is harmless to commit and broadcast.
-  let state = channel.new(channel.InitText, replica: "a")
+  let state = channel.new(channel.InitTextCrdt, replica: "a")
   let assert Ok(#(state, events, operation)) =
-    channel.apply_p2p_local(state, channel.TextInsertEdit(0, ""))
+    channel.apply_p2p_local(state, channel.TextCrdtInsertEdit(0, ""))
 
   events |> expect.to_equal([])
   case operation {
-    channel.TextOperation(text_kernel.Insert(0, "", _delta)) -> Nil
-    channel.TextOperation(text_kernel.Insert(..))
-    | channel.TextOperation(text_kernel.DeleteRange(..))
-    | channel.TextOperation(text_kernel.ReplaceRange(..))
-    | channel.TextOperation(text_kernel.Append(..))
+    channel.TextCrdtOperation(text_crdt_kernel.Insert(0, "", _delta)) -> Nil
+    channel.TextCrdtOperation(text_crdt_kernel.Insert(..))
+    | channel.TextCrdtOperation(text_crdt_kernel.DeleteRange(..))
+    | channel.TextCrdtOperation(text_crdt_kernel.ReplaceRange(..))
+    | channel.TextCrdtOperation(text_crdt_kernel.Append(..))
     | channel.MapOperation(..)
     | channel.CounterOperation(..)
     | channel.PnCounterOperation(..)
@@ -968,15 +983,15 @@ pub fn text_empty_edit_still_commits_an_operation_test() -> Nil {
     | channel.JsonOtOperation(..)
     | channel.DirectoryOperation(..)
     | channel.FifoWorkQueueOperation(..)
-    | channel.SequenceOperation(..)
+    | channel.SequenceCrdtOperation(..)
     | channel.RichTextOperation(..)
     | channel.TreeOperation(..) ->
       panic as "expected an Insert(0, \"\", _) op even for an empty edit"
   }
 
-  let assert channel.TextState(kernel) = state
+  let assert channel.TextCrdtState(kernel) = state
   kernel.pending |> expect.to_equal([])
-  text_kernel.value(kernel) |> expect.to_equal("")
+  text_crdt_kernel.value(kernel) |> expect.to_equal("")
 }
 
 // --- dispatch rejection: ineligible channels and mismatched edits/operations.
@@ -1005,9 +1020,9 @@ pub fn apply_p2p_local_rejects_mismatched_edit_test() -> Nil {
 
 pub fn apply_p2p_remote_rejects_mismatched_operation_test() -> Nil {
   let pn_counter_state = channel.new(channel.InitPnCounter, replica: "a")
-  let text_state = channel.new(channel.InitText, replica: "b")
+  let text_state = channel.new(channel.InitTextCrdt, replica: "b")
   let assert Ok(#(_, _, text_operation)) =
-    channel.apply_p2p_local(text_state, channel.TextAppendEdit("z"))
+    channel.apply_p2p_local(text_state, channel.TextCrdtAppendEdit("z"))
 
   channel.apply_p2p_remote(pn_counter_state, text_operation)
   |> expect_unsupported_p2p
@@ -1028,14 +1043,14 @@ pub fn or_map_set_register_against_tally_mode_is_rejected_test() -> Nil {
 }
 
 pub fn sequence_edit_out_of_bounds_is_rejected_test() -> Nil {
-  let state = channel.new(channel.InitSequence, replica: "a")
-  channel.apply_p2p_local(state, channel.SequenceDeleteEdit(0))
+  let state = channel.new(channel.InitSequenceCrdt, replica: "a")
+  channel.apply_p2p_local(state, channel.SequenceCrdtDeleteEdit(0))
   |> expect_unsupported_p2p
 }
 
 pub fn text_edit_out_of_bounds_is_rejected_test() -> Nil {
-  let state = channel.new(channel.InitText, replica: "a")
-  channel.apply_p2p_local(state, channel.TextDeleteRangeEdit(0, 1))
+  let state = channel.new(channel.InitTextCrdt, replica: "a")
+  channel.apply_p2p_local(state, channel.TextCrdtDeleteRangeEdit(0, 1))
   |> expect_unsupported_p2p
 }
 
@@ -1291,11 +1306,11 @@ pub fn two_p_set_add_then_remove_converges_across_order_test() -> Nil {
 /// order never matters.
 pub fn sequence_concurrent_inserts_converge_across_order_test() -> Nil {
   let insert_at = fn(replica: String, value: String) -> channel.ChannelOperation {
-    let state = channel.new(channel.InitSequence, replica: replica)
+    let state = channel.new(channel.InitSequenceCrdt, replica: replica)
     let assert Ok(#(_, _, operation)) =
       channel.apply_p2p_local(
         state,
-        channel.SequenceInsertEdit(0, json.string(value)),
+        channel.SequenceCrdtInsertEdit(0, json.string(value)),
       )
     operation
   }
@@ -1305,13 +1320,13 @@ pub fn sequence_concurrent_inserts_converge_across_order_test() -> Nil {
     insert_at("c", "c"),
   ]
   let read = fn(state) {
-    let assert channel.SequenceState(kernel) = state
-    #(sequence_kernel.values(kernel), kernel.pending == [])
+    let assert channel.SequenceCrdtState(kernel) = state
+    #(sequence_crdt_kernel.values(kernel), kernel.pending == [])
   }
 
   let #(values, pending_empty) =
     assert_converges(
-      fn() { channel.new(channel.InitSequence, replica: "o") },
+      fn() { channel.new(channel.InitSequenceCrdt, replica: "o") },
       operations,
       read,
     )
@@ -1324,31 +1339,31 @@ pub fn sequence_concurrent_inserts_converge_across_order_test() -> Nil {
 }
 
 pub fn sequence_delete_p2p_converges_across_order_and_duplicates_test() -> Nil {
-  let state_a = channel.new(channel.InitSequence, replica: "a")
+  let state_a = channel.new(channel.InitSequenceCrdt, replica: "a")
   let assert Ok(#(_, _, insert_operation)) =
     channel.apply_p2p_local(
       state_a,
-      channel.SequenceInsertEdit(0, json.string("x")),
+      channel.SequenceCrdtInsertEdit(0, json.string("x")),
     )
 
-  let state_b = channel.new(channel.InitSequence, replica: "b")
+  let state_b = channel.new(channel.InitSequenceCrdt, replica: "b")
   let assert Ok(#(state_b, _)) =
     channel.apply_p2p_remote(state_b, insert_operation)
   let assert Ok(#(state_b, _, delete_operation)) =
-    channel.apply_p2p_local(state_b, channel.SequenceDeleteEdit(0))
+    channel.apply_p2p_local(state_b, channel.SequenceCrdtDeleteEdit(0))
 
   // The delete edit itself commits immediately too: no pending entry.
-  let assert channel.SequenceState(delete_kernel) = state_b
+  let assert channel.SequenceCrdtState(delete_kernel) = state_b
   delete_kernel.pending |> expect.to_equal([])
-  sequence_kernel.values(delete_kernel) |> expect.to_equal([])
+  sequence_crdt_kernel.values(delete_kernel) |> expect.to_equal([])
 
   let read = fn(state) {
-    let assert channel.SequenceState(kernel) = state
-    #(sequence_kernel.values(kernel), kernel.pending == [])
+    let assert channel.SequenceCrdtState(kernel) = state
+    #(sequence_crdt_kernel.values(kernel), kernel.pending == [])
   }
 
   assert_converges(
-    fn() { channel.new(channel.InitSequence, replica: "o") },
+    fn() { channel.new(channel.InitSequenceCrdt, replica: "o") },
     [insert_operation, delete_operation],
     read,
   )
@@ -1356,29 +1371,29 @@ pub fn sequence_delete_p2p_converges_across_order_and_duplicates_test() -> Nil {
 }
 
 pub fn sequence_replace_p2p_converges_across_order_and_duplicates_test() -> Nil {
-  let state_a = channel.new(channel.InitSequence, replica: "a")
+  let state_a = channel.new(channel.InitSequenceCrdt, replica: "a")
   let assert Ok(#(_, _, insert_operation)) =
     channel.apply_p2p_local(
       state_a,
-      channel.SequenceInsertEdit(0, json.string("x")),
+      channel.SequenceCrdtInsertEdit(0, json.string("x")),
     )
 
-  let state_b = channel.new(channel.InitSequence, replica: "b")
+  let state_b = channel.new(channel.InitSequenceCrdt, replica: "b")
   let assert Ok(#(state_b, _)) =
     channel.apply_p2p_remote(state_b, insert_operation)
   let assert Ok(#(_, _, replace_operation)) =
     channel.apply_p2p_local(
       state_b,
-      channel.SequenceReplaceEdit(0, json.string("y")),
+      channel.SequenceCrdtReplaceEdit(0, json.string("y")),
     )
 
   let read = fn(state) {
-    let assert channel.SequenceState(kernel) = state
-    #(sequence_kernel.values(kernel), kernel.pending == [])
+    let assert channel.SequenceCrdtState(kernel) = state
+    #(sequence_crdt_kernel.values(kernel), kernel.pending == [])
   }
 
   assert_converges(
-    fn() { channel.new(channel.InitSequence, replica: "o") },
+    fn() { channel.new(channel.InitSequenceCrdt, replica: "o") },
     [insert_operation, replace_operation],
     read,
   )
@@ -1390,33 +1405,33 @@ pub fn sequence_replace_p2p_converges_across_order_and_duplicates_test() -> Nil 
 /// here alongside the inserts it depends on; every order (and a full
 /// redelivered duplicate of the batch) must still converge.
 pub fn sequence_move_p2p_converges_across_order_and_duplicates_test() -> Nil {
-  let state_a = channel.new(channel.InitSequence, replica: "a")
+  let state_a = channel.new(channel.InitSequenceCrdt, replica: "a")
   let assert Ok(#(state_a, _, insert_a_operation)) =
     channel.apply_p2p_local(
       state_a,
-      channel.SequenceInsertEdit(0, json.string("a")),
+      channel.SequenceCrdtInsertEdit(0, json.string("a")),
     )
   let assert Ok(#(_, _, insert_b_operation)) =
     channel.apply_p2p_local(
       state_a,
-      channel.SequenceInsertEdit(1, json.string("b")),
+      channel.SequenceCrdtInsertEdit(1, json.string("b")),
     )
 
-  let state_c = channel.new(channel.InitSequence, replica: "c")
+  let state_c = channel.new(channel.InitSequenceCrdt, replica: "c")
   let assert Ok(#(state_c, _)) =
     channel.apply_p2p_remote(state_c, insert_a_operation)
   let assert Ok(#(state_c, _)) =
     channel.apply_p2p_remote(state_c, insert_b_operation)
   let assert Ok(#(_, _, move_operation)) =
-    channel.apply_p2p_local(state_c, channel.SequenceMoveEdit(1, 0))
+    channel.apply_p2p_local(state_c, channel.SequenceCrdtMoveEdit(1, 0))
 
   let read = fn(state) {
-    let assert channel.SequenceState(kernel) = state
-    #(sequence_kernel.values(kernel), kernel.pending == [])
+    let assert channel.SequenceCrdtState(kernel) = state
+    #(sequence_crdt_kernel.values(kernel), kernel.pending == [])
   }
 
   assert_converges(
-    fn() { channel.new(channel.InitSequence, replica: "o") },
+    fn() { channel.new(channel.InitSequenceCrdt, replica: "o") },
     [insert_a_operation, insert_b_operation, move_operation],
     read,
   )
@@ -1427,9 +1442,9 @@ pub fn sequence_move_p2p_converges_across_order_and_duplicates_test() -> Nil {
 /// having observed the others yet.
 pub fn text_concurrent_inserts_converge_across_order_test() -> Nil {
   let insert_at = fn(replica: String, value: String) -> channel.ChannelOperation {
-    let state = channel.new(channel.InitText, replica: replica)
+    let state = channel.new(channel.InitTextCrdt, replica: replica)
     let assert Ok(#(_, _, operation)) =
-      channel.apply_p2p_local(state, channel.TextInsertEdit(0, value))
+      channel.apply_p2p_local(state, channel.TextCrdtInsertEdit(0, value))
     operation
   }
   let operations = [
@@ -1438,13 +1453,13 @@ pub fn text_concurrent_inserts_converge_across_order_test() -> Nil {
     insert_at("c", "c"),
   ]
   let read = fn(state) {
-    let assert channel.TextState(kernel) = state
-    #(text_kernel.value(kernel), kernel.pending == [])
+    let assert channel.TextCrdtState(kernel) = state
+    #(text_crdt_kernel.value(kernel), kernel.pending == [])
   }
 
   let #(value, pending_empty) =
     assert_converges(
-      fn() { channel.new(channel.InitText, replica: "o") },
+      fn() { channel.new(channel.InitTextCrdt, replica: "o") },
       operations,
       read,
     )
@@ -1457,28 +1472,28 @@ pub fn text_concurrent_inserts_converge_across_order_test() -> Nil {
 }
 
 pub fn text_delete_range_p2p_converges_across_order_and_duplicates_test() -> Nil {
-  let state_a = channel.new(channel.InitText, replica: "a")
+  let state_a = channel.new(channel.InitTextCrdt, replica: "a")
   let assert Ok(#(_, _, insert_operation)) =
-    channel.apply_p2p_local(state_a, channel.TextInsertEdit(0, "hello"))
+    channel.apply_p2p_local(state_a, channel.TextCrdtInsertEdit(0, "hello"))
 
-  let state_b = channel.new(channel.InitText, replica: "b")
+  let state_b = channel.new(channel.InitTextCrdt, replica: "b")
   let assert Ok(#(state_b, _)) =
     channel.apply_p2p_remote(state_b, insert_operation)
   let assert Ok(#(state_b, _, delete_operation)) =
-    channel.apply_p2p_local(state_b, channel.TextDeleteRangeEdit(1, 3))
+    channel.apply_p2p_local(state_b, channel.TextCrdtDeleteRangeEdit(1, 3))
 
   // The delete edit itself commits immediately too: no pending entry.
-  let assert channel.TextState(delete_kernel) = state_b
+  let assert channel.TextCrdtState(delete_kernel) = state_b
   delete_kernel.pending |> expect.to_equal([])
-  text_kernel.value(delete_kernel) |> expect.to_equal("hlo")
+  text_crdt_kernel.value(delete_kernel) |> expect.to_equal("hlo")
 
   let read = fn(state) {
-    let assert channel.TextState(kernel) = state
-    #(text_kernel.value(kernel), kernel.pending == [])
+    let assert channel.TextCrdtState(kernel) = state
+    #(text_crdt_kernel.value(kernel), kernel.pending == [])
   }
 
   assert_converges(
-    fn() { channel.new(channel.InitText, replica: "o") },
+    fn() { channel.new(channel.InitTextCrdt, replica: "o") },
     [insert_operation, delete_operation],
     read,
   )
@@ -1486,26 +1501,26 @@ pub fn text_delete_range_p2p_converges_across_order_and_duplicates_test() -> Nil
 }
 
 pub fn text_replace_range_p2p_converges_across_order_and_duplicates_test() -> Nil {
-  let state_a = channel.new(channel.InitText, replica: "a")
+  let state_a = channel.new(channel.InitTextCrdt, replica: "a")
   let assert Ok(#(_, _, insert_operation)) =
-    channel.apply_p2p_local(state_a, channel.TextInsertEdit(0, "hello"))
+    channel.apply_p2p_local(state_a, channel.TextCrdtInsertEdit(0, "hello"))
 
-  let state_b = channel.new(channel.InitText, replica: "b")
+  let state_b = channel.new(channel.InitTextCrdt, replica: "b")
   let assert Ok(#(state_b, _)) =
     channel.apply_p2p_remote(state_b, insert_operation)
   let assert Ok(#(_, _, replace_operation)) =
     channel.apply_p2p_local(
       state_b,
-      channel.TextReplaceRangeEdit(0, 5, "world"),
+      channel.TextCrdtReplaceRangeEdit(0, 5, "world"),
     )
 
   let read = fn(state) {
-    let assert channel.TextState(kernel) = state
-    #(text_kernel.value(kernel), kernel.pending == [])
+    let assert channel.TextCrdtState(kernel) = state
+    #(text_crdt_kernel.value(kernel), kernel.pending == [])
   }
 
   assert_converges(
-    fn() { channel.new(channel.InitText, replica: "o") },
+    fn() { channel.new(channel.InitTextCrdt, replica: "o") },
     [insert_operation, replace_operation],
     read,
   )
@@ -1518,9 +1533,9 @@ pub fn text_replace_range_p2p_converges_across_order_and_duplicates_test() -> Ni
 /// `text_concurrent_inserts_converge_across_order_test`.
 pub fn text_append_concurrent_converges_across_order_test() -> Nil {
   let append_operation = fn(replica: String, value: String) -> channel.ChannelOperation {
-    let state = channel.new(channel.InitText, replica: replica)
+    let state = channel.new(channel.InitTextCrdt, replica: replica)
     let assert Ok(#(_, _, operation)) =
-      channel.apply_p2p_local(state, channel.TextAppendEdit(value))
+      channel.apply_p2p_local(state, channel.TextCrdtAppendEdit(value))
     operation
   }
   let operations = [
@@ -1529,13 +1544,13 @@ pub fn text_append_concurrent_converges_across_order_test() -> Nil {
     append_operation("c", "c"),
   ]
   let read = fn(state) {
-    let assert channel.TextState(kernel) = state
-    #(text_kernel.value(kernel), kernel.pending == [])
+    let assert channel.TextCrdtState(kernel) = state
+    #(text_crdt_kernel.value(kernel), kernel.pending == [])
   }
 
   let #(value, pending_empty) =
     assert_converges(
-      fn() { channel.new(channel.InitText, replica: "o") },
+      fn() { channel.new(channel.InitTextCrdt, replica: "o") },
       operations,
       read,
     )

@@ -37,13 +37,13 @@ import watershed/runtime_core
 @target(javascript)
 import watershed/schema
 @target(javascript)
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 @target(javascript)
 import watershed/sluice_js
 @target(javascript)
 import watershed/summary_policy
 @target(javascript)
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 @target(javascript)
 import watershed/transport_js
 @target(javascript)
@@ -283,17 +283,17 @@ pub fn sequence_subscription_narrows_local_events_test() -> Nil {
   let document = sluice_js.connect(sluice, "user-a")
   sluice_js.settle(sluice)
 
-  let assert Ok(sequence) = watershed.create_sequence(document)
+  let assert Ok(sequence) = watershed.create_sequence_crdt(document)
   let events = transport_js.new_cell([])
-  watershed.subscribe_sequence(sequence, fn(event) {
+  watershed.subscribe_sequence_crdt(sequence, fn(event) {
     transport_js.set_cell(events, [event])
   })
   let assert Ok(Nil) =
-    watershed.sequence_insert(sequence, 0, json.string("first"))
+    watershed.sequence_crdt_insert(sequence, 0, json.string("first"))
 
   transport_js.get_cell(events)
   |> expect.to_equal([
-    sequence_kernel.SequenceChanged([json.string("first")]),
+    sequence_crdt_kernel.SequenceCrdtChanged([json.string("first")]),
   ])
 }
 
@@ -303,7 +303,7 @@ pub fn ensure_sequence_adopts_stored_field_test() -> Nil {
     sluice_js.start(tenant: "default", document: "ensure-sequence-js")
   let document_a = sluice_js.connect(sluice, "user-a")
   let document_b = sluice_js.connect(sluice, "user-b")
-  let field: schema.ChannelField(SequenceFields, schema.SequenceChannel) =
+  let field: schema.ChannelField(SequenceFields, schema.SequenceCrdtChannel) =
     schema.channel_field("items")
   let root_a: watershed.TypedMap(SequenceFields) =
     watershed.root_typed(document_a)
@@ -311,73 +311,74 @@ pub fn ensure_sequence_adopts_stored_field_test() -> Nil {
     watershed.root_typed(document_b)
   sluice_js.settle(sluice)
 
-  let assert Ok(sequence_a) = watershed.create_sequence(document_a)
-  let assert Ok(Nil) = watershed.set_sequence_field(root_a, field, sequence_a)
+  let assert Ok(sequence_a) = watershed.create_sequence_crdt(document_a)
+  let assert Ok(Nil) =
+    watershed.set_sequence_crdt_field(root_a, field, sequence_a)
   sluice_js.settle(sluice)
 
   let outcome = transport_js.new_cell(None)
-  watershed.ensure_sequence(document_b, root_b, field, fn(value) {
+  watershed.ensure_sequence_crdt(document_b, root_b, field, fn(value) {
     transport_js.set_cell(outcome, Some(value))
   })
   let assert Some(Ok(sequence_b)) = transport_js.get_cell(outcome)
   let assert Ok(Some(resolved)) =
-    watershed.resolve_sequence_field(document_b, root_b, field)
+    watershed.resolve_sequence_crdt_field(document_b, root_b, field)
   let assert Ok(Nil) =
-    watershed.sequence_insert(sequence_a, 0, json.string("ensured"))
+    watershed.sequence_crdt_insert(sequence_a, 0, json.string("ensured"))
   sluice_js.settle(sluice)
-  watershed.sequence_values(sequence_b)
-  |> expect.to_equal(watershed.sequence_values(resolved))
+  watershed.sequence_crdt_values(sequence_b)
+  |> expect.to_equal(watershed.sequence_crdt_values(resolved))
 }
 
 @target(javascript)
-pub fn shared_sequence_converges_test() -> Nil {
+pub fn sequence_crdt_converges_test() -> Nil {
   let sluice =
     sluice_js.start(tenant: "default", document: "shared-sequence-js")
   let document_a = sluice_js.connect(sluice, "user-a")
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
-  let assert Ok(sequence_a) = watershed.create_sequence(document_a)
+  let assert Ok(sequence_a) = watershed.create_sequence_crdt(document_a)
   let assert Ok(Nil) =
-    watershed.sequence_insert(sequence_a, 0, json.string("base"))
+    watershed.sequence_crdt_insert(sequence_a, 0, json.string("base"))
   watershed.set(
     watershed.root(document_a),
     "items",
-    watershed.sequence_handle_of(sequence_a),
+    watershed.sequence_crdt_handle_of(sequence_a),
   )
   sluice_js.settle(sluice)
 
   let assert Ok(sequence_handle) =
     watershed.get(watershed.root(document_b), "items")
   let assert Ok(sequence_b) =
-    watershed.resolve_sequence(document_b, sequence_handle)
+    watershed.resolve_sequence_crdt(document_b, sequence_handle)
   case
-    watershed.resolve_sequence(
+    watershed.resolve_sequence_crdt(
       document_b,
       watershed.handle_of(watershed.root(document_b)),
     )
   {
     Error(_) -> Nil
-    Ok(_) -> panic as "expected map handle resolution to fail for SharedSequence"
+    Ok(_) -> panic as "expected map handle resolution to fail for SequenceCrdt"
   }
 
   let assert Ok(Nil) =
-    watershed.sequence_insert(sequence_a, 1, json.string("a"))
+    watershed.sequence_crdt_insert(sequence_a, 1, json.string("a"))
   let assert Ok(Nil) =
-    watershed.sequence_insert(sequence_b, 1, json.string("b"))
+    watershed.sequence_crdt_insert(sequence_b, 1, json.string("b"))
   sluice_js.settle(sluice)
 
-  watershed.sequence_values(sequence_a)
-  |> expect.to_equal(watershed.sequence_values(sequence_b))
+  watershed.sequence_crdt_values(sequence_a)
+  |> expect.to_equal(watershed.sequence_crdt_values(sequence_b))
 
-  let assert Ok(Nil) = watershed.sequence_move(sequence_a, 0, 2)
+  let assert Ok(Nil) = watershed.sequence_crdt_move(sequence_a, 0, 2)
   let assert Ok(Nil) =
-    watershed.sequence_replace(sequence_b, 0, json.string("B"))
+    watershed.sequence_crdt_replace(sequence_b, 0, json.string("B"))
   sluice_js.settle(sluice)
-  watershed.sequence_values(sequence_a)
-  |> expect.to_equal(watershed.sequence_values(sequence_b))
+  watershed.sequence_crdt_values(sequence_a)
+  |> expect.to_equal(watershed.sequence_crdt_values(sequence_b))
 
-  watershed.sequence_delete(sequence_a, 99)
+  watershed.sequence_crdt_delete(sequence_a, 99)
   |> expect.to_equal(Error("delete index 99 invalid for length 3"))
 }
 
@@ -393,23 +394,24 @@ pub fn concurrent_sequence_move_preserves_every_element_test() -> Nil {
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
-  let assert Ok(sequence_a) = watershed.create_sequence(document_a)
+  let assert Ok(sequence_a) = watershed.create_sequence_crdt(document_a)
   let assert Ok(Nil) =
-    watershed.sequence_insert(sequence_a, 0, json.string("one"))
+    watershed.sequence_crdt_insert(sequence_a, 0, json.string("one"))
   let assert Ok(Nil) =
-    watershed.sequence_insert(sequence_a, 1, json.string("two"))
+    watershed.sequence_crdt_insert(sequence_a, 1, json.string("two"))
   let assert Ok(Nil) =
-    watershed.sequence_insert(sequence_a, 2, json.string("three"))
+    watershed.sequence_crdt_insert(sequence_a, 2, json.string("three"))
   watershed.set(
     watershed.root(document_a),
     "tracks",
-    watershed.sequence_handle_of(sequence_a),
+    watershed.sequence_crdt_handle_of(sequence_a),
   )
   sluice_js.settle(sluice)
 
   let assert Ok(handle) = watershed.get(watershed.root(document_b), "tracks")
-  let assert Ok(sequence_b) = watershed.resolve_sequence(document_b, handle)
-  watershed.sequence_values(sequence_b)
+  let assert Ok(sequence_b) =
+    watershed.resolve_sequence_crdt(document_b, handle)
+  watershed.sequence_crdt_values(sequence_b)
   |> expect.to_equal([
     json.string("one"),
     json.string("two"),
@@ -420,13 +422,13 @@ pub fn concurrent_sequence_move_preserves_every_element_test() -> Nil {
   // destinations are interpreted after removal, so 2 is the tail of the
   // two-element list left behind — the same arithmetic the example's ↓ button
   // uses.
-  let assert Ok(Nil) = watershed.sequence_move(sequence_a, 0, 2)
+  let assert Ok(Nil) = watershed.sequence_crdt_move(sequence_a, 0, 2)
   let assert Ok(Nil) =
-    watershed.sequence_replace(sequence_b, 1, json.string("TWO"))
+    watershed.sequence_crdt_replace(sequence_b, 1, json.string("TWO"))
   sluice_js.settle(sluice)
 
-  let values_a = watershed.sequence_values(sequence_a)
-  let values_b = watershed.sequence_values(sequence_b)
+  let values_a = watershed.sequence_crdt_values(sequence_a)
+  let values_b = watershed.sequence_crdt_values(sequence_b)
 
   values_a |> expect.to_equal(values_b)
   list.length(values_a) |> expect.to_equal(3)
@@ -464,45 +466,45 @@ pub fn runtime_rich_text_create_submit_and_view_test() -> Nil {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(javascript)
-pub fn shared_text_converges_test() -> Nil {
+pub fn text_crdt_converges_test() -> Nil {
   let sluice = sluice_js.start(tenant: "default", document: "shared-text-js")
   let document_a = sluice_js.connect(sluice, "user-a")
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
-  let assert Ok(text_a) = watershed.create_text(document_a)
-  let assert Ok(Nil) = watershed.text_insert(text_a, 0, "base")
+  let assert Ok(text_a) = watershed.create_text_crdt(document_a)
+  let assert Ok(Nil) = watershed.text_crdt_insert(text_a, 0, "base")
   watershed.set(
     watershed.root(document_a),
     "doc",
-    watershed.text_handle_of(text_a),
+    watershed.text_crdt_handle_of(text_a),
   )
   sluice_js.settle(sluice)
 
   let assert Ok(text_handle) = watershed.get(watershed.root(document_b), "doc")
-  let assert Ok(text_b) = watershed.resolve_text(document_b, text_handle)
+  let assert Ok(text_b) = watershed.resolve_text_crdt(document_b, text_handle)
   // A map handle does not resolve as text.
   case
-    watershed.resolve_text(
+    watershed.resolve_text_crdt(
       document_b,
       watershed.handle_of(watershed.root(document_b)),
     )
   {
     Error(_) -> Nil
-    Ok(_) -> panic as "expected map handle resolution to fail for SharedText"
+    Ok(_) -> panic as "expected map handle resolution to fail for TextCrdt"
   }
-  watershed.text_value(text_b) |> expect.to_equal("base")
+  watershed.text_crdt_value(text_b) |> expect.to_equal("base")
 
   // Concurrent inserts at the same index (both authors type at the gap
   // before "base" before either has seen the other's edit) still converge:
   // both replicas end up with the same string, containing both insertions.
-  let assert Ok(Nil) = watershed.text_insert(text_a, 0, "A-")
-  let assert Ok(Nil) = watershed.text_insert(text_b, 0, "B-")
+  let assert Ok(Nil) = watershed.text_crdt_insert(text_a, 0, "A-")
+  let assert Ok(Nil) = watershed.text_crdt_insert(text_b, 0, "B-")
   sluice_js.settle(sluice)
 
-  watershed.text_value(text_a)
-  |> expect.to_equal(watershed.text_value(text_b))
-  let converged = watershed.text_value(text_a)
+  watershed.text_crdt_value(text_a)
+  |> expect.to_equal(watershed.text_crdt_value(text_b))
+  let converged = watershed.text_crdt_value(text_a)
   string.contains(converged, "A-") |> expect.to_be_true()
   string.contains(converged, "B-") |> expect.to_be_true()
   string.contains(converged, "base") |> expect.to_be_true()
@@ -510,37 +512,37 @@ pub fn shared_text_converges_test() -> Nil {
   // Overlapping delete-range (A) racing a replace-range (B) over intersecting
   // spans still converges deterministically once both sides have merged.
   let assert Ok(Nil) =
-    watershed.text_replace_range(
+    watershed.text_crdt_replace_range(
       text_a,
       0,
-      watershed.text_length(text_a),
+      watershed.text_crdt_length(text_a),
       "abcdef",
     )
   sluice_js.settle(sluice)
-  let assert Ok(Nil) = watershed.text_delete_range(text_a, 1, 4)
-  let assert Ok(Nil) = watershed.text_replace_range(text_b, 2, 5, "XY")
+  let assert Ok(Nil) = watershed.text_crdt_delete_range(text_a, 1, 4)
+  let assert Ok(Nil) = watershed.text_crdt_replace_range(text_b, 2, 5, "XY")
   sluice_js.settle(sluice)
-  watershed.text_value(text_a)
-  |> expect.to_equal(watershed.text_value(text_b))
+  watershed.text_crdt_value(text_a)
+  |> expect.to_equal(watershed.text_crdt_value(text_b))
 
   // An append racing a concurrent insert also converges.
-  let assert Ok(Nil) = watershed.text_append(text_a, "!!!")
-  let assert Ok(Nil) = watershed.text_insert(text_b, 0, ">>")
+  let assert Ok(Nil) = watershed.text_crdt_append(text_a, "!!!")
+  let assert Ok(Nil) = watershed.text_crdt_insert(text_b, 0, ">>")
   sluice_js.settle(sluice)
-  watershed.text_value(text_a)
-  |> expect.to_equal(watershed.text_value(text_b))
+  watershed.text_crdt_value(text_a)
+  |> expect.to_equal(watershed.text_crdt_value(text_b))
 
   // A late joiner replays history and lands on the same text.
   let document_c = sluice_js.connect(sluice, "user-c")
   sluice_js.settle(sluice)
   let assert Ok(handle_for_c) = watershed.get(watershed.root(document_c), "doc")
-  let assert Ok(text_c) = watershed.resolve_text(document_c, handle_for_c)
-  watershed.text_value(text_c)
-  |> expect.to_equal(watershed.text_value(text_a))
+  let assert Ok(text_c) = watershed.resolve_text_crdt(document_c, handle_for_c)
+  watershed.text_crdt_value(text_c)
+  |> expect.to_equal(watershed.text_crdt_value(text_a))
 }
 
 @target(javascript)
-pub fn shared_text_emoji_and_combining_graphemes_converge_test() -> Nil {
+pub fn text_crdt_emoji_and_combining_graphemes_converge_test() -> Nil {
   // "e" + combining acute (U+0301) is one grapheme cluster, and a
   // ZWJ-joined family emoji is a single grapheme despite many codepoints —
   // both must survive concurrent edits and index math intact.
@@ -550,67 +552,69 @@ pub fn shared_text_emoji_and_combining_graphemes_converge_test() -> Nil {
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
-  let assert Ok(text_a) = watershed.create_text(document_a)
+  let assert Ok(text_a) = watershed.create_text_crdt(document_a)
   let combining_e = "e\u{0301}"
   let family =
     "👩" <> "\u{200D}" <> "👩" <> "\u{200D}" <> "👧" <> "\u{200D}" <> "👦"
-  let assert Ok(Nil) = watershed.text_insert(text_a, 0, combining_e <> family)
+  let assert Ok(Nil) =
+    watershed.text_crdt_insert(text_a, 0, combining_e <> family)
   watershed.set(
     watershed.root(document_a),
     "doc",
-    watershed.text_handle_of(text_a),
+    watershed.text_crdt_handle_of(text_a),
   )
   sluice_js.settle(sluice)
 
   let assert Ok(handle) = watershed.get(watershed.root(document_b), "doc")
-  let assert Ok(text_b) = watershed.resolve_text(document_b, handle)
-  watershed.text_length(text_b) |> expect.to_equal(2)
-  watershed.text_value(text_b) |> expect.to_equal(combining_e <> family)
-  watershed.text_substring(text_b, 0, 1) |> expect.to_equal(Ok(combining_e))
-  watershed.text_substring(text_b, 1, 2) |> expect.to_equal(Ok(family))
+  let assert Ok(text_b) = watershed.resolve_text_crdt(document_b, handle)
+  watershed.text_crdt_length(text_b) |> expect.to_equal(2)
+  watershed.text_crdt_value(text_b) |> expect.to_equal(combining_e <> family)
+  watershed.text_crdt_substring(text_b, 0, 1)
+  |> expect.to_equal(Ok(combining_e))
+  watershed.text_crdt_substring(text_b, 1, 2) |> expect.to_equal(Ok(family))
 
   // Concurrent grapheme-cluster inserts between the two clusters, plus a
   // mixed-script append, converge to the same visible string on both sides.
-  let assert Ok(Nil) = watershed.text_insert(text_a, 1, "🎉")
-  let assert Ok(Nil) = watershed.text_append(text_b, "日д")
+  let assert Ok(Nil) = watershed.text_crdt_insert(text_a, 1, "🎉")
+  let assert Ok(Nil) = watershed.text_crdt_append(text_b, "日д")
   sluice_js.settle(sluice)
 
-  watershed.text_value(text_a)
-  |> expect.to_equal(watershed.text_value(text_b))
-  watershed.text_length(text_a) |> expect.to_equal(5)
-  watershed.text_value(text_a)
+  watershed.text_crdt_value(text_a)
+  |> expect.to_equal(watershed.text_crdt_value(text_b))
+  watershed.text_crdt_length(text_a) |> expect.to_equal(5)
+  watershed.text_crdt_value(text_a)
   |> expect.to_equal(combining_e <> "🎉" <> family <> "日д")
 }
 
 @target(javascript)
-pub fn shared_text_invalid_bounds_return_errors_test() -> Nil {
+pub fn text_crdt_invalid_bounds_return_errors_test() -> Nil {
   let sluice =
     sluice_js.start(tenant: "default", document: "shared-text-invalid-js")
   let document = sluice_js.connect(sluice, "user-a")
   sluice_js.settle(sluice)
 
-  let assert Ok(text) = watershed.create_text(document)
-  let assert Ok(Nil) = watershed.text_insert(text, 0, "hello")
+  let assert Ok(text) = watershed.create_text_crdt(document)
+  let assert Ok(Nil) = watershed.text_crdt_insert(text, 0, "hello")
 
-  watershed.text_insert(text, 99, "x")
+  watershed.text_crdt_insert(text, 99, "x")
   |> expect.to_equal(Error("insert index 99 outside 0..5"))
-  watershed.text_insert(text, -1, "x")
+  watershed.text_crdt_insert(text, -1, "x")
   |> expect.to_equal(Error("insert index -1 outside 0..5"))
-  watershed.text_delete_range(text, 3, 1)
+  watershed.text_crdt_delete_range(text, 3, 1)
   |> expect.to_equal(Error("delete range 3..1 invalid for length 5"))
-  watershed.text_delete_range(text, 0, 99)
+  watershed.text_crdt_delete_range(text, 0, 99)
   |> expect.to_equal(Error("delete range 0..99 invalid for length 5"))
-  watershed.text_replace_range(text, 0, 99, "x")
+  watershed.text_crdt_replace_range(text, 0, 99, "x")
   |> expect.to_equal(Error("replace range 0..99 invalid for length 5"))
-  watershed.text_substring(text, 0, 99)
+  watershed.text_crdt_substring(text, 0, 99)
   |> expect.to_equal(Error("substring range 0..99 invalid for length 5"))
 
   // None of the rejected edits changed the text or left pending debris.
-  watershed.text_value(text) |> expect.to_equal("hello")
+  watershed.text_crdt_value(text) |> expect.to_equal("hello")
 }
 
 @target(javascript)
-pub fn shared_text_no_operation_edits_do_not_submit_test() -> Nil {
+pub fn text_crdt_no_operation_edits_do_not_submit_test() -> Nil {
   // No-operation edits (an empty insert/append, or a zero-length
   // delete/replace) must not submit a channel operation: subscribers see no
   // event, and a peer that never delivers anything still converges since
@@ -621,57 +625,58 @@ pub fn shared_text_no_operation_edits_do_not_submit_test() -> Nil {
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
-  let assert Ok(text_a) = watershed.create_text(document_a)
-  let assert Ok(Nil) = watershed.text_insert(text_a, 0, "hello")
+  let assert Ok(text_a) = watershed.create_text_crdt(document_a)
+  let assert Ok(Nil) = watershed.text_crdt_insert(text_a, 0, "hello")
   watershed.set(
     watershed.root(document_a),
     "doc",
-    watershed.text_handle_of(text_a),
+    watershed.text_crdt_handle_of(text_a),
   )
   sluice_js.settle(sluice)
 
   let assert Ok(handle) = watershed.get(watershed.root(document_b), "doc")
-  let assert Ok(text_b) = watershed.resolve_text(document_b, handle)
+  let assert Ok(text_b) = watershed.resolve_text_crdt(document_b, handle)
 
   let events = transport_js.new_cell([])
-  watershed.subscribe_text(text_a, fn(event) {
+  watershed.subscribe_text_crdt(text_a, fn(event) {
     transport_js.set_cell(events, [event, ..transport_js.get_cell(events)])
   })
 
   // An empty insert at a valid index is a no-operation: it returns Ok(Nil),
   // fires no event, and never reaches the wire.
-  watershed.text_insert(text_a, 2, "") |> expect.to_equal(Ok(Nil))
+  watershed.text_crdt_insert(text_a, 2, "") |> expect.to_equal(Ok(Nil))
   // A zero-length delete-range/replace-range is likewise a no-operation.
-  watershed.text_delete_range(text_a, 2, 2) |> expect.to_equal(Ok(Nil))
-  watershed.text_replace_range(text_a, 2, 2, "") |> expect.to_equal(Ok(Nil))
+  watershed.text_crdt_delete_range(text_a, 2, 2) |> expect.to_equal(Ok(Nil))
+  watershed.text_crdt_replace_range(text_a, 2, 2, "")
+  |> expect.to_equal(Ok(Nil))
   // Appending "" is a no-operation too.
-  watershed.text_append(text_a, "") |> expect.to_equal(Ok(Nil))
+  watershed.text_crdt_append(text_a, "") |> expect.to_equal(Ok(Nil))
 
   transport_js.get_cell(events) |> expect.to_equal([])
   sluice_js.settle(sluice)
 
   // Nothing was ever submitted, so B never saw an update and both sides
   // remain exactly "hello".
-  watershed.text_value(text_a) |> expect.to_equal("hello")
-  watershed.text_value(text_b) |> expect.to_equal("hello")
+  watershed.text_crdt_value(text_a) |> expect.to_equal("hello")
+  watershed.text_crdt_value(text_b) |> expect.to_equal("hello")
 }
 
 @target(javascript)
-pub fn shared_text_subscription_narrows_local_events_test() -> Nil {
+pub fn text_crdt_subscription_narrows_local_events_test() -> Nil {
   let sluice =
     sluice_js.start(tenant: "default", document: "shared-text-subscription-js")
   let document = sluice_js.connect(sluice, "user-a")
   sluice_js.settle(sluice)
 
-  let assert Ok(text) = watershed.create_text(document)
+  let assert Ok(text) = watershed.create_text_crdt(document)
   let events = transport_js.new_cell([])
-  watershed.subscribe_text(text, fn(event) {
+  watershed.subscribe_text_crdt(text, fn(event) {
     transport_js.set_cell(events, [event])
   })
-  let assert Ok(Nil) = watershed.text_insert(text, 0, "first")
+  let assert Ok(Nil) = watershed.text_crdt_insert(text, 0, "first")
 
   transport_js.get_cell(events)
-  |> expect.to_equal([text_kernel.TextChanged("first")])
+  |> expect.to_equal([text_crdt_kernel.TextCrdtChanged("first")])
 }
 
 @target(javascript)
@@ -679,27 +684,27 @@ pub fn ensure_text_adopts_stored_field_test() -> Nil {
   let sluice = sluice_js.start(tenant: "default", document: "ensure-text-js")
   let document_a = sluice_js.connect(sluice, "user-a")
   let document_b = sluice_js.connect(sluice, "user-b")
-  let field: schema.ChannelField(TextFields, schema.TextChannel) =
+  let field: schema.ChannelField(TextFields, schema.TextCrdtChannel) =
     schema.channel_field("body")
   let root_a: watershed.TypedMap(TextFields) = watershed.root_typed(document_a)
   let root_b: watershed.TypedMap(TextFields) = watershed.root_typed(document_b)
   sluice_js.settle(sluice)
 
-  let assert Ok(text_a) = watershed.create_text(document_a)
-  let assert Ok(Nil) = watershed.set_text_field(root_a, field, text_a)
+  let assert Ok(text_a) = watershed.create_text_crdt(document_a)
+  let assert Ok(Nil) = watershed.set_text_crdt_field(root_a, field, text_a)
   sluice_js.settle(sluice)
 
   let outcome = transport_js.new_cell(None)
-  watershed.ensure_text(document_b, root_b, field, fn(value) {
+  watershed.ensure_text_crdt(document_b, root_b, field, fn(value) {
     transport_js.set_cell(outcome, Some(value))
   })
   let assert Some(Ok(text_b)) = transport_js.get_cell(outcome)
   let assert Ok(Some(resolved)) =
-    watershed.resolve_text_field(document_b, root_b, field)
-  let assert Ok(Nil) = watershed.text_insert(text_a, 0, "ensured")
+    watershed.resolve_text_crdt_field(document_b, root_b, field)
+  let assert Ok(Nil) = watershed.text_crdt_insert(text_a, 0, "ensured")
   sluice_js.settle(sluice)
-  watershed.text_value(text_b)
-  |> expect.to_equal(watershed.text_value(resolved))
+  watershed.text_crdt_value(text_b)
+  |> expect.to_equal(watershed.text_crdt_value(resolved))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

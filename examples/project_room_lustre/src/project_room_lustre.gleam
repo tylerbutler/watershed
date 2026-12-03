@@ -598,8 +598,8 @@ fn refresh(model: Model) -> #(Model, Effect(Msg)) {
         }
         Some(editor), Some(running) ->
           case
-            watershed.text_handle_of(textarea.channel(editor))
-            == watershed.text_handle_of(notes.text(running))
+            watershed.text_crdt_handle_of(textarea.channel(editor))
+            == watershed.text_crdt_handle_of(notes.text(running))
           {
             True -> #(model, effect.none())
             False -> {

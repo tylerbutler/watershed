@@ -2,7 +2,7 @@
 //// grapheme indices of the CRDT.
 ////
 //// A `<textarea>` reports `selectionStart` and `selectionEnd` as counts of
-//// UTF-16 code units. `SharedText` addresses every edit by extended grapheme
+//// UTF-16 code units. `TextCrdt` addresses every edit by extended grapheme
 //// cluster. The two counts agree only for text that contains BMP scalars and
 //// no combining marks. The first emoji, accent, or flag ends that agreement.
 //// If you read a caret position on one side and use it on the other side, the

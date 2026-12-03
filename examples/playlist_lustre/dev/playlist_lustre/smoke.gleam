@@ -1,4 +1,4 @@
-//// Headless smoke test: drive two `watershed` SharedSequence clients
+//// Headless smoke test: drive two `watershed` SequenceCrdt clients
 //// against a live levee dev server (`just server`) from Node, asserting that
 //// concurrent reorders converge. This exercises the sequence kernel, the
 //// sequence wire codecs, the JS runtime, the Phoenix FFI transport, and the
@@ -18,7 +18,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/string
 
-import watershed.{type Document, type SharedSequence, WatershedConfig}
+import watershed.{type Document, type SequenceCrdt, WatershedConfig}
 
 import playlist_lustre/document_schema
 import playlist_lustre/track.{Track}
@@ -80,7 +80,7 @@ fn run_scenario(
   use <- delay(2000)
   log("smoke: ensuring the tracks sequence on A")
 
-  watershed.ensure_sequence(
+  watershed.ensure_sequence_crdt(
     document_a,
     watershed.root_typed(document_a),
     document_schema.tracks(),
@@ -99,7 +99,7 @@ fn run_scenario(
 /// A seeds three tracks, then B resolves the same sequence from the root map.
 fn seed_then_resolve(
   document_b: Document(document_schema.PlaylistDocument),
-  sequence_a: SharedSequence,
+  sequence_a: SequenceCrdt,
 ) -> Nil {
   log("smoke: seeding three tracks from A")
   insert_track(sequence_a, "Windowlicker", "Aphex Twin")
@@ -108,7 +108,7 @@ fn seed_then_resolve(
 
   // Wait for A's attach + inserts to reach B, then resolve on B.
   use <- delay(2000)
-  watershed.ensure_sequence(
+  watershed.ensure_sequence_crdt(
     document_b,
     watershed.root_typed(document_b),
     document_schema.tracks(),
@@ -125,10 +125,7 @@ fn seed_then_resolve(
 }
 
 /// The real test: a move on A racing a replace on B, with no coordination.
-fn concurrent_phase(
-  sequence_a: SharedSequence,
-  sequence_b: SharedSequence,
-) -> Nil {
+fn concurrent_phase(sequence_a: SequenceCrdt, sequence_b: SequenceCrdt) -> Nil {
   use <- delay(500)
   let seeded_a = titles(sequence_a)
   let seeded_b = titles(sequence_b)
@@ -139,9 +136,9 @@ fn concurrent_phase(
   // A lifts track 0 to the end; destinations are interpreted after removal,
   // so index 2 is the tail of the 2-element list left behind.
   log("smoke: concurrent move on A, replace on B")
-  let move_result = watershed.sequence_move(sequence_a, 0, 2)
+  let move_result = watershed.sequence_crdt_move(sequence_a, 0, 2)
   let replace_result =
-    watershed.sequence_replace(
+    watershed.sequence_crdt_replace(
       sequence_b,
       1,
       track.to_json(Track(
@@ -152,7 +149,7 @@ fn concurrent_phase(
     )
 
   // An index past the end must be refused rather than silently clamped.
-  let out_of_bounds = watershed.sequence_delete(sequence_a, 99)
+  let out_of_bounds = watershed.sequence_crdt_delete(sequence_a, 99)
 
   use <- delay(3000)
   let final_a = titles(sequence_a)
@@ -208,16 +205,12 @@ fn concurrent_phase(
   }
 }
 
-fn insert_track(
-  sequence: SharedSequence,
-  title: String,
-  artist: String,
-) -> Nil {
+fn insert_track(sequence: SequenceCrdt, title: String, artist: String) -> Nil {
   let entry = Track(title: title, artist: artist, added_by: "user-a")
   case
-    watershed.sequence_insert(
+    watershed.sequence_crdt_insert(
       sequence,
-      watershed.sequence_length(sequence),
+      watershed.sequence_crdt_length(sequence),
       track.to_json(entry),
     )
   {
@@ -226,8 +219,8 @@ fn insert_track(
   }
 }
 
-fn titles(sequence: SharedSequence) -> List(String) {
-  watershed.sequence_values(sequence)
+fn titles(sequence: SequenceCrdt) -> List(String) {
+  watershed.sequence_crdt_values(sequence)
   |> list.map(fn(value: Json) { track.from_json(value).title })
 }
 

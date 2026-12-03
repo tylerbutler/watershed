@@ -38,7 +38,7 @@ import watershed/rich_text
 import watershed/rich_text_kernel
 import watershed/runtime_core.{type Core}
 import watershed/summary_policy
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 import watershed/wire
 import watershed/wire/fluid_container
 import watershed/wire/fluid_document
@@ -492,7 +492,7 @@ fn decode_outbound_contents(
             decode.run(
               contents,
               checked.value(wire_op.channel_operation_decoder(
-                channel.TextChannel,
+                channel.TextCrdtChannel,
               )),
             )
           {
@@ -547,9 +547,9 @@ fn is_ack_mismatch(core_error: runtime_core.CoreError) -> Bool {
     | runtime_core.OrMapOperationFailed(..)
     | runtime_core.TaskNotAssigned(..)
     | runtime_core.DirectoryOperationFailed(..)
-    | runtime_core.SequenceOperationFailed(..)
+    | runtime_core.SequenceCrdtOperationFailed(..)
     | runtime_core.GCounterOperationFailed(..)
-    | runtime_core.TextOperationFailed(..)
+    | runtime_core.TextCrdtOperationFailed(..)
     | runtime_core.BadSummaryChannel(..)
     | runtime_core.BadBootstrapSeed(..)
     | runtime_core.ContainerOperationFailed(..)
@@ -3569,9 +3569,9 @@ pub fn or_map_mode_mismatch_edits_are_rejected_test() -> Nil {
     | Error(runtime_core.OrMapOperationFailed(..))
     | Error(runtime_core.TaskNotAssigned(..))
     | Error(runtime_core.DirectoryOperationFailed(..))
-    | Error(runtime_core.SequenceOperationFailed(..))
+    | Error(runtime_core.SequenceCrdtOperationFailed(..))
     | Error(runtime_core.GCounterOperationFailed(..))
-    | Error(runtime_core.TextOperationFailed(..))
+    | Error(runtime_core.TextCrdtOperationFailed(..))
     | Error(runtime_core.LwwRegisterOperationFailed(..))
     | Error(runtime_core.LwwMapOperationFailed(..))
     | Error(runtime_core.BadSummaryChannel(..))
@@ -3605,9 +3605,9 @@ pub fn or_map_mode_mismatch_edits_are_rejected_test() -> Nil {
     | Error(runtime_core.OrMapOperationFailed(..))
     | Error(runtime_core.TaskNotAssigned(..))
     | Error(runtime_core.DirectoryOperationFailed(..))
-    | Error(runtime_core.SequenceOperationFailed(..))
+    | Error(runtime_core.SequenceCrdtOperationFailed(..))
     | Error(runtime_core.GCounterOperationFailed(..))
-    | Error(runtime_core.TextOperationFailed(..))
+    | Error(runtime_core.TextCrdtOperationFailed(..))
     | Error(runtime_core.LwwRegisterOperationFailed(..))
     | Error(runtime_core.LwwMapOperationFailed(..))
     | Error(runtime_core.BadSummaryChannel(..))
@@ -3854,9 +3854,9 @@ pub fn wrong_channel_type_edits_are_rejected_test() -> Nil {
     | Error(runtime_core.OrMapOperationFailed(..))
     | Error(runtime_core.TaskNotAssigned(..))
     | Error(runtime_core.DirectoryOperationFailed(..))
-    | Error(runtime_core.SequenceOperationFailed(..))
+    | Error(runtime_core.SequenceCrdtOperationFailed(..))
     | Error(runtime_core.GCounterOperationFailed(..))
-    | Error(runtime_core.TextOperationFailed(..))
+    | Error(runtime_core.TextCrdtOperationFailed(..))
     | Error(runtime_core.LwwRegisterOperationFailed(..))
     | Error(runtime_core.LwwMapOperationFailed(..))
     | Error(runtime_core.BadSummaryChannel(..))
@@ -3880,9 +3880,9 @@ pub fn wrong_channel_type_edits_are_rejected_test() -> Nil {
     | Error(runtime_core.OrMapOperationFailed(..))
     | Error(runtime_core.TaskNotAssigned(..))
     | Error(runtime_core.DirectoryOperationFailed(..))
-    | Error(runtime_core.SequenceOperationFailed(..))
+    | Error(runtime_core.SequenceCrdtOperationFailed(..))
     | Error(runtime_core.GCounterOperationFailed(..))
-    | Error(runtime_core.TextOperationFailed(..))
+    | Error(runtime_core.TextCrdtOperationFailed(..))
     | Error(runtime_core.LwwRegisterOperationFailed(..))
     | Error(runtime_core.LwwMapOperationFailed(..))
     | Error(runtime_core.BadSummaryChannel(..))
@@ -3906,9 +3906,9 @@ pub fn wrong_channel_type_edits_are_rejected_test() -> Nil {
     | Error(runtime_core.OrMapOperationFailed(..))
     | Error(runtime_core.TaskNotAssigned(..))
     | Error(runtime_core.DirectoryOperationFailed(..))
-    | Error(runtime_core.SequenceOperationFailed(..))
+    | Error(runtime_core.SequenceCrdtOperationFailed(..))
     | Error(runtime_core.GCounterOperationFailed(..))
-    | Error(runtime_core.TextOperationFailed(..))
+    | Error(runtime_core.TextCrdtOperationFailed(..))
     | Error(runtime_core.LwwRegisterOperationFailed(..))
     | Error(runtime_core.LwwMapOperationFailed(..))
     | Error(runtime_core.BadSummaryChannel(..))
@@ -3938,9 +3938,9 @@ pub fn wrong_channel_type_edits_are_rejected_test() -> Nil {
     | Error(runtime_core.OrMapOperationFailed(..))
     | Error(runtime_core.TaskNotAssigned(..))
     | Error(runtime_core.DirectoryOperationFailed(..))
-    | Error(runtime_core.SequenceOperationFailed(..))
+    | Error(runtime_core.SequenceCrdtOperationFailed(..))
     | Error(runtime_core.GCounterOperationFailed(..))
-    | Error(runtime_core.TextOperationFailed(..))
+    | Error(runtime_core.TextCrdtOperationFailed(..))
     | Error(runtime_core.LwwRegisterOperationFailed(..))
     | Error(runtime_core.LwwMapOperationFailed(..))
     | Error(runtime_core.BadSummaryChannel(..))
@@ -4423,7 +4423,7 @@ fn text_operation_message(
   client_id client_id: String,
   sequence_number sequence_number: Int,
   client_sequence_number client_sequence_number: Int,
-  operation operation: text_kernel.TextOperation,
+  operation operation: text_crdt_kernel.TextCrdtOperation,
 ) -> types.SequencedDocumentMessage(Dynamic) {
   sequenced_message(
     client_id: Some(client_id),
@@ -4433,7 +4433,7 @@ fn text_operation_message(
     contents: json_to_dynamic(
       expect.to_be_ok(wire_op.encode_channel_envelope(
         address,
-        channel.TextOperation(operation),
+        channel.TextCrdtOperation(operation),
       )),
     ),
   )
@@ -4457,48 +4457,52 @@ fn text_attach_message(
   )
 }
 
-/// A sequenced (acknowledged) `TextState` seeded with `value`, authored by a
+/// A sequenced (acknowledged) `TextCrdtState` seeded with `value`, authored by a
 /// throwaway replica id — used to build attach/summary fixtures.
-fn seeded_text(value: String) -> text_kernel.TextState {
-  let state = text_kernel.new(replica_id.new("seed"))
+fn seeded_text(value: String) -> text_crdt_kernel.TextCrdtState {
+  let state = text_crdt_kernel.new(replica_id.new("seed"))
   case value {
     "" -> state
     _ -> {
       let assert Ok(#(
         state,
         _,
-        Some(text_kernel.Submission(operation, message_id)),
-      )) = text_kernel.insert(state, 0, value)
+        Some(text_crdt_kernel.Submission(operation, message_id)),
+      )) = text_crdt_kernel.insert(state, 0, value)
       let assert Ok(state) =
-        text_kernel.ack_local_with_message_id(state, operation, message_id)
+        text_crdt_kernel.ack_local_with_message_id(state, operation, message_id)
       state
     }
   }
 }
 
-/// A `TextOperation` authored by a completely independent, empty replica —
+/// A `TextCrdtOperation` authored by a completely independent, empty replica —
 /// standing in for a genuinely concurrent remote edit, mirroring
 /// `remote_tally_operation`'s use of a fresh kernel instance.
 fn remote_text_insert_operation(
   index: Int,
   value: String,
-) -> text_kernel.TextOperation {
-  let state = text_kernel.new(replica_id.new(other_client_id))
-  let assert Ok(#(_, _, Some(text_kernel.Submission(operation, _)))) =
-    text_kernel.insert(state, index, value)
+) -> text_crdt_kernel.TextCrdtOperation {
+  let state = text_crdt_kernel.new(replica_id.new(other_client_id))
+  let assert Ok(#(_, _, Some(text_crdt_kernel.Submission(operation, _)))) =
+    text_crdt_kernel.insert(state, index, value)
   operation
 }
 
 pub fn text_create_detached_reports_text_type_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
 
-  runtime_core.require_channel_type(core, "watershed/doc", channel.TextChannel)
+  runtime_core.require_channel_type(
+    core,
+    "watershed/doc",
+    channel.TextCrdtChannel,
+  )
   |> expect.to_equal(Ok(Nil))
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("")
-  runtime_core.text_length(core, "watershed/doc") |> expect.to_equal(0)
+  runtime_core.text_crdt_value(core, "watershed/doc") |> expect.to_equal("")
+  runtime_core.text_crdt_length(core, "watershed/doc") |> expect.to_equal(0)
 }
 
 pub fn text_mutation_on_wrong_channel_type_is_rejected_test() -> Nil {
@@ -4507,11 +4511,11 @@ pub fn text_mutation_on_wrong_channel_type_is_rejected_test() -> Nil {
     runtime_core.create_detached(core, "watershed/tally", channel.InitCounter)
     |> expect.to_be_ok
 
-  runtime_core.text_insert(core, "watershed/tally", 0, "x")
+  runtime_core.text_crdt_insert(core, "watershed/tally", 0, "x")
   |> expect.to_equal(
     Error(runtime_core.WrongChannelType(
       "watershed/tally",
-      expected: channel.TextChannel,
+      expected: channel.TextCrdtChannel,
       actual: channel.CounterChannel,
     )),
   )
@@ -4520,7 +4524,7 @@ pub fn text_mutation_on_wrong_channel_type_is_rejected_test() -> Nil {
 pub fn text_mutation_on_missing_channel_is_unknown_channel_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
 
-  runtime_core.text_insert(core, "watershed/missing", 0, "x")
+  runtime_core.text_crdt_insert(core, "watershed/missing", 0, "x")
   |> expect.to_equal(
     Error(runtime_core.UnknownChannel(
       address: "watershed/missing",
@@ -4535,116 +4539,127 @@ pub fn text_reads_default_for_missing_or_wrong_channel_test() -> Nil {
     runtime_core.create_detached(core, "watershed/tally", channel.InitCounter)
     |> expect.to_be_ok
 
-  runtime_core.text_value(core, "watershed/missing") |> expect.to_equal("")
-  runtime_core.text_length(core, "watershed/missing") |> expect.to_equal(0)
-  runtime_core.text_value(core, "watershed/tally") |> expect.to_equal("")
-  runtime_core.text_length(core, "watershed/tally") |> expect.to_equal(0)
+  runtime_core.text_crdt_value(core, "watershed/missing") |> expect.to_equal("")
+  runtime_core.text_crdt_length(core, "watershed/missing") |> expect.to_equal(0)
+  runtime_core.text_crdt_value(core, "watershed/tally") |> expect.to_equal("")
+  runtime_core.text_crdt_length(core, "watershed/tally") |> expect.to_equal(0)
 }
 
 pub fn detached_text_insert_produces_no_outbound_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "hello")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "hello")
   events
   |> expect.to_equal([
-    #("watershed/doc", channel.TextEvent(text_kernel.TextChanged("hello"))),
+    #(
+      "watershed/doc",
+      channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("hello")),
+    ),
   ])
   outbound |> expect.to_equal([])
   core.in_flight |> expect.to_equal([])
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("hello")
-  runtime_core.text_length(core, "watershed/doc") |> expect.to_equal(5)
+  runtime_core.text_crdt_value(core, "watershed/doc")
+  |> expect.to_equal("hello")
+  runtime_core.text_crdt_length(core, "watershed/doc") |> expect.to_equal(5)
 }
 
 pub fn detached_text_delete_range_produces_no_outbound_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "hello")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "hello")
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.text_delete_range(core, "watershed/doc", 1, 3)
+    runtime_core.text_crdt_delete_range(core, "watershed/doc", 1, 3)
   events
   |> expect.to_equal([
-    #("watershed/doc", channel.TextEvent(text_kernel.TextChanged("hlo"))),
+    #(
+      "watershed/doc",
+      channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("hlo")),
+    ),
   ])
   outbound |> expect.to_equal([])
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("hlo")
+  runtime_core.text_crdt_value(core, "watershed/doc") |> expect.to_equal("hlo")
 }
 
 pub fn detached_text_replace_range_produces_no_outbound_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "hello")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "hello")
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.text_replace_range(core, "watershed/doc", 0, 1, "H")
+    runtime_core.text_crdt_replace_range(core, "watershed/doc", 0, 1, "H")
   events
   |> expect.to_equal([
-    #("watershed/doc", channel.TextEvent(text_kernel.TextChanged("Hello"))),
+    #(
+      "watershed/doc",
+      channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("Hello")),
+    ),
   ])
   outbound |> expect.to_equal([])
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("Hello")
+  runtime_core.text_crdt_value(core, "watershed/doc")
+  |> expect.to_equal("Hello")
 }
 
 pub fn detached_text_append_produces_no_outbound_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "hello")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "hello")
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.text_append(core, "watershed/doc", " world")
+    runtime_core.text_crdt_append(core, "watershed/doc", " world")
   events
   |> expect.to_equal([
     #(
       "watershed/doc",
-      channel.TextEvent(text_kernel.TextChanged("hello world")),
+      channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("hello world")),
     ),
   ])
   outbound |> expect.to_equal([])
-  runtime_core.text_value(core, "watershed/doc")
+  runtime_core.text_crdt_value(core, "watershed/doc")
   |> expect.to_equal("hello world")
 }
 
 pub fn detached_text_valid_empty_edits_are_true_no_operations_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "abc")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "abc")
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.text_insert(core, "watershed/doc", 1, "")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 1, "")
   events |> expect.to_equal([])
   outbound |> expect.to_equal([])
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("abc")
+  runtime_core.text_crdt_value(core, "watershed/doc") |> expect.to_equal("abc")
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.text_delete_range(core, "watershed/doc", 1, 1)
+    runtime_core.text_crdt_delete_range(core, "watershed/doc", 1, 1)
   events |> expect.to_equal([])
   outbound |> expect.to_equal([])
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("abc")
+  runtime_core.text_crdt_value(core, "watershed/doc") |> expect.to_equal("abc")
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.text_replace_range(core, "watershed/doc", 2, 2, "")
+    runtime_core.text_crdt_replace_range(core, "watershed/doc", 2, 2, "")
   events |> expect.to_equal([])
   outbound |> expect.to_equal([])
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("abc")
+  runtime_core.text_crdt_value(core, "watershed/doc") |> expect.to_equal("abc")
 
   let assert Ok(#(_core, events, outbound)) =
-    runtime_core.text_append(core, "watershed/doc", "")
+    runtime_core.text_crdt_append(core, "watershed/doc", "")
   events |> expect.to_equal([])
   outbound |> expect.to_equal([])
 }
@@ -4652,12 +4667,12 @@ pub fn detached_text_valid_empty_edits_are_true_no_operations_test() -> Nil {
 pub fn text_insert_out_of_bounds_is_text_operation_failed_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
 
-  runtime_core.text_insert(core, "watershed/doc", 5, "x")
+  runtime_core.text_crdt_insert(core, "watershed/doc", 5, "x")
   |> expect.to_equal(
-    Error(runtime_core.TextOperationFailed(
+    Error(runtime_core.TextCrdtOperationFailed(
       "watershed/doc",
       "insert index 5 outside 0..0",
     )),
@@ -4667,14 +4682,14 @@ pub fn text_insert_out_of_bounds_is_text_operation_failed_test() -> Nil {
 pub fn text_delete_range_out_of_bounds_is_text_operation_failed_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "abc")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "abc")
 
-  runtime_core.text_delete_range(core, "watershed/doc", 1, 10)
+  runtime_core.text_crdt_delete_range(core, "watershed/doc", 1, 10)
   |> expect.to_equal(
-    Error(runtime_core.TextOperationFailed(
+    Error(runtime_core.TextCrdtOperationFailed(
       "watershed/doc",
       "delete range 1..10 invalid for length 3",
     )),
@@ -4684,14 +4699,14 @@ pub fn text_delete_range_out_of_bounds_is_text_operation_failed_test() -> Nil {
 pub fn text_replace_range_out_of_bounds_is_text_operation_failed_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "abc")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "abc")
 
-  runtime_core.text_replace_range(core, "watershed/doc", 0, 10, "x")
+  runtime_core.text_crdt_replace_range(core, "watershed/doc", 0, 10, "x")
   |> expect.to_equal(
-    Error(runtime_core.TextOperationFailed(
+    Error(runtime_core.TextCrdtOperationFailed(
       "watershed/doc",
       "replace range 0..10 invalid for length 3",
     )),
@@ -4701,47 +4716,47 @@ pub fn text_replace_range_out_of_bounds_is_text_operation_failed_test() -> Nil {
 pub fn text_optimistic_reads_value_length_substring_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "hi 👋 world")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "hi 👋 world")
 
-  runtime_core.text_value(core, "watershed/doc")
+  runtime_core.text_crdt_value(core, "watershed/doc")
   |> expect.to_equal("hi 👋 world")
-  runtime_core.text_length(core, "watershed/doc") |> expect.to_equal(10)
-  runtime_core.text_substring(core, "watershed/doc", 0, 2)
+  runtime_core.text_crdt_length(core, "watershed/doc") |> expect.to_equal(10)
+  runtime_core.text_crdt_substring(core, "watershed/doc", 0, 2)
   |> expect.to_equal(Ok("hi"))
-  runtime_core.text_substring(core, "watershed/doc", 3, 4)
+  runtime_core.text_crdt_substring(core, "watershed/doc", 3, 4)
   |> expect.to_equal(Ok("👋"))
-  runtime_core.text_substring(core, "watershed/doc", 0, 10)
+  runtime_core.text_crdt_substring(core, "watershed/doc", 0, 10)
   |> expect.to_equal(Ok("hi 👋 world"))
 }
 
 pub fn text_substring_invalid_range_is_explicit_error_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "abc")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "abc")
 
-  runtime_core.text_substring(core, "watershed/doc", 2, 1)
+  runtime_core.text_crdt_substring(core, "watershed/doc", 2, 1)
   |> expect.to_equal(Error("substring range 2..1 invalid for length 3"))
 }
 
 pub fn text_substring_missing_channel_is_explicit_error_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
 
-  runtime_core.text_substring(core, "watershed/missing", 0, 1)
+  runtime_core.text_crdt_substring(core, "watershed/missing", 0, 1)
   |> expect.to_equal(Error(
-    "text substring requires a text channel at watershed/missing, found none",
+    "text_crdt_substring requires a TextCrdt channel at watershed/missing, found none",
   ))
 }
 
 pub fn text_attach_via_handle_then_operations_round_trip_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
 
   // Storing the handle attaches the (still-empty) text with its optimistic
@@ -4757,9 +4772,9 @@ pub fn text_attach_via_handle_then_operations_round_trip_test() -> Nil {
     list.map(outbound, decode_outbound_contents)
   let assert DecodedAttach(address: "watershed/doc", snapshot: attach_snapshot) =
     attach_outbound
-  let assert channel.TextSummary(attach_text) = attach_snapshot
-  text_kernel.from_sequenced(attach_text, replica_id.new("test-loader"))
-  |> text_kernel.value
+  let assert channel.TextCrdtSummary(attach_text) = attach_snapshot
+  text_crdt_kernel.from_sequenced(attach_text, replica_id.new("test-loader"))
+  |> text_crdt_kernel.value
   |> expect.to_equal("")
   root_outbound
   |> expect.to_equal(DecodedChannelOperation(
@@ -4797,17 +4812,20 @@ pub fn text_attach_via_handle_then_operations_round_trip_test() -> Nil {
   core.in_flight |> expect.to_equal([])
 
   // An attached insert goes on the wire with the next CSN, tagged with
-  // TextMeta so the ack path can match it FIFO.
+  // TextCrdtMeta so the ack path can match it FIFO.
   let assert Ok(#(core, events, [outbound_operation])) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "hello")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "hello")
   events
   |> expect.to_equal([
-    #("watershed/doc", channel.TextEvent(text_kernel.TextChanged("hello"))),
+    #(
+      "watershed/doc",
+      channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("hello")),
+    ),
   ])
   outbound_operation.client_sequence_number |> expect.to_equal(3)
   let assert DecodedChannelOperation(
     address: "watershed/doc",
-    operation: channel.TextOperation(own_operation),
+    operation: channel.TextCrdtOperation(own_operation),
   ) = decode_outbound_contents(outbound_operation)
 
   // A concurrent remote insert from an independent replica, also anchored at
@@ -4824,11 +4842,15 @@ pub fn text_attach_via_handle_then_operations_round_trip_test() -> Nil {
         operation: remote_operation,
       ),
     )
-  let assert [#("watershed/doc", channel.TextEvent(text_kernel.TextChanged(_)))] =
-    events
+  let assert [
+    #(
+      "watershed/doc",
+      channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged(_)),
+    ),
+  ] = events
   // Total grapheme count is order-independent: both concurrent inserts
   // landed somewhere in the merged optimistic text.
-  runtime_core.text_length(core, "watershed/doc") |> expect.to_equal(8)
+  runtime_core.text_crdt_length(core, "watershed/doc") |> expect.to_equal(8)
 
   // Our own echo retires the pending insert without events (ack transparency).
   let #(core, events) =
@@ -4844,16 +4866,16 @@ pub fn text_attach_via_handle_then_operations_round_trip_test() -> Nil {
     )
   events |> expect.to_equal([])
   core.in_flight |> expect.to_equal([])
-  runtime_core.text_length(core, "watershed/doc") |> expect.to_equal(8)
+  runtime_core.text_crdt_length(core, "watershed/doc") |> expect.to_equal(8)
 }
 
 pub fn text_attached_empty_edit_leaves_runtime_counters_untouched_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "seed")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "seed")
   let assert Ok(#(core, _, outbound)) =
     runtime_core.set(
       core,
@@ -4891,13 +4913,13 @@ pub fn text_attached_empty_edit_leaves_runtime_counters_untouched_test() -> Nil 
   let before_in_flight = core.in_flight
 
   let assert Ok(#(core, events, outbound)) =
-    runtime_core.text_insert(core, "watershed/doc", 2, "")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 2, "")
   events |> expect.to_equal([])
   outbound |> expect.to_equal([])
   core.next_client_sequence_number
   |> expect.to_equal(before_client_sequence_number)
   core.in_flight |> expect.to_equal(before_in_flight)
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("seed")
+  runtime_core.text_crdt_value(core, "watershed/doc") |> expect.to_equal("seed")
 }
 
 pub fn text_summary_round_trip_reload_with_new_replica_test() -> Nil {
@@ -4907,7 +4929,7 @@ pub fn text_summary_round_trip_reload_with_new_replica_test() -> Nil {
       sequence_number: 5,
       channels: [
         #("watershed/root", channel.MapSnapshot([])),
-        #("watershed/doc", channel.TextSummary(seeded.sequenced)),
+        #("watershed/doc", channel.TextCrdtSummary(seeded.sequenced)),
       ],
       members: [],
     )
@@ -4918,7 +4940,8 @@ pub fn text_summary_round_trip_reload_with_new_replica_test() -> Nil {
     Ok(runtime_core.MissingPrefix(..)) | Error(_) ->
       panic as "expected summary bootstrap to complete"
   }
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("hello")
+  runtime_core.text_crdt_value(core, "watershed/doc")
+  |> expect.to_equal("hello")
 
   // The reloaded channel's sequenced summary is rebranded to the connecting
   // client's replica id (so future local deltas use the correct author),
@@ -4927,67 +4950,71 @@ pub fn text_summary_round_trip_reload_with_new_replica_test() -> Nil {
     #("watershed/root", channel.MapSnapshot([])),
     #("watershed/doc", document_snapshot),
   ] = checked.value(runtime_core.summary_channels(core))
-  let assert channel.TextSummary(reloaded) = document_snapshot
-  text_kernel.from_sequenced(reloaded, replica_id.new("checker"))
-  |> text_kernel.value
+  let assert channel.TextCrdtSummary(reloaded) = document_snapshot
+  text_crdt_kernel.from_sequenced(reloaded, replica_id.new("checker"))
+  |> text_crdt_kernel.value
   |> expect.to_equal("hello")
 
   // A further attached edit stamps against the loaded replica's identity and
   // the summary's sequence number.
   let assert Ok(#(core, events, [outbound_operation])) =
-    runtime_core.text_append(core, "watershed/doc", "!")
+    runtime_core.text_crdt_append(core, "watershed/doc", "!")
   events
   |> expect.to_equal([
-    #("watershed/doc", channel.TextEvent(text_kernel.TextChanged("hello!"))),
+    #(
+      "watershed/doc",
+      channel.TextCrdtEvent(text_crdt_kernel.TextCrdtChanged("hello!")),
+    ),
   ])
   outbound_operation.reference_sequence_number |> expect.to_equal(5)
-  runtime_core.text_value(core, "watershed/doc") |> expect.to_equal("hello!")
+  runtime_core.text_crdt_value(core, "watershed/doc")
+  |> expect.to_equal("hello!")
 }
 
 pub fn text_anchor_at_and_resolve_track_position_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "hello")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "hello")
 
   let assert Ok(anchor) =
-    runtime_core.text_anchor_at(core, "watershed/doc", 5, After)
+    runtime_core.text_crdt_anchor_at(core, "watershed/doc", 5, After)
 
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "say ")
-  runtime_core.text_resolve_anchor(core, "watershed/doc", anchor)
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "say ")
+  runtime_core.text_crdt_resolve_anchor(core, "watershed/doc", anchor)
   |> expect.to_equal(Ok(9))
 }
 
 pub fn text_start_and_end_anchors_track_boundaries_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "abc")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "abc")
 
-  runtime_core.text_resolve_anchor(
+  runtime_core.text_crdt_resolve_anchor(
     core,
     "watershed/doc",
-    runtime_core.text_start_anchor(),
+    runtime_core.text_crdt_start_anchor(),
   )
   |> expect.to_equal(Ok(0))
-  runtime_core.text_resolve_anchor(
+  runtime_core.text_crdt_resolve_anchor(
     core,
     "watershed/doc",
-    runtime_core.text_end_anchor(),
+    runtime_core.text_crdt_end_anchor(),
   )
   |> expect.to_equal(Ok(3))
 
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_append(core, "watershed/doc", "de")
-  runtime_core.text_resolve_anchor(
+    runtime_core.text_crdt_append(core, "watershed/doc", "de")
+  runtime_core.text_crdt_resolve_anchor(
     core,
     "watershed/doc",
-    runtime_core.text_end_anchor(),
+    runtime_core.text_crdt_end_anchor(),
   )
   |> expect.to_equal(Ok(5))
 }
@@ -4995,59 +5022,59 @@ pub fn text_start_and_end_anchors_track_boundaries_test() -> Nil {
 pub fn text_anchor_at_out_of_bounds_is_explicit_error_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "abc")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "abc")
 
-  runtime_core.text_anchor_at(core, "watershed/doc", 4, Before)
+  runtime_core.text_crdt_anchor_at(core, "watershed/doc", 4, Before)
   |> expect.to_equal(Error("anchor index 4 outside 0..3"))
 }
 
 pub fn text_anchor_at_missing_channel_is_explicit_error_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
 
-  runtime_core.text_anchor_at(core, "watershed/missing", 0, Before)
+  runtime_core.text_crdt_anchor_at(core, "watershed/missing", 0, Before)
   |> expect.to_equal(Error(
-    "text anchor_at requires a text channel at watershed/missing, found none",
+    "text_crdt_anchor_at requires a TextCrdt channel at watershed/missing, found none",
   ))
 }
 
 pub fn text_resolve_anchor_missing_channel_is_explicit_error_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
 
-  runtime_core.text_resolve_anchor(
+  runtime_core.text_crdt_resolve_anchor(
     core,
     "watershed/missing",
-    runtime_core.text_start_anchor(),
+    runtime_core.text_crdt_start_anchor(),
   )
   |> expect.to_equal(Error(
-    "text resolve_anchor requires a text channel at watershed/missing, found none",
+    "text_crdt_resolve_anchor requires a TextCrdt channel at watershed/missing, found none",
   ))
 }
 
 pub fn text_anchor_json_round_trips_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =
-    runtime_core.create_detached(core, "watershed/doc", channel.InitText)
+    runtime_core.create_detached(core, "watershed/doc", channel.InitTextCrdt)
     |> expect.to_be_ok
   let assert Ok(#(core, _, _)) =
-    runtime_core.text_insert(core, "watershed/doc", 0, "abcde")
+    runtime_core.text_crdt_insert(core, "watershed/doc", 0, "abcde")
 
   let assert Ok(anchor) =
-    runtime_core.text_anchor_at(core, "watershed/doc", 2, After)
+    runtime_core.text_crdt_anchor_at(core, "watershed/doc", 2, After)
   let assert Ok(decoded) =
-    runtime_core.text_anchor_from_json(
-      json.to_string(runtime_core.text_anchor_to_json(anchor)),
+    runtime_core.text_crdt_anchor_from_json(
+      json.to_string(runtime_core.text_crdt_anchor_to_json(anchor)),
     )
-  runtime_core.text_resolve_anchor(core, "watershed/doc", decoded)
+  runtime_core.text_crdt_resolve_anchor(core, "watershed/doc", decoded)
   |> expect.to_equal(Ok(2))
   decoded |> expect.to_equal(anchor)
 }
 
 pub fn text_anchor_from_json_rejects_malformed_json_test() -> Nil {
   // Empty input always yields a stable, target-independent error variant.
-  case runtime_core.text_anchor_from_json("") {
+  case runtime_core.text_crdt_anchor_from_json("") {
     Error(detail) -> {
       // Must carry the human-readable context prefix.
       detail

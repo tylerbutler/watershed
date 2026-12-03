@@ -1,6 +1,6 @@
 name = "playlist_lustre"
 version = "1.0.0"
-description = "Collaborative reorderable playlist (Lustre SPA) on a watershed SharedSequence"
+description = "Collaborative reorderable playlist (Lustre SPA) on a watershed SequenceCrdt"
 licences = ["MIT"]
 gleam = ">= 1.7.0"
 target = "javascript"

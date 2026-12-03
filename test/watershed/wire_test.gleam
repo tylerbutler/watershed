@@ -49,8 +49,8 @@ import watershed/or_map_kernel
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
 import watershed/register_map_kernel
-import watershed/sequence_kernel
-import watershed/text_kernel
+import watershed/sequence_crdt_kernel
+import watershed/text_crdt_kernel
 import watershed/wire
 import watershed/wire/fluid_container
 import watershed/wire/fluid_document
@@ -1460,47 +1460,47 @@ fn noncanonical_nested_sequence_value() -> json.Json {
   ])
 }
 
-fn sample_sequence_insert_operation() -> sequence_kernel.SequenceOperation {
+fn sample_sequence_insert_operation() -> sequence_crdt_kernel.SequenceCrdtOperation {
   let assert Ok(#(_, _, operation, _)) =
-    sequence_kernel.insert(
-      sequence_kernel.new(replica_id.new("client-a")),
+    sequence_crdt_kernel.insert(
+      sequence_crdt_kernel.new(replica_id.new("client-a")),
       0,
       simple_sequence_value(),
     )
   operation
 }
 
-fn sample_sequence_delete_operation() -> sequence_kernel.SequenceOperation {
-  let state = sequence_kernel.new(replica_id.new("client-a"))
+fn sample_sequence_delete_operation() -> sequence_crdt_kernel.SequenceCrdtOperation {
+  let state = sequence_crdt_kernel.new(replica_id.new("client-a"))
   let assert Ok(#(state, _, _, _)) =
-    sequence_kernel.insert(state, 0, json.string("Ada"))
-  let assert Ok(#(_, _, operation, _)) = sequence_kernel.delete(state, 0)
+    sequence_crdt_kernel.insert(state, 0, json.string("Ada"))
+  let assert Ok(#(_, _, operation, _)) = sequence_crdt_kernel.delete(state, 0)
   operation
 }
 
-fn sample_sequence_move_operation() -> sequence_kernel.SequenceOperation {
-  let state = sequence_kernel.new(replica_id.new("client-a"))
+fn sample_sequence_move_operation() -> sequence_crdt_kernel.SequenceCrdtOperation {
+  let state = sequence_crdt_kernel.new(replica_id.new("client-a"))
   let assert Ok(#(state, _, _, _)) =
-    sequence_kernel.insert(state, 0, json.string("Ada"))
+    sequence_crdt_kernel.insert(state, 0, json.string("Ada"))
   let assert Ok(#(state, _, _, _)) =
-    sequence_kernel.insert(state, 1, json.string("Grace"))
-  let assert Ok(#(_, _, operation, _)) = sequence_kernel.move(state, 0, 1)
+    sequence_crdt_kernel.insert(state, 1, json.string("Grace"))
+  let assert Ok(#(_, _, operation, _)) = sequence_crdt_kernel.move(state, 0, 1)
   operation
 }
 
-fn sample_sequence_replace_operation() -> sequence_kernel.SequenceOperation {
-  let state = sequence_kernel.new(replica_id.new("client-a"))
+fn sample_sequence_replace_operation() -> sequence_crdt_kernel.SequenceCrdtOperation {
+  let state = sequence_crdt_kernel.new(replica_id.new("client-a"))
   let assert Ok(#(state, _, _, _)) =
-    sequence_kernel.insert(state, 0, json.string("Grace"))
+    sequence_crdt_kernel.insert(state, 0, json.string("Grace"))
   let assert Ok(#(_, _, operation, _)) =
-    sequence_kernel.replace(state, 0, simple_sequence_value())
+    sequence_crdt_kernel.replace(state, 0, simple_sequence_value())
   operation
 }
 
-fn sample_noncanonical_sequence_insert_operation() -> sequence_kernel.SequenceOperation {
+fn sample_noncanonical_sequence_insert_operation() -> sequence_crdt_kernel.SequenceCrdtOperation {
   let assert Ok(#(_, _, operation, _)) =
-    sequence_kernel.insert(
-      sequence_kernel.new(replica_id.new("client-a")),
+    sequence_crdt_kernel.insert(
+      sequence_crdt_kernel.new(replica_id.new("client-a")),
       0,
       noncanonical_nested_sequence_value(),
     )
@@ -1508,33 +1508,95 @@ fn sample_noncanonical_sequence_insert_operation() -> sequence_kernel.SequenceOp
 }
 
 fn decode_sequence_channel_round_trip(
-  operation: sequence_kernel.SequenceOperation,
-) -> sequence_kernel.SequenceOperation {
+  operation: sequence_crdt_kernel.SequenceCrdtOperation,
+) -> sequence_crdt_kernel.SequenceCrdtOperation {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/items",
-      channel.SequenceOperation(operation),
+      channel.SequenceCrdtOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
   let assert Ok(wire_op.ChannelOperation("watershed/items", payload)) =
     wire_op.decode_operation_contents(dynamic)
-  let assert Ok(channel.SequenceOperation(decoded)) =
+  let assert Ok(channel.SequenceCrdtOperation(decoded)) =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.SequenceChannel)),
+      checked.value(wire_op.channel_operation_decoder(
+        channel.SequenceCrdtChannel,
+      )),
     )
   decoded
 }
 
 fn assert_sequence_channel_round_trip(
-  operation: sequence_kernel.SequenceOperation,
+  operation: sequence_crdt_kernel.SequenceCrdtOperation,
 ) -> Nil {
   decode_sequence_channel_round_trip(operation) |> expect.to_equal(operation)
 }
 
 pub fn sequence_insert_channel_operation_round_trips_test() -> Nil {
   assert_sequence_channel_round_trip(sample_sequence_insert_operation())
+}
+
+pub fn sequence_crdt_channel_wire_name_test() -> Nil {
+  assert_crdt_channel_wire_name(
+    channel.SequenceCrdtChannel,
+    "sequenceCrdt",
+    "sequence",
+  )
+}
+
+pub fn sequence_crdt_operation_wire_names_test() -> Nil {
+  [
+    #(sample_sequence_insert_operation(), "Insert"),
+    #(sample_sequence_delete_operation(), "Delete"),
+    #(sample_sequence_move_operation(), "Move"),
+    #(sample_sequence_replace_operation(), "Replace"),
+  ]
+  |> list.each(fn(row) {
+    let #(operation, suffix) = row
+    assert_crdt_operation_wire_name(
+      wire_op.encode_sequence_crdt_operation(operation),
+      wire_op.sequence_crdt_operation_decoder(),
+      operation,
+      "sequenceCrdt" <> suffix,
+      "sequence" <> suffix,
+    )
+  })
+}
+
+fn assert_crdt_channel_wire_name(
+  kind: channel.ChannelType,
+  current: String,
+  legacy: String,
+) -> Nil {
+  channel.type_to_string(kind) |> expect.to_equal(current)
+  channel.string_to_type(current) |> expect.to_equal(Ok(kind))
+  channel.string_to_type(legacy) |> expect.to_equal(Error(Nil))
+  channel.fluid_type_to_string(kind)
+  |> expect.to_equal("org.watershed/" <> current)
+  channel.fluid_string_to_type("org.watershed/" <> current)
+  |> expect.to_equal(Ok(kind))
+  channel.fluid_string_to_type("org.watershed/" <> legacy)
+  |> expect.to_equal(Error(Nil))
+}
+
+fn assert_crdt_operation_wire_name(
+  payload: json.Json,
+  decoder: decode.Decoder(op),
+  operation: op,
+  current: String,
+  legacy: String,
+) -> Nil {
+  let encoded = json.to_string(payload)
+  parse(encoded, decode.at(["type"], decode.string)) |> expect.to_equal(current)
+  parse(encoded, decoder) |> expect.to_equal(operation)
+  encoded
+  |> string.replace("\"" <> current <> "\"", "\"" <> legacy <> "\"")
+  |> json.parse(decoder)
+  |> expect.to_be_error
+  Nil
 }
 
 pub fn sequence_delete_channel_operation_round_trips_test() -> Nil {
@@ -1554,18 +1616,19 @@ pub fn sequence_insert_noncanonical_json_semantics_round_trip_test() -> Nil {
   let decoded = decode_sequence_channel_round_trip(original)
 
   channel.same_shape(
-    channel.SequenceOperation(original),
-    channel.SequenceOperation(decoded),
+    channel.SequenceCrdtOperation(original),
+    channel.SequenceCrdtOperation(decoded),
   )
   |> expect.to_be_true()
 
-  let fresh = fn() { sequence_kernel.new(replica_id.new("observer")) }
-  let #(original_state, _) = sequence_kernel.apply_remote(fresh(), original)
-  let #(decoded_state, _) = sequence_kernel.apply_remote(fresh(), decoded)
+  let fresh = fn() { sequence_crdt_kernel.new(replica_id.new("observer")) }
+  let #(original_state, _) =
+    sequence_crdt_kernel.apply_remote(fresh(), original)
+  let #(decoded_state, _) = sequence_crdt_kernel.apply_remote(fresh(), decoded)
 
   channel.same_snapshot(
-    channel.SequenceSummary(original_state.sequenced),
-    channel.SequenceSummary(decoded_state.sequenced),
+    channel.SequenceCrdtSummary(original_state.sequenced),
+    channel.SequenceCrdtSummary(decoded_state.sequenced),
   )
   |> expect.to_be_true()
 }
@@ -1575,7 +1638,7 @@ pub fn sequence_delta_stays_double_encoded_in_channel_payload_test() -> Nil {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/items",
-      channel.SequenceOperation(operation),
+      channel.SequenceCrdtOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
@@ -1592,7 +1655,7 @@ pub fn sequence_delta_stays_double_encoded_in_channel_payload_test() -> Nil {
 pub fn sequence_decoder_rejects_malformed_delta_envelope_test() -> Nil {
   let dynamic =
     parse(
-      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"items\",\"contents\":{\"type\":\"sequenceDelete\",\"index\":0,\"delta\":\"not-json\"}}}}}",
+      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"items\",\"contents\":{\"type\":\"sequenceCrdtDelete\",\"index\":0,\"delta\":\"not-json\"}}}}}",
       decode.dynamic,
     )
   let assert Ok(wire_op.ChannelOperation("watershed/items", payload)) =
@@ -1600,7 +1663,9 @@ pub fn sequence_decoder_rejects_malformed_delta_envelope_test() -> Nil {
   let _ =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.SequenceChannel)),
+      checked.value(wire_op.channel_operation_decoder(
+        channel.SequenceCrdtChannel,
+      )),
     )
     |> expect.to_be_error()
   Nil
@@ -1616,7 +1681,7 @@ pub fn sequence_decoder_rejects_compacted_state_as_delta_test() -> Nil {
     fluid_container.encode(fluid_container.ChannelOperation(
       fluid_container.Route("watershed", "items"),
       json.object([
-        #("type", json.string("sequenceDelete")),
+        #("type", json.string("sequenceCrdtDelete")),
         #("index", json.int(0)),
         #(
           "delta",
@@ -1637,7 +1702,9 @@ pub fn sequence_decoder_rejects_compacted_state_as_delta_test() -> Nil {
   let _ =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.SequenceChannel)),
+      checked.value(wire_op.channel_operation_decoder(
+        channel.SequenceCrdtChannel,
+      )),
     )
     |> expect.to_be_error()
   Nil
@@ -2486,72 +2553,92 @@ pub fn register_map_snapshot_round_trip_test() -> Nil {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SharedText wire codecs
+// TextCrdt wire codecs
 
-fn sample_text_insert_operation() -> text_kernel.TextOperation {
-  let assert Ok(#(_, _, Some(text_kernel.Submission(operation, _)))) =
-    text_kernel.insert(
-      text_kernel.new(replica_id.new("client-a")),
+fn sample_text_insert_operation() -> text_crdt_kernel.TextCrdtOperation {
+  let assert Ok(#(_, _, Some(text_crdt_kernel.Submission(operation, _)))) =
+    text_crdt_kernel.insert(
+      text_crdt_kernel.new(replica_id.new("client-a")),
       0,
       "héllo 👩🏽‍🚀 мир",
     )
   operation
 }
 
-fn sample_text_delete_range_operation() -> text_kernel.TextOperation {
-  let state = text_kernel.new(replica_id.new("client-a"))
-  let assert Ok(#(state, _, Some(text_kernel.Submission(_, _)))) =
-    text_kernel.insert(state, 0, "héllo 👩🏽‍🚀 мир")
-  let assert Ok(#(_, _, Some(text_kernel.Submission(operation, _)))) =
-    text_kernel.delete_range(state, 0, 2)
+fn sample_text_delete_range_operation() -> text_crdt_kernel.TextCrdtOperation {
+  let state = text_crdt_kernel.new(replica_id.new("client-a"))
+  let assert Ok(#(state, _, Some(text_crdt_kernel.Submission(_, _)))) =
+    text_crdt_kernel.insert(state, 0, "héllo 👩🏽‍🚀 мир")
+  let assert Ok(#(_, _, Some(text_crdt_kernel.Submission(operation, _)))) =
+    text_crdt_kernel.delete_range(state, 0, 2)
   operation
 }
 
-fn sample_text_replace_range_operation() -> text_kernel.TextOperation {
-  let state = text_kernel.new(replica_id.new("client-a"))
-  let assert Ok(#(state, _, Some(text_kernel.Submission(_, _)))) =
-    text_kernel.insert(state, 0, "héllo 👩🏽‍🚀 мир")
-  let assert Ok(#(_, _, Some(text_kernel.Submission(operation, _)))) =
-    text_kernel.replace_range(state, 0, 3, "🎉🎊")
+fn sample_text_replace_range_operation() -> text_crdt_kernel.TextCrdtOperation {
+  let state = text_crdt_kernel.new(replica_id.new("client-a"))
+  let assert Ok(#(state, _, Some(text_crdt_kernel.Submission(_, _)))) =
+    text_crdt_kernel.insert(state, 0, "héllo 👩🏽‍🚀 мир")
+  let assert Ok(#(_, _, Some(text_crdt_kernel.Submission(operation, _)))) =
+    text_crdt_kernel.replace_range(state, 0, 3, "🎉🎊")
   operation
 }
 
-fn sample_text_append_operation() -> text_kernel.TextOperation {
-  let state = text_kernel.new(replica_id.new("client-a"))
-  let assert Ok(#(state, _, Some(text_kernel.Submission(_, _)))) =
-    text_kernel.insert(state, 0, "héllo")
-  let assert #(_, _, Some(text_kernel.Submission(operation, _))) =
-    text_kernel.append(state, " 👩🏽‍🚀 мир")
+fn sample_text_append_operation() -> text_crdt_kernel.TextCrdtOperation {
+  let state = text_crdt_kernel.new(replica_id.new("client-a"))
+  let assert Ok(#(state, _, Some(text_crdt_kernel.Submission(_, _)))) =
+    text_crdt_kernel.insert(state, 0, "héllo")
+  let assert #(_, _, Some(text_crdt_kernel.Submission(operation, _))) =
+    text_crdt_kernel.append(state, " 👩🏽‍🚀 мир")
   operation
 }
 
 fn decode_text_channel_round_trip(
-  operation: text_kernel.TextOperation,
-) -> text_kernel.TextOperation {
+  operation: text_crdt_kernel.TextCrdtOperation,
+) -> text_crdt_kernel.TextCrdtOperation {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/doc",
-      channel.TextOperation(operation),
+      channel.TextCrdtOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
   let assert Ok(wire_op.ChannelOperation("watershed/doc", payload)) =
     wire_op.decode_operation_contents(dynamic)
-  let assert Ok(channel.TextOperation(decoded)) =
+  let assert Ok(channel.TextCrdtOperation(decoded)) =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.TextChannel)),
+      checked.value(wire_op.channel_operation_decoder(channel.TextCrdtChannel)),
     )
   decoded
 }
 
-fn assert_text_channel_round_trip(operation: text_kernel.TextOperation) -> Nil {
+fn assert_text_channel_round_trip(
+  operation: text_crdt_kernel.TextCrdtOperation,
+) -> Nil {
   decode_text_channel_round_trip(operation) |> expect.to_equal(operation)
 }
 
-pub fn text_channel_type_wire_name_test() -> Nil {
-  channel.type_to_string(channel.TextChannel) |> expect.to_equal("text")
-  channel.string_to_type("text") |> expect.to_equal(Ok(channel.TextChannel))
+pub fn text_crdt_channel_wire_name_test() -> Nil {
+  assert_crdt_channel_wire_name(channel.TextCrdtChannel, "textCrdt", "text")
+}
+
+pub fn text_crdt_operation_wire_names_test() -> Nil {
+  [
+    #(sample_text_insert_operation(), "Insert"),
+    #(sample_text_delete_range_operation(), "DeleteRange"),
+    #(sample_text_replace_range_operation(), "ReplaceRange"),
+    #(sample_text_append_operation(), "Append"),
+  ]
+  |> list.each(fn(row) {
+    let #(operation, suffix) = row
+    assert_crdt_operation_wire_name(
+      wire_op.encode_text_crdt_operation(operation),
+      wire_op.text_crdt_operation_decoder(),
+      operation,
+      "textCrdt" <> suffix,
+      "text" <> suffix,
+    )
+  })
 }
 
 pub fn text_insert_channel_operation_round_trips_test() -> Nil {
@@ -2575,7 +2662,7 @@ pub fn text_channel_operation_stage_two_decode_test() -> Nil {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/doc",
-      channel.TextOperation(operation),
+      channel.TextCrdtOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
@@ -2584,9 +2671,9 @@ pub fn text_channel_operation_stage_two_decode_test() -> Nil {
       address |> expect.to_equal("watershed/doc")
       decode.run(
         payload,
-        checked.value(wire_op.channel_operation_decoder(channel.TextChannel)),
+        checked.value(wire_op.channel_operation_decoder(channel.TextCrdtChannel)),
       )
-      |> expect.to_equal(Ok(channel.TextOperation(operation)))
+      |> expect.to_equal(Ok(channel.TextCrdtOperation(operation)))
       decode.run(
         payload,
         checked.value(wire_op.channel_operation_decoder(channel.MapChannel)),
@@ -2594,7 +2681,9 @@ pub fn text_channel_operation_stage_two_decode_test() -> Nil {
       |> expect.to_be_error()
       decode.run(
         payload,
-        checked.value(wire_op.channel_operation_decoder(channel.SequenceChannel)),
+        checked.value(wire_op.channel_operation_decoder(
+          channel.SequenceCrdtChannel,
+        )),
       )
       |> expect.to_be_error()
       Nil
@@ -2609,7 +2698,7 @@ pub fn text_insert_envelope_carries_intent_fields_test() -> Nil {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/doc",
-      channel.TextOperation(operation),
+      channel.TextCrdtOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
@@ -2620,7 +2709,7 @@ pub fn text_insert_envelope_carries_intent_fields_test() -> Nil {
   let assert Ok(index) = decode.run(payload, decode.at(["index"], decode.int))
   let assert Ok(value) =
     decode.run(payload, decode.at(["value"], decode.string))
-  operation_type |> expect.to_equal("textInsert")
+  operation_type |> expect.to_equal("textCrdtInsert")
   index |> expect.to_equal(0)
   value |> expect.to_equal("héllo 👩🏽‍🚀 мир")
 }
@@ -2630,7 +2719,7 @@ pub fn text_delete_range_envelope_carries_intent_fields_test() -> Nil {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/doc",
-      channel.TextOperation(operation),
+      channel.TextCrdtOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
@@ -2640,7 +2729,7 @@ pub fn text_delete_range_envelope_carries_intent_fields_test() -> Nil {
     decode.run(payload, decode.at(["type"], decode.string))
   let assert Ok(start) = decode.run(payload, decode.at(["start"], decode.int))
   let assert Ok(end) = decode.run(payload, decode.at(["end"], decode.int))
-  operation_type |> expect.to_equal("textDeleteRange")
+  operation_type |> expect.to_equal("textCrdtDeleteRange")
   start |> expect.to_equal(0)
   end |> expect.to_equal(2)
 }
@@ -2650,7 +2739,7 @@ pub fn text_replace_range_envelope_carries_intent_fields_test() -> Nil {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/doc",
-      channel.TextOperation(operation),
+      channel.TextCrdtOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
@@ -2662,7 +2751,7 @@ pub fn text_replace_range_envelope_carries_intent_fields_test() -> Nil {
   let assert Ok(end) = decode.run(payload, decode.at(["end"], decode.int))
   let assert Ok(value) =
     decode.run(payload, decode.at(["value"], decode.string))
-  operation_type |> expect.to_equal("textReplaceRange")
+  operation_type |> expect.to_equal("textCrdtReplaceRange")
   start |> expect.to_equal(0)
   end |> expect.to_equal(3)
   value |> expect.to_equal("🎉🎊")
@@ -2673,7 +2762,7 @@ pub fn text_append_envelope_carries_intent_fields_test() -> Nil {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/doc",
-      channel.TextOperation(operation),
+      channel.TextCrdtOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
@@ -2683,7 +2772,7 @@ pub fn text_append_envelope_carries_intent_fields_test() -> Nil {
     decode.run(payload, decode.at(["type"], decode.string))
   let assert Ok(value) =
     decode.run(payload, decode.at(["value"], decode.string))
-  operation_type |> expect.to_equal("textAppend")
+  operation_type |> expect.to_equal("textCrdtAppend")
   value |> expect.to_equal(" 👩🏽‍🚀 мир")
 }
 
@@ -2692,7 +2781,7 @@ pub fn text_delta_stays_double_encoded_in_channel_payload_test() -> Nil {
   let encoded =
     expect.to_be_ok(wire_op.encode_channel_envelope(
       "watershed/doc",
-      channel.TextOperation(operation),
+      channel.TextCrdtOperation(operation),
     ))
     |> json.to_string
   let dynamic = parse(encoded, decode.dynamic)
@@ -2707,7 +2796,7 @@ pub fn text_delta_stays_double_encoded_in_channel_payload_test() -> Nil {
 pub fn text_decoder_rejects_malformed_delta_envelope_test() -> Nil {
   let dynamic =
     parse(
-      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"doc\",\"contents\":{\"type\":\"textDeleteRange\",\"start\":0,\"end\":1,\"delta\":\"not-json\"}}}}}",
+      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"doc\",\"contents\":{\"type\":\"textCrdtDeleteRange\",\"start\":0,\"end\":1,\"delta\":\"not-json\"}}}}}",
       decode.dynamic,
     )
   let assert Ok(wire_op.ChannelOperation("watershed/doc", payload)) =
@@ -2715,7 +2804,7 @@ pub fn text_decoder_rejects_malformed_delta_envelope_test() -> Nil {
   let _ =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.TextChannel)),
+      checked.value(wire_op.channel_operation_decoder(channel.TextCrdtChannel)),
     )
     |> expect.to_be_error()
   Nil
@@ -2731,7 +2820,7 @@ pub fn text_decoder_rejects_compacted_state_as_delta_test() -> Nil {
     fluid_container.encode(fluid_container.ChannelOperation(
       fluid_container.Route("watershed", "doc"),
       json.object([
-        #("type", json.string("textDeleteRange")),
+        #("type", json.string("textCrdtDeleteRange")),
         #("start", json.int(0)),
         #("end", json.int(0)),
         #("delta", json.string(json.to_string(text.to_json(forged_delta)))),
@@ -2745,7 +2834,7 @@ pub fn text_decoder_rejects_compacted_state_as_delta_test() -> Nil {
   let _ =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.TextChannel)),
+      checked.value(wire_op.channel_operation_decoder(channel.TextCrdtChannel)),
     )
     |> expect.to_be_error()
   Nil
@@ -2754,7 +2843,7 @@ pub fn text_decoder_rejects_compacted_state_as_delta_test() -> Nil {
 pub fn text_decoder_rejects_missing_index_field_test() -> Nil {
   let dynamic =
     parse(
-      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"doc\",\"contents\":{\"type\":\"textInsert\",\"value\":\"a\",\"delta\":\"\"}}}}}",
+      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"doc\",\"contents\":{\"type\":\"textCrdtInsert\",\"value\":\"a\",\"delta\":\"\"}}}}}",
       decode.dynamic,
     )
   let assert Ok(wire_op.ChannelOperation("watershed/doc", payload)) =
@@ -2762,7 +2851,7 @@ pub fn text_decoder_rejects_missing_index_field_test() -> Nil {
   let _ =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.TextChannel)),
+      checked.value(wire_op.channel_operation_decoder(channel.TextCrdtChannel)),
     )
     |> expect.to_be_error()
   Nil
@@ -2771,7 +2860,7 @@ pub fn text_decoder_rejects_missing_index_field_test() -> Nil {
 pub fn text_decoder_rejects_missing_range_fields_test() -> Nil {
   let dynamic =
     parse(
-      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"doc\",\"contents\":{\"type\":\"textReplaceRange\",\"start\":0,\"value\":\"a\",\"delta\":\"\"}}}}}",
+      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"doc\",\"contents\":{\"type\":\"textCrdtReplaceRange\",\"start\":0,\"value\":\"a\",\"delta\":\"\"}}}}}",
       decode.dynamic,
     )
   let assert Ok(wire_op.ChannelOperation("watershed/doc", payload)) =
@@ -2779,7 +2868,7 @@ pub fn text_decoder_rejects_missing_range_fields_test() -> Nil {
   let _ =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.TextChannel)),
+      checked.value(wire_op.channel_operation_decoder(channel.TextCrdtChannel)),
     )
     |> expect.to_be_error()
   Nil
@@ -2788,7 +2877,7 @@ pub fn text_decoder_rejects_missing_range_fields_test() -> Nil {
 pub fn text_decoder_rejects_missing_delta_field_test() -> Nil {
   let dynamic =
     parse(
-      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"doc\",\"contents\":{\"type\":\"textAppend\",\"value\":\"a\"}}}}}",
+      "{\"type\":\"component\",\"contents\":{\"address\":\"watershed\",\"contents\":{\"type\":\"op\",\"content\":{\"address\":\"doc\",\"contents\":{\"type\":\"textCrdtAppend\",\"value\":\"a\"}}}}}",
       decode.dynamic,
     )
   let assert Ok(wire_op.ChannelOperation("watershed/doc", payload)) =
@@ -2796,7 +2885,7 @@ pub fn text_decoder_rejects_missing_delta_field_test() -> Nil {
   let _ =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.TextChannel)),
+      checked.value(wire_op.channel_operation_decoder(channel.TextCrdtChannel)),
     )
     |> expect.to_be_error()
   Nil
@@ -2813,7 +2902,7 @@ pub fn text_decoder_rejects_unknown_operation_type_test() -> Nil {
   let _ =
     decode.run(
       payload,
-      checked.value(wire_op.channel_operation_decoder(channel.TextChannel)),
+      checked.value(wire_op.channel_operation_decoder(channel.TextCrdtChannel)),
     )
     |> expect.to_be_error()
   Nil

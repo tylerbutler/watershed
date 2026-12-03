@@ -1,6 +1,6 @@
 name = "work_queue_lustre"
 version = "1.0.0"
-description = "Consensus job-dispatch board (Lustre SPA): an FifoWorkQueue work queue, a TaskManager dispatcher role, and a SharedSequence done log"
+description = "Consensus job-dispatch board (Lustre SPA): an FifoWorkQueue work queue, a TaskManager dispatcher role, and a SequenceCrdt done log"
 licences = ["MIT"]
 gleam = ">= 1.7.0"
 target = "javascript"

@@ -111,8 +111,8 @@ fn panel_name(panel: Panel) -> String {
 
 fn panel_blurb(panel: Panel) -> String {
   case panel {
-    TextPanel -> "SharedText · one minimal grapheme op per keystroke"
-    PlaylistPanel -> "SharedSequence · ordered move"
+    TextPanel -> "TextCrdt · one minimal grapheme op per keystroke"
+    PlaylistPanel -> "SequenceCrdt · ordered move"
     SudokuPanel -> "Claims, OR-set, counter, and a nested map"
     CanvasPanel -> "OrMap register leaves · converges by join"
   }

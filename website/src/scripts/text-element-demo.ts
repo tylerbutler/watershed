@@ -1,6 +1,6 @@
 // The shipped editor, live: two `<watershed-textarea>` custom elements — the
 // real `watershed_lustre` component, compiled from Gleam — bound to two real
-// watershed documents sharing one `SharedText` through the in-memory sluice.
+// watershed documents sharing one `TextCrdt` through the in-memory sluice.
 //
 // Unlike the mechanics rig above it, this demo contains no editor logic at
 // all. The grapheme diff, the one-minimal-op bridge, caret preservation under
@@ -38,7 +38,7 @@ const PANES: Pane[] = [
   { id: "b", label: "Client B", token: "--waterline", fallback: "#2563eb" },
 ];
 
-type SharedText = ResultValue<ReturnType<typeof watershed.create_text>>;
+type TextCrdt = ResultValue<ReturnType<typeof watershed.create_text_crdt>>;
 
 interface Peer {
   id: string;
@@ -48,7 +48,7 @@ interface Peer {
 }
 
 interface WatershedTextareaElement extends HTMLElement {
-  channel: SharedText;
+  channel: TextCrdt;
   peers: Peer[];
 }
 
@@ -75,7 +75,7 @@ export function initTextElementDemo(): void {
   // seeds it; client B resolves the same handle — the same bootstrap as the
   // rig demo, all drained before anything is visible.
   const textA = expectOk(
-    watershed.create_text(docs["a"]),
+    watershed.create_text_crdt(docs["a"]),
     "text element channel creation failed",
   );
   const runtimeA = watershed.runtime_of(docs["a"]);
@@ -84,11 +84,11 @@ export function initTextElementDemo(): void {
       runtimeA,
       rootAddress(runtimeA),
       TEXT_ADDRESS,
-      watershed.text_handle_of(textA),
+      watershed.text_crdt_handle_of(textA),
     ),
     "text element handle write failed",
   );
-  watershed.text_insert(textA, 0, SEED);
+  watershed.text_crdt_insert(textA, 0, SEED);
   sluice.settle(server);
   const stored = expectOk(
     runtime.get(
@@ -98,10 +98,10 @@ export function initTextElementDemo(): void {
     ),
     "text element handle lookup failed",
   );
-  const channels: Record<string, SharedText> = {
+  const channels: Record<string, TextCrdt> = {
     a: textA,
     b: expectOk(
-      watershed.resolve_text(docs["b"], stored),
+      watershed.resolve_text_crdt(docs["b"], stored),
       "text element channel resolve failed",
     ),
   };

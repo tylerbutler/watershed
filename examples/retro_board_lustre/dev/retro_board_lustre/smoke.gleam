@@ -112,7 +112,7 @@ fn run_scenario(
               case result {
                 Error(reason) -> fail("A could not ensure votes: " <> reason)
                 Ok(votes_a) ->
-                  watershed.ensure_sequence(
+                  watershed.ensure_sequence_crdt(
                     document_a,
                     root_a,
                     document_schema.went_well(),
@@ -144,7 +144,7 @@ fn seed_then_resolve(
   document_b: Document(document_schema.BoardDocument),
   notes_a: OrMap,
   votes_a: OrMap,
-  sequence_a: watershed.SharedSequence,
+  sequence_a: watershed.SequenceCrdt,
 ) -> Nil {
   log("smoke: seeding one card from A")
   add_card(
@@ -175,7 +175,7 @@ fn seed_then_resolve(
               case result {
                 Error(reason) -> fail("B could not resolve votes: " <> reason)
                 Ok(votes_b) ->
-                  watershed.ensure_sequence(
+                  watershed.ensure_sequence_crdt(
                     document_b,
                     root_b,
                     document_schema.went_well(),
@@ -208,10 +208,10 @@ fn seed_then_resolve(
 fn concurrent_phase(
   notes_a: OrMap,
   votes_a: OrMap,
-  sequence_a: watershed.SharedSequence,
+  sequence_a: watershed.SequenceCrdt,
   notes_b: OrMap,
   votes_b: OrMap,
-  sequence_b: watershed.SharedSequence,
+  sequence_b: watershed.SequenceCrdt,
 ) -> Nil {
   use <- delay(500)
   log("smoke: concurrent adds and votes from A and B")
@@ -232,8 +232,8 @@ fn concurrent_phase(
   let tally_b = tally(votes_b, "note-seed")
   let votes_summed = tally_a == 2 && tally_b == 2
   let order_agreed =
-    watershed.sequence_values(sequence_a)
-    == watershed.sequence_values(sequence_b)
+    watershed.sequence_crdt_values(sequence_a)
+    == watershed.sequence_crdt_values(sequence_b)
 
   case both_adds_survived && converged && votes_summed && order_agreed {
     True -> {
@@ -262,7 +262,7 @@ fn concurrent_phase(
 
 fn add_card(
   notes: OrMap,
-  sequence: watershed.SharedSequence,
+  sequence: watershed.SequenceCrdt,
   id: String,
   author: String,
   text: String,
@@ -276,9 +276,9 @@ fn add_card(
     )
   watershed.or_map_set_json(notes, id, note.to_json(entry))
   case
-    watershed.sequence_insert(
+    watershed.sequence_crdt_insert(
       sequence,
-      watershed.sequence_length(sequence),
+      watershed.sequence_crdt_length(sequence),
       json.string(id),
     )
   {

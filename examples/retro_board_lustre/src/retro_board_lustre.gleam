@@ -12,7 +12,7 @@
 ////
 //// The document is five channels behind one root map: `notes` (RegisterMode
 //// OR-map, note id → JSON note), `votes` (TallyMode OR-map, note id → tally),
-//// and one `SharedSequence` per column for display order. The split of modes
+//// and one `SequenceCrdt` per column for display order. The split of modes
 //// across the two OR-maps happens only in `bootstrap_effect` below.
 ////
 //// Open two browser tabs against the same `?document=` to watch the board
@@ -36,7 +36,7 @@ import lustre/element.{type Element}
 import lustre/element/html
 import lustre/event
 
-import watershed.{type Document, type OrMap, type SharedSequence}
+import watershed.{type Document, type OrMap, type SequenceCrdt}
 import watershed/browser
 import watershed/or_map_kernel
 import watershed/presence
@@ -196,9 +196,9 @@ type SharedState {
   SharedState(
     notes: OrMap,
     votes: OrMap,
-    went_well: SharedSequence,
-    to_improve: SharedSequence,
-    action_items: SharedSequence,
+    went_well: SequenceCrdt,
+    to_improve: SequenceCrdt,
+    action_items: SequenceCrdt,
   )
 }
 
@@ -206,9 +206,9 @@ type PendingShared {
   PendingShared(
     notes: Option(OrMap),
     votes: Option(OrMap),
-    went_well: Option(SharedSequence),
-    to_improve: Option(SharedSequence),
-    action_items: Option(SharedSequence),
+    went_well: Option(SequenceCrdt),
+    to_improve: Option(SequenceCrdt),
+    action_items: Option(SequenceCrdt),
   )
 }
 
@@ -240,9 +240,9 @@ type Msg {
   Connected(Result(Nil, String))
   EnsuredNotes(Result(OrMap, String))
   EnsuredVotes(Result(OrMap, String))
-  EnsuredWentWell(Result(SharedSequence, String))
-  EnsuredToImprove(Result(SharedSequence, String))
-  EnsuredActionItems(Result(SharedSequence, String))
+  EnsuredWentWell(Result(SequenceCrdt, String))
+  EnsuredToImprove(Result(SequenceCrdt, String))
+  EnsuredActionItems(Result(SequenceCrdt, String))
   SharedChanged
   DraftChanged(Column, String)
   AddClicked(Column)
@@ -332,19 +332,19 @@ fn bootstrap_effect(
       or_map_kernel.TallyMode,
       EnsuredVotes,
     ),
-    watershed_lustre.ensure_sequence(
+    watershed_lustre.ensure_sequence_crdt(
       document,
       root,
       document_schema.went_well(),
       EnsuredWentWell,
     ),
-    watershed_lustre.ensure_sequence(
+    watershed_lustre.ensure_sequence_crdt(
       document,
       root,
       document_schema.to_improve(),
       EnsuredToImprove,
     ),
-    watershed_lustre.ensure_sequence(
+    watershed_lustre.ensure_sequence_crdt(
       document,
       root,
       document_schema.action_items(),
@@ -387,13 +387,13 @@ fn subscribe_shared_effect(shared: SharedState) -> Effect(Msg) {
   effect.batch([
     watershed_lustre.subscribe_or_map(shared.notes, fn(_) { SharedChanged }),
     watershed_lustre.subscribe_or_map(shared.votes, fn(_) { SharedChanged }),
-    watershed_lustre.subscribe_sequence(shared.went_well, fn(_) {
+    watershed_lustre.subscribe_sequence_crdt(shared.went_well, fn(_) {
       SharedChanged
     }),
-    watershed_lustre.subscribe_sequence(shared.to_improve, fn(_) {
+    watershed_lustre.subscribe_sequence_crdt(shared.to_improve, fn(_) {
       SharedChanged
     }),
-    watershed_lustre.subscribe_sequence(shared.action_items, fn(_) {
+    watershed_lustre.subscribe_sequence_crdt(shared.action_items, fn(_) {
       SharedChanged
     }),
   ])
@@ -541,9 +541,9 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
           watershed.or_map_set_json(shared.notes, id, note.to_json(entry))
           let sequence = sequence_for(shared, column)
           let result =
-            watershed.sequence_insert(
+            watershed.sequence_crdt_insert(
               sequence,
-              watershed.sequence_length(sequence),
+              watershed.sequence_crdt_length(sequence),
               json.string(id),
             )
           let model =
@@ -774,7 +774,7 @@ fn remote_peers(
   }
 }
 
-fn sequence_for(shared: SharedState, column: Column) -> SharedSequence {
+fn sequence_for(shared: SharedState, column: Column) -> SequenceCrdt {
   case column {
     column.WentWell -> shared.went_well
     column.ToImprove -> shared.to_improve
@@ -786,7 +786,7 @@ fn sequence_for(shared: SharedState, column: Column) -> SharedSequence {
 ///
 /// Rendered position is not sequence position — the render rule skips garbage
 /// entries, so every sequence operation here uses the cards' **raw**
-/// `sequence_index`. `sequence_move` interprets the destination after the
+/// `sequence_index`. `sequence_crdt_move` interprets the destination after the
 /// source is removed, which makes the neighbour's raw index the correct
 /// destination in both directions (up: the neighbour has not shifted; down: it
 /// has shifted into the slot just before where the moved card must land).
@@ -818,7 +818,7 @@ fn move_within(model: Model, column: Column, id: String, step: Int) -> Model {
                 Some(to) ->
                   record(
                     model,
-                    watershed.sequence_move(sequence, from, to),
+                    watershed.sequence_crdt_move(sequence, from, to),
                     "move",
                   )
                 // The neighbour is an unsequenced tail card; there is no
@@ -828,11 +828,11 @@ fn move_within(model: Model, column: Column, id: String, step: Int) -> Model {
             _, None, _ -> {
               let at = case step < 0 {
                 True -> 0
-                False -> watershed.sequence_length(sequence)
+                False -> watershed.sequence_crdt_length(sequence)
               }
               record(
                 model,
-                watershed.sequence_insert(sequence, at, json.string(id)),
+                watershed.sequence_crdt_insert(sequence, at, json.string(id)),
                 "repair insert",
               )
             }
@@ -899,12 +899,13 @@ fn apply_card_drop(
           })
           let sequence = sequence_for(shared, destination_column)
           let at = case target {
-            AtColumnEnd(_) -> watershed.sequence_length(sequence)
+            AtColumnEnd(_) -> watershed.sequence_crdt_length(sequence)
             OnCard(target_id) ->
               index_of_id(sequence, target_id)
-              |> result.unwrap(watershed.sequence_length(sequence))
+              |> result.unwrap(watershed.sequence_crdt_length(sequence))
           }
-          let result = watershed.sequence_insert(sequence, at, json.string(id))
+          let result =
+            watershed.sequence_crdt_insert(sequence, at, json.string(id))
           case dragged.column == column.id(destination_column) {
             True -> Nil
             False -> {
@@ -925,8 +926,8 @@ fn apply_card_drop(
 }
 
 /// The raw index of a note id in a sequence, garbage entries included.
-fn index_of_id(sequence: SharedSequence, id: String) -> Result(Int, Nil) {
-  watershed.sequence_values(sequence)
+fn index_of_id(sequence: SequenceCrdt, id: String) -> Result(Int, Nil) {
+  watershed.sequence_crdt_values(sequence)
   |> list.index_map(fn(value, index) { #(value, index) })
   |> list.find(fn(entry) {
     json.parse(json.to_string(entry.0), decode.string) == Ok(id)
@@ -935,10 +936,10 @@ fn index_of_id(sequence: SharedSequence, id: String) -> Result(Int, Nil) {
 }
 
 /// Delete every occurrence of a note id from a sequence, by raw index.
-fn remove_from_sequence(sequence: SharedSequence, id: String) -> Nil {
+fn remove_from_sequence(sequence: SequenceCrdt, id: String) -> Nil {
   case index_of_id(sequence, id) {
     Ok(index) -> {
-      let _ = watershed.sequence_delete(sequence, index)
+      let _ = watershed.sequence_crdt_delete(sequence, index)
       remove_from_sequence(sequence, id)
     }
     Error(Nil) -> Nil
@@ -1008,8 +1009,8 @@ fn vote_entries(votes: OrMap) -> List(#(String, Int)) {
 }
 
 /// A column sequence holds JSON-encoded note ids; skip anything else.
-fn sequence_ids(sequence: SharedSequence) -> List(String) {
-  watershed.sequence_values(sequence)
+fn sequence_ids(sequence: SequenceCrdt) -> List(String) {
+  watershed.sequence_crdt_values(sequence)
   |> list.filter_map(fn(value) {
     json.parse(json.to_string(value), decode.string)
     |> result.replace_error(Nil)

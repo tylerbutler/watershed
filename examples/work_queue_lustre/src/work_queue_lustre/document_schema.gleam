@@ -10,7 +10,7 @@
 ////   completed jobs, so history lives in an ordinary append-only sequence.
 
 import watershed/schema.{
-  type ChannelField, type FifoWorkQueueChannel, type SequenceChannel,
+  type ChannelField, type FifoWorkQueueChannel, type SequenceCrdtChannel,
   type TaskManagerChannel,
 }
 
@@ -25,6 +25,6 @@ pub fn roles() -> ChannelField(Dispatch, TaskManagerChannel) {
   schema.channel_field("roles")
 }
 
-pub fn completed() -> ChannelField(Dispatch, SequenceChannel) {
+pub fn completed() -> ChannelField(Dispatch, SequenceCrdtChannel) {
   schema.channel_field("completed")
 }

@@ -6,7 +6,7 @@ Candidate example apps for `examples/`, kept here so they survive between sessio
 Status reconciled against the repository on 2026-09-08:
 
 - `docs/plans/2026-08-08-pixel-canvas-demo-plan.md` — `OrMap` register mode, **shipped**
-- `docs/plans/2026-08-08-retro-board-demo-plan.md` — `OrMap` both modes + `SharedSequence` + presence, **shipped**
+- `docs/plans/2026-08-08-retro-board-demo-plan.md` — `OrMap` both modes + `SequenceCrdt` + presence, **shipped**
 - `docs/plans/2026-08-08-grocery-triptych-demo-plan.md` — `GSet` | `TwoPSet` | `OrSet`, **shipped, GT1–GT6**, `examples/grocery_triptych_lustre/`
 - `docs/plans/2026-08-08-work-queue-demo-plan.md` — `FifoWorkQueue` + `TaskManager`, **shipped, WQ1–WQ7**, `examples/work_queue_lustre/`
 - `docs/plans/2026-08-08-drum-machine-demo-plan.md` — `OrSet` + `PactMap`, **shipped, DM1–DM7**
@@ -30,7 +30,7 @@ Coverage across `examples/` and the website demos as of 2026-08-08, updated 2026
 
 | State | Kinds |
 |---|---|
-| Well demoed | `SharedMap`, typed maps, `SharedSequence`, `SharedText`, `SharedCounter`, presence, ripples, `OrSet`, `GSet`, `TwoPSet`, `FifoWorkQueue`, `TaskManager`, `PactMap`, `RegisterMap`, `OrMap` (pixel canvas, retro board), `PnCounter` (clap counter), `Claims` (sudoku, release checklist), `SharedDirectory` + `JsonOt` (JSON workspace) |
+| Well demoed | `SharedMap`, typed maps, `SequenceCrdt`, `TextCrdt`, `SharedCounter`, presence, ripples, `OrSet`, `GSet`, `TwoPSet`, `FifoWorkQueue`, `TaskManager`, `PactMap`, `RegisterMap`, `OrMap` (pixel canvas, retro board), `PnCounter` (clap counter), `Claims` (sudoku, release checklist), `SharedDirectory` + `JsonOt` (JSON workspace) |
 | Reusable example code; standalone app pending | `SharedRichText` (Project Room headless component and Quill bridge; RFC publishing room still open) |
 | Website conflict-resolution demo | `MvRegister` (shared revision slate, with typed sequenced and CRDT samples) |
 | **No demo** | none |
@@ -91,7 +91,7 @@ A 16×4 step grid, each track an `OrSet` of active step indices; everyone jams o
 
 Also worth knowing: watershed converges state, not time, so clients are **not** phase-locked. The plan builds for per-client phase and says so in the UI rather than attempting clock sync.
 
-### Chat with reactions — `SharedSequence` + `OrMap` + ripples
+### Chat with reactions — `SequenceCrdt` + `OrMap` + ripples
 
 Message log as an append-only sequence, reactions as an `OrMap` (`message_id:emoji` → tally), typing indicators as ripples.
 
@@ -138,7 +138,7 @@ A multi-field form where each field can be claimed: "Tyler is editing this field
 **Prerequisites:** none.
 **Cost:** low.
 
-### Standup notes TUI — `OrMap` + `SharedText`, Erlang target
+### Standup notes TUI — `OrMap` + `TextCrdt`, Erlang target
 
 Three terminals converging on the same document. The CLI examples are thin (`dice_cli`, `scoreboard_cli`) and they are the only evidence that the pure core is genuinely target-agnostic rather than a browser trick. A TUI where three terminals visibly converge is a stronger version of that argument than either existing CLI demo.
 
@@ -159,7 +159,7 @@ Not on the original list, but FP2 makes the case. `SharedRichText` is fully pres
 **Prerequisites:** FP2, then FP5's `ensure_rich_text` / `subscribe_rich_text`.
 **Cost:** medium, and much of it already written in `website/src/scripts/rich-text-demo.ts`.
 
-### Whiteboard / diagram editor — `OrMap` + `SharedSequence` + presence
+### Whiteboard / diagram editor — `OrMap` + `SequenceCrdt` + presence
 
 Shapes in an `OrMap`, z-order in a sequence, live cursors. Standard, strong, and the thing people expect to see. But it is the pixel canvas's story (visual convergence) at several times the cost, so it should not be built until the pixel canvas has shipped and proven the story is worth deepening.
 
@@ -213,7 +213,7 @@ acknowledgement and observe acceptance.
 **Prerequisites:** none. FP2 and FP5 shipped the public JS and Lustre surfaces.
 **Cost:** medium.
 
-### Incident command board: `Claims` + `SharedSequence` + `OrMap`
+### Incident command board: `Claims` + `SequenceCrdt` + `OrMap`
 
 An incident room with claimed responder roles, an ordered event timeline, and a
 shared resource board. `Claims` decides concurrent attempts to take the same
@@ -309,7 +309,7 @@ quorum.
 This is a compact developer-tool framing for three distinct rules: add/remove
 membership, first-writer ownership, and quorum-settled configuration.
 
-### Offline field notebook: `OrMap` + `SharedText` + presence
+### Offline field notebook: `OrMap` + `TextCrdt` + presence
 
 A notebook for observers who lose connectivity during field work. Each
 observation has an ID and structured metadata in an `OrMap`; a shared text log

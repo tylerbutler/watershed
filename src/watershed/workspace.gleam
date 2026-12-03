@@ -38,7 +38,7 @@ pub fn manifest_field() -> schema.ChannelField(
 /// The ordered component instance IDs.
 pub fn layout_field() -> schema.ChannelField(
   WorkspaceSchema,
-  schema.SequenceChannel,
+  schema.SequenceCrdtChannel,
 ) {
   schema.channel_field("layout")
 }
@@ -49,7 +49,7 @@ pub fn layout_field() -> schema.ChannelField(
 /// The stored component port connections.
 pub fn connections_field() -> schema.ChannelField(
   WorkspaceSchema,
-  schema.SequenceChannel,
+  schema.SequenceCrdtChannel,
 ) {
   schema.channel_field("connections")
 }

@@ -5,7 +5,7 @@
 // needs a parent that holds a child model and routes messages, which only a
 // Lustre app can be. This page holds no model at all. It registers the
 // element, connects with the plain `watershed` facade, assigns the live
-// `SharedText` handle to the element's `channel` property, and from then on
+// `TextCrdt` handle to the element's `channel` property, and from then on
 // speaks DOM: `change`/`error`/`cursor` events out, a `peers` property in.
 //
 // Everything imported below is compiled Gleam, bundled by esbuild — including
@@ -80,7 +80,7 @@ const doc = watershed.connect(config, (ready) => {
   // Same bootstrap as the Lustre app: ensure the `body` slot holds a text
   // channel, creating one only if it is empty, so every tab converges on one
   // document. Needs the ready connection, hence inside `on_ready`.
-  watershed.ensure_text(doc, watershed.root_typed(doc), body(), (ensured) => {
+  watershed.ensure_text_crdt(doc, watershed.root_typed(doc), body(), (ensured) => {
     if (!ensured.isOk()) {
       status.textContent = `body channel failed · ${ensured[0]}`;
       return;

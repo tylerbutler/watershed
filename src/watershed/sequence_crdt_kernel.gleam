@@ -1,3 +1,6 @@
+//// A sequence CRDT that uses YATA-style left and right origins.
+//// The origins identify the gap for each insert by item ID, not by index.
+
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
@@ -6,8 +9,8 @@ import lattice_core/replica_id.{type ReplicaId}
 import lattice_sequence/sequence.{type Sequence}
 import watershed/wire
 
-pub type SequenceState {
-  SequenceState(
+pub type SequenceCrdtState {
+  SequenceCrdtState(
     replica_id: ReplicaId,
     sequenced: Sequence(Json),
     optimistic: Sequence(Json),
@@ -17,18 +20,18 @@ pub type SequenceState {
 }
 
 pub type PendingOperation {
-  PendingOperation(operation: SequenceOperation, message_id: Int)
+  PendingOperation(operation: SequenceCrdtOperation, message_id: Int)
 }
 
-pub type SequenceOperation {
+pub type SequenceCrdtOperation {
   Insert(index: Int, value: Json, delta: Sequence(Json))
   Delete(index: Int, delta: Sequence(Json))
   Move(from_index: Int, to_index: Int, delta: Sequence(Json))
   Replace(index: Int, value: Json, delta: Sequence(Json))
 }
 
-pub type SequenceEvent {
-  SequenceChanged(values: List(Json))
+pub type SequenceCrdtEvent {
+  SequenceCrdtChanged(values: List(Json))
 }
 
 pub type EditError {
@@ -44,9 +47,9 @@ pub type KernelError {
   UnexpectedRollback(detail: String)
 }
 
-pub fn new(replica_id: ReplicaId) -> SequenceState {
+pub fn new(replica_id: ReplicaId) -> SequenceCrdtState {
   let empty = sequence.new(replica_id)
-  SequenceState(
+  SequenceCrdtState(
     replica_id: replica_id,
     sequenced: empty,
     optimistic: empty,
@@ -55,27 +58,27 @@ pub fn new(replica_id: ReplicaId) -> SequenceState {
   )
 }
 
-pub fn values(state: SequenceState) -> List(Json) {
+pub fn values(state: SequenceCrdtState) -> List(Json) {
   sequence.values(state.optimistic)
 }
 
-pub fn sequenced_values(state: SequenceState) -> List(Json) {
+pub fn sequenced_values(state: SequenceCrdtState) -> List(Json) {
   sequence.values(state.sequenced)
 }
 
-pub fn length(state: SequenceState) -> Int {
+pub fn length(state: SequenceCrdtState) -> Int {
   sequence.length(state.optimistic)
 }
 
 fn finish_local(
-  state: SequenceState,
+  state: SequenceCrdtState,
   optimistic: Sequence(Json),
-  operation: SequenceOperation,
-) -> #(SequenceState, List(SequenceEvent), SequenceOperation, Int) {
+  operation: SequenceCrdtOperation,
+) -> #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation, Int) {
   let before = values(state)
   let message_id = state.next_pending_message_id
   let state =
-    SequenceState(
+    SequenceCrdtState(
       ..state,
       optimistic: optimistic,
       pending: list.append(state.pending, [
@@ -86,10 +89,13 @@ fn finish_local(
   #(state, changed_event(before, values(state)), operation, message_id)
 }
 
-fn changed_event(before: List(Json), after: List(Json)) -> List(SequenceEvent) {
+fn changed_event(
+  before: List(Json),
+  after: List(Json),
+) -> List(SequenceCrdtEvent) {
   case same_json_list(before, after) {
     True -> []
-    False -> [SequenceChanged(after)]
+    False -> [SequenceCrdtChanged(after)]
   }
 }
 
@@ -124,11 +130,11 @@ fn same_json_value(before: Json, after: Json) -> Bool {
 }
 
 pub fn insert(
-  state: SequenceState,
+  state: SequenceCrdtState,
   index: Int,
   value: Json,
 ) -> Result(
-  #(SequenceState, List(SequenceEvent), SequenceOperation, Int),
+  #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation, Int),
   EditError,
 ) {
   case sequence.insert_with_delta(state.optimistic, index, value) {
@@ -140,10 +146,10 @@ pub fn insert(
 }
 
 pub fn delete(
-  state: SequenceState,
+  state: SequenceCrdtState,
   index: Int,
 ) -> Result(
-  #(SequenceState, List(SequenceEvent), SequenceOperation, Int),
+  #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation, Int),
   EditError,
 ) {
   case sequence.delete_with_delta(state.optimistic, index) {
@@ -155,11 +161,11 @@ pub fn delete(
 }
 
 pub fn move(
-  state: SequenceState,
+  state: SequenceCrdtState,
   from_index: Int,
   to_index: Int,
 ) -> Result(
-  #(SequenceState, List(SequenceEvent), SequenceOperation, Int),
+  #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation, Int),
   EditError,
 ) {
   case sequence.move_with_delta(state.optimistic, from_index, to_index) {
@@ -173,11 +179,11 @@ pub fn move(
 }
 
 pub fn replace(
-  state: SequenceState,
+  state: SequenceCrdtState,
   index: Int,
   value: Json,
 ) -> Result(
-  #(SequenceState, List(SequenceEvent), SequenceOperation, Int),
+  #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation, Int),
   EditError,
 ) {
   case sequence.delete_with_delta(state.optimistic, index) {
@@ -203,21 +209,21 @@ pub fn replace(
 /// A lattice merge is a join, so it never discards a winner. The result is
 /// the least upper bound of the two sides.
 pub fn p2p_merge(
-  state: SequenceState,
+  state: SequenceCrdtState,
   other: Sequence(Json),
-) -> #(SequenceState, List(SequenceEvent)) {
+) -> #(SequenceCrdtState, List(SequenceCrdtEvent)) {
   let before = values(state)
   let sequenced = sequence.merge(state.sequenced, other, state.replica_id)
   let optimistic = replay_pending(sequenced, state.pending, state.replica_id)
   let state =
-    SequenceState(..state, sequenced: sequenced, optimistic: optimistic)
+    SequenceCrdtState(..state, sequenced: sequenced, optimistic: optimistic)
   #(state, changed_event(before, values(state)))
 }
 
 pub fn apply_remote(
-  state: SequenceState,
-  operation: SequenceOperation,
-) -> #(SequenceState, List(SequenceEvent)) {
+  state: SequenceCrdtState,
+  operation: SequenceCrdtOperation,
+) -> #(SequenceCrdtState, List(SequenceCrdtEvent)) {
   let before = values(state)
   let sequenced =
     sequence.merge(
@@ -227,21 +233,21 @@ pub fn apply_remote(
     )
   let optimistic = replay_pending(sequenced, state.pending, state.replica_id)
   let state =
-    SequenceState(..state, sequenced: sequenced, optimistic: optimistic)
+    SequenceCrdtState(..state, sequenced: sequenced, optimistic: optimistic)
   #(state, changed_event(before, values(state)))
 }
 
 /// Merge a new local delta into `sequenced` and `optimistic` in one step.
 /// The delta gets no pending entry, because a p2p commit needs no ack.
-/// This function has the same behaviour as `text_kernel.commit_p2p`.
+/// This function has the same behaviour as `text_crdt_kernel.commit_p2p`.
 fn commit_p2p(
-  state: SequenceState,
-  operation: SequenceOperation,
-) -> #(SequenceState, List(SequenceEvent), SequenceOperation) {
+  state: SequenceCrdtState,
+  operation: SequenceCrdtOperation,
+) -> #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation) {
   let before = values(state)
   let delta = operation_delta(operation)
   let state =
-    SequenceState(
+    SequenceCrdtState(
       ..state,
       sequenced: sequence.merge(state.sequenced, delta, state.replica_id),
       optimistic: sequence.merge(state.optimistic, delta, state.replica_id),
@@ -253,10 +259,13 @@ fn commit_p2p(
 /// that delta into the confirmed state and the visible state immediately. See
 /// `commit_p2p`. It queues no pending entry for a later ack.
 pub fn p2p_insert(
-  state: SequenceState,
+  state: SequenceCrdtState,
   index: Int,
   value: Json,
-) -> Result(#(SequenceState, List(SequenceEvent), SequenceOperation), EditError) {
+) -> Result(
+  #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation),
+  EditError,
+) {
   case sequence.insert_with_delta(state.optimistic, index, value) {
     Ok(#(_, delta)) -> Ok(commit_p2p(state, Insert(index, value, delta)))
     Error(sequence.IndexOutOfBounds(index, length)) ->
@@ -266,9 +275,12 @@ pub fn p2p_insert(
 
 /// The ack-free p2p form of `delete`. See `p2p_insert`.
 pub fn p2p_delete(
-  state: SequenceState,
+  state: SequenceCrdtState,
   index: Int,
-) -> Result(#(SequenceState, List(SequenceEvent), SequenceOperation), EditError) {
+) -> Result(
+  #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation),
+  EditError,
+) {
   case sequence.delete_with_delta(state.optimistic, index) {
     Ok(#(_, delta)) -> Ok(commit_p2p(state, Delete(index, delta)))
     Error(sequence.DeleteIndexOutOfBounds(index, length)) ->
@@ -278,10 +290,13 @@ pub fn p2p_delete(
 
 /// The ack-free p2p form of `move`. See `p2p_insert`.
 pub fn p2p_move(
-  state: SequenceState,
+  state: SequenceCrdtState,
   from_index: Int,
   to_index: Int,
-) -> Result(#(SequenceState, List(SequenceEvent), SequenceOperation), EditError) {
+) -> Result(
+  #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation),
+  EditError,
+) {
   case sequence.move_with_delta(state.optimistic, from_index, to_index) {
     Ok(#(_, delta)) -> Ok(commit_p2p(state, Move(from_index, to_index, delta)))
     Error(sequence.MoveFromIndexOutOfBounds(index, length)) ->
@@ -293,10 +308,13 @@ pub fn p2p_move(
 
 /// The ack-free p2p form of `replace`. See `p2p_insert`.
 pub fn p2p_replace(
-  state: SequenceState,
+  state: SequenceCrdtState,
   index: Int,
   value: Json,
-) -> Result(#(SequenceState, List(SequenceEvent), SequenceOperation), EditError) {
+) -> Result(
+  #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation),
+  EditError,
+) {
   case sequence.delete_with_delta(state.optimistic, index) {
     Error(sequence.DeleteIndexOutOfBounds(index, length)) ->
       Error(ReplaceOutOfBounds(index, length))
@@ -314,25 +332,25 @@ pub fn p2p_replace(
 }
 
 pub fn ack_local(
-  state: SequenceState,
-  operation: SequenceOperation,
-) -> Result(SequenceState, KernelError) {
+  state: SequenceCrdtState,
+  operation: SequenceCrdtOperation,
+) -> Result(SequenceCrdtState, KernelError) {
   do_ack(state, operation, None)
 }
 
 pub fn ack_local_with_message_id(
-  state: SequenceState,
-  operation: SequenceOperation,
+  state: SequenceCrdtState,
+  operation: SequenceCrdtOperation,
   message_id: Int,
-) -> Result(SequenceState, KernelError) {
+) -> Result(SequenceCrdtState, KernelError) {
   do_ack(state, operation, Some(message_id))
 }
 
 fn do_ack(
-  state: SequenceState,
-  operation: SequenceOperation,
+  state: SequenceCrdtState,
+  operation: SequenceCrdtOperation,
   expected_message_id: Option(Int),
-) -> Result(SequenceState, KernelError) {
+) -> Result(SequenceCrdtState, KernelError) {
   case state.pending {
     [] -> Error(UnexpectedAck("pending queue is empty"))
     [PendingOperation(pending_operation, pending_message_id), ..rest] -> {
@@ -343,7 +361,7 @@ fn do_ack(
       case pending_operation == operation && id_matches {
         True ->
           Ok(
-            SequenceState(
+            SequenceCrdtState(
               ..state,
               sequenced: sequence.merge(
                 state.sequenced,
@@ -363,10 +381,10 @@ fn do_ack(
 }
 
 pub fn rollback(
-  state: SequenceState,
-  operation: SequenceOperation,
+  state: SequenceCrdtState,
+  operation: SequenceCrdtOperation,
   message_id: Int,
-) -> Result(#(SequenceState, List(SequenceEvent)), KernelError) {
+) -> Result(#(SequenceCrdtState, List(SequenceCrdtEvent)), KernelError) {
   case pop_last(state.pending) {
     Error(_) -> Error(UnexpectedRollback("pending queue is empty"))
     Ok(#(PendingOperation(pending_operation, pending_message_id), rest)) ->
@@ -381,7 +399,7 @@ pub fn rollback(
           let optimistic =
             replay_pending(state.sequenced, rest, state.replica_id)
           let state =
-            SequenceState(..state, optimistic: optimistic, pending: rest)
+            SequenceCrdtState(..state, optimistic: optimistic, pending: rest)
           Ok(#(state, changed_event(before, values(state))))
         }
       }
@@ -389,9 +407,9 @@ pub fn rollback(
 }
 
 pub fn apply_stashed_operation(
-  state: SequenceState,
-  operation: SequenceOperation,
-) -> #(SequenceState, List(SequenceEvent), SequenceOperation, Int) {
+  state: SequenceCrdtState,
+  operation: SequenceCrdtOperation,
+) -> #(SequenceCrdtState, List(SequenceCrdtEvent), SequenceCrdtOperation, Int) {
   let optimistic =
     sequence.merge(
       state.optimistic,
@@ -401,18 +419,18 @@ pub fn apply_stashed_operation(
   finish_local(state, optimistic, operation)
 }
 
-pub fn promote_attach(state: SequenceState) -> SequenceState {
-  SequenceState(..state, sequenced: state.optimistic, pending: [])
+pub fn promote_attach(state: SequenceCrdtState) -> SequenceCrdtState {
+  SequenceCrdtState(..state, sequenced: state.optimistic, pending: [])
 }
 
-pub fn summary(state: SequenceState) -> Json {
+pub fn summary(state: SequenceCrdtState) -> Json {
   sequence.to_json(state.sequenced, fn(value) { value })
 }
 
 pub fn from_summary(
   summary_json: String,
   replica_id: ReplicaId,
-) -> Result(SequenceState, json.DecodeError) {
+) -> Result(SequenceCrdtState, json.DecodeError) {
   case sequence.from_json(summary_json, wire.json_value_decoder()) {
     Ok(parsed) -> Ok(from_sequenced(parsed, replica_id))
     Error(error) -> Error(error)
@@ -422,9 +440,9 @@ pub fn from_summary(
 pub fn from_sequenced(
   sequenced: Sequence(Json),
   replica_id: ReplicaId,
-) -> SequenceState {
+) -> SequenceCrdtState {
   let rebranded = sequence.bind(sequenced, replica_id)
-  SequenceState(
+  SequenceCrdtState(
     replica_id: replica_id,
     sequenced: rebranded,
     optimistic: rebranded,
@@ -433,7 +451,7 @@ pub fn from_sequenced(
   )
 }
 
-pub fn check_cache_coherence(state: SequenceState) -> Result(Nil, String) {
+pub fn check_cache_coherence(state: SequenceCrdtState) -> Result(Nil, String) {
   case
     replay_pending(state.sequenced, state.pending, state.replica_id)
     == state.optimistic
@@ -473,7 +491,7 @@ pub fn edit_error_detail(error: EditError) -> String {
   }
 }
 
-fn operation_delta(operation: SequenceOperation) -> Sequence(Json) {
+fn operation_delta(operation: SequenceCrdtOperation) -> Sequence(Json) {
   case operation {
     Insert(_, _, delta)
     | Delete(_, delta)

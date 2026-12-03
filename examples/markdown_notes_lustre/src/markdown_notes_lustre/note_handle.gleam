@@ -1,12 +1,12 @@
 //// The read half of the handle-in-register round trip.
 ////
-//// A note's `SharedText` handle is stored with
-//// `or_map_set_json(notes, name, text_handle_of(text))`, and `or_map_set_json`
+//// A note's `TextCrdt` handle is stored with
+//// `or_map_set_json(notes, name, text_crdt_handle_of(text))`, and `or_map_set_json`
 //// stringifies — so the register reads back as the handle marker's JSON
-//// *string*, while `resolve_text` takes a `Json` value. This module bridges
+//// *string*, while `resolve_text_crdt` takes a `Json` value. This module bridges
 //// the two: parse the register string's flat object and re-encode it.
 ////
-//// Strictness stays in the library: `resolve_text` rejects anything that is
+//// Strictness stays in the library: `resolve_text_crdt` rejects anything that is
 //// not exactly a handle marker, so this parse only has to be faithful, not
 //// suspicious. A register that is not a flat string-valued object cannot be a
 //// handle marker and is reported as corrupt (`Error(Nil)`).

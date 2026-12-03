@@ -181,10 +181,10 @@ pub type PactMapChannel
 pub type FifoWorkQueueChannel
 
 /// A collaborative ordered sequence of arbitrary JSON values.
-pub type SequenceChannel
+pub type SequenceCrdtChannel
 
 /// A collaborative plain-text channel.
-pub type TextChannel
+pub type TextCrdtChannel
 
 // docs:snippet-start schema-channel-field-type
 /// A typed key whose stored value is a handle to a channel of `kind`.

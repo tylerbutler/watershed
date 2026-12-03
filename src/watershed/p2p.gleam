@@ -76,12 +76,12 @@ pub fn two_p_set_root() -> CrdtKind(schema.TwoPSetChannel) {
   CrdtKind(channel.InitTwoPSet)
 }
 
-pub fn sequence_root() -> CrdtKind(schema.SequenceChannel) {
-  CrdtKind(channel.InitSequence)
+pub fn sequence_crdt_root() -> CrdtKind(schema.SequenceCrdtChannel) {
+  CrdtKind(channel.InitSequenceCrdt)
 }
 
-pub fn text_root() -> CrdtKind(schema.TextChannel) {
-  CrdtKind(channel.InitText)
+pub fn text_crdt_root() -> CrdtKind(schema.TextCrdtChannel) {
+  CrdtKind(channel.InitTextCrdt)
 }
 
 pub fn kind_init(kind: CrdtKind(kind)) -> ChannelInit {

@@ -33,7 +33,7 @@ pub type Entry {
 /// The running activity state.
 pub opaque type Running {
   Running(
-    entries: transport_js.Cell(watershed.SharedSequence),
+    entries: transport_js.Cell(watershed.SequenceCrdt),
     entries_subscription: transport_js.Cell(watershed.SubscriptionToken),
     subtree_subscription: watershed.SubscriptionToken,
   )
@@ -41,7 +41,7 @@ pub opaque type Running {
 
 fn entries_field() -> schema.ChannelField(
   ActivitySchema,
-  schema.SequenceChannel,
+  schema.SequenceCrdtChannel,
 ) {
   schema.channel_field("activity_entries")
 }
@@ -62,8 +62,8 @@ pub fn initialize(
 ) -> Result(Nil, String) {
   let typed_subtree: watershed.TypedMap(ActivitySchema) =
     watershed.typed(subtree)
-  use entries <- result.try(watershed.create_sequence(document))
-  use _ <- result.try(watershed.set_sequence_field(
+  use entries <- result.try(watershed.create_sequence_crdt(document))
+  use _ <- result.try(watershed.set_sequence_crdt_field(
     typed_subtree,
     entries_field(),
     entries,
@@ -80,7 +80,7 @@ pub fn start(
 ) -> Nil {
   let typed_subtree: watershed.TypedMap(ActivitySchema) =
     watershed.typed(subtree)
-  watershed.ensure_sequence(
+  watershed.ensure_sequence_crdt(
     document,
     typed_subtree,
     entries_field(),
@@ -90,7 +90,7 @@ pub fn start(
         Ok(entries) -> {
           let entries_cell = transport_js.new_cell(entries)
           let entries_subscription =
-            watershed.subscribe_sequence(entries, fn(_) { invalidate() })
+            watershed.subscribe_sequence_crdt(entries, fn(_) { invalidate() })
           let entries_subscription_cell =
             transport_js.new_cell(entries_subscription)
           let subtree_subscription =
@@ -126,15 +126,17 @@ pub fn start(
 fn rebind(
   document: watershed.Document(root),
   subtree: watershed.TypedMap(ActivitySchema),
-  entries: transport_js.Cell(watershed.SharedSequence),
+  entries: transport_js.Cell(watershed.SequenceCrdt),
   entries_subscription: transport_js.Cell(watershed.SubscriptionToken),
   invalidate: fn() -> Nil,
 ) -> Nil {
-  case watershed.resolve_sequence_field(document, subtree, entries_field()) {
+  case
+    watershed.resolve_sequence_crdt_field(document, subtree, entries_field())
+  {
     Ok(Some(current)) -> {
       case
-        watershed.sequence_handle_of(current)
-        == watershed.sequence_handle_of(transport_js.get_cell(entries))
+        watershed.sequence_crdt_handle_of(current)
+        == watershed.sequence_crdt_handle_of(transport_js.get_cell(entries))
       {
         True -> Nil
         False -> {
@@ -142,7 +144,7 @@ fn rebind(
           transport_js.set_cell(entries, current)
           transport_js.set_cell(
             entries_subscription,
-            watershed.subscribe_sequence(current, fn(_) { invalidate() }),
+            watershed.subscribe_sequence_crdt(current, fn(_) { invalidate() }),
           )
           invalidate()
         }
@@ -152,12 +154,12 @@ fn rebind(
   }
 }
 
-pub fn entries_sequence(running: Running) -> watershed.SharedSequence {
+pub fn entries_sequence(running: Running) -> watershed.SequenceCrdt {
   transport_js.get_cell(running.entries)
 }
 
 pub fn entries(running: Running) -> List(Entry) {
-  watershed.sequence_values(entries_sequence(running))
+  watershed.sequence_crdt_values(entries_sequence(running))
   |> list.filter_map(fn(value) {
     case decode_entry(value) {
       Ok(entry) -> Ok(entry)
@@ -198,9 +200,9 @@ fn append(
   running: Running,
   entry: Entry,
 ) -> Result(#(Running, List(component.OutputEvent)), String) {
-  watershed.sequence_insert(
+  watershed.sequence_crdt_insert(
     entries_sequence(running),
-    watershed.sequence_length(entries_sequence(running)),
+    watershed.sequence_crdt_length(entries_sequence(running)),
     encode_entry(entry),
   )
   |> result.map(fn(_) { #(running, []) })

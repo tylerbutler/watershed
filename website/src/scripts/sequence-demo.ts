@@ -1,4 +1,4 @@
-// Live SharedSequence convergence demo: three real watershed documents share
+// Live SequenceCrdt convergence demo: three real watershed documents share
 // one ordered portage route, driven through the in-memory sluice (see
 // ./demo/sluice-rig.ts for the shared orchestration). Client A creates the
 // sequence via the JS facade and attaches its handle under the root map; the
@@ -67,13 +67,13 @@ interface PaneData {
   nameCursor: number;
 }
 
-type SharedSequence = ResultValue<ReturnType<typeof watershed.create_sequence>>;
+type SequenceCrdt = ResultValue<ReturnType<typeof watershed.create_sequence_crdt>>;
 
 function pane(client: RigClient): PaneData {
   return client.data as PaneData;
 }
-function sequence(client: RigClient): SharedSequence {
-  return client.handle as SharedSequence;
+function sequence(client: RigClient): SequenceCrdt {
+  return client.handle as SequenceCrdt;
 }
 function unquote(raw: string): string {
   return raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')
@@ -82,7 +82,7 @@ function unquote(raw: string): string {
 }
 function values(client: RigClient): string[] {
   return watershed
-    .sequence_values(sequence(client))
+    .sequence_crdt_values(sequence(client))
     .toArray()
     .map((v: unknown) => unquote(json.to_string(v)));
 }
@@ -137,7 +137,7 @@ export function initSequenceDemo() {
       client,
       "st:" + name,
       () => {
-        watershed.sequence_insert(sequence(client), at, json.string(name));
+        watershed.sequence_crdt_insert(sequence(client), at, json.string(name));
       },
       `insert ${name} @${at + 1}`,
     );
@@ -154,7 +154,7 @@ export function initSequenceDemo() {
       client,
       "st:" + name,
       () => {
-        watershed.sequence_move(sequence(client), from, to);
+        watershed.sequence_crdt_move(sequence(client), from, to);
       },
       `move ${name} ${from + 1}→${to + 1}`,
     );
@@ -171,7 +171,7 @@ export function initSequenceDemo() {
       client,
       "st:" + name,
       () => {
-        watershed.sequence_replace(sequence(client), index, json.string(name));
+        watershed.sequence_crdt_replace(sequence(client), index, json.string(name));
       },
       `rename ${oldName} → ${name}`,
     );
@@ -186,7 +186,7 @@ export function initSequenceDemo() {
       client,
       null,
       () => {
-        watershed.sequence_delete(sequence(client), index);
+        watershed.sequence_crdt_delete(sequence(client), index);
       },
       `delete ${name} @${index + 1}`,
     );
@@ -350,7 +350,7 @@ export function initSequenceDemo() {
       // this drains inside setup's settle, so the visible timeline is clean.
       const a = clients["a"];
       const seq = expectOk(
-        withLegacyGeneratedDocument(a.doc, watershed.create_sequence),
+        withLegacyGeneratedDocument(a.doc, watershed.create_sequence_crdt),
         "sequence creation failed",
       );
       a.handle = seq;
@@ -363,12 +363,12 @@ export function initSequenceDemo() {
           runtimeA,
           rootAddress(runtimeA),
           SEQ_ADDRESS,
-          watershed.sequence_handle_of(seq),
+          watershed.sequence_crdt_handle_of(seq),
         ),
         "sequence handle write failed",
       );
       INITIAL_ROUTE.forEach((name, i) => {
-        watershed.sequence_insert(seq, i, json.string(name));
+        watershed.sequence_crdt_insert(seq, i, json.string(name));
       });
       settleNetwork(server);
       CLIENT_IDS.forEach((id, i) => {
@@ -385,7 +385,7 @@ export function initSequenceDemo() {
           client.handle = expectOk(
             withLegacyGeneratedDocument(
               client.doc,
-              watershed.resolve_sequence,
+              watershed.resolve_sequence_crdt,
               stored,
             ),
             "sequence resolve failed",
@@ -419,7 +419,7 @@ export function initSequenceDemo() {
       toggle: noteToggle,
       note: noteEl,
       caption:
-        "SharedSequence — items keep identity, so concurrent inserts, moves, and deletes merge instead of fighting over index numbers. Watch a station flash magenta the moment a client edits the route, then ink on every replica as the op is sequenced and applied; the newest log line boxes as each op lands.",
+        "SequenceCrdt — items keep identity, so concurrent inserts, moves, and deletes merge instead of fighting over index numbers. Watch a station flash magenta the moment a client edits the route, then ink on every replica as the op is sequenced and applied; the newest log line boxes as each op lands.",
     });
   }
 

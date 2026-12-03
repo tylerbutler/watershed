@@ -94,11 +94,11 @@ pub const channel_type_json_ot = "json0"
 
 pub const channel_type_directory = "directory"
 
-pub const channel_type_sequence = "sequence"
+pub const channel_type_sequence_crdt = "sequenceCrdt"
 
 pub const channel_type_rich_text = "richText"
 
-pub const channel_type_text = "text"
+pub const channel_type_text_crdt = "textCrdt"
 
 /// Encode the map entries as the ordered `[{key, value}]` array. An attach
 /// snapshot and a summary blob channel both use that array.

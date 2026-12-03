@@ -43,8 +43,8 @@ pub opaque type Workspace(root) {
     document: watershed.Document(root),
     map: watershed.TypedMap(workspace.WorkspaceSchema),
     manifest: watershed.SharedMap,
-    layout: watershed.SharedSequence,
-    connections: watershed.SharedSequence,
+    layout: watershed.SequenceCrdt,
+    connections: watershed.SequenceCrdt,
   )
 }
 
@@ -111,21 +111,21 @@ fn create(
     watershed.create_map(document) |> result.map_error(StorageError),
   )
   use layout <- result.try(
-    watershed.create_sequence(document) |> result.map_error(StorageError),
+    watershed.create_sequence_crdt(document) |> result.map_error(StorageError),
   )
   use connections <- result.try(
-    watershed.create_sequence(document) |> result.map_error(StorageError),
+    watershed.create_sequence_crdt(document) |> result.map_error(StorageError),
   )
   use _ <- result.try(
     watershed.set_map_field(map, workspace.manifest_field(), manifest)
     |> result.map_error(StorageError),
   )
   use _ <- result.try(
-    watershed.set_sequence_field(map, workspace.layout_field(), layout)
+    watershed.set_sequence_crdt_field(map, workspace.layout_field(), layout)
     |> result.map_error(StorageError),
   )
   use _ <- result.try(
-    watershed.set_sequence_field(
+    watershed.set_sequence_crdt_field(
       map,
       workspace.connections_field(),
       connections,
@@ -150,11 +150,15 @@ fn open(
     |> require("workspace manifest is missing"),
   )
   use layout <- result.try(
-    watershed.resolve_sequence_field(document, map, workspace.layout_field())
+    watershed.resolve_sequence_crdt_field(
+      document,
+      map,
+      workspace.layout_field(),
+    )
     |> require("workspace layout is missing"),
   )
   use connections <- result.try(
-    watershed.resolve_sequence_field(
+    watershed.resolve_sequence_crdt_field(
       document,
       map,
       workspace.connections_field(),
@@ -186,8 +190,8 @@ pub fn read(
 ) -> workspace.Snapshot {
   workspace.snapshot(
     manifest: watershed.entries(store.manifest),
-    layout: watershed.sequence_values(store.layout),
-    connections: watershed.sequence_values(store.connections),
+    layout: watershed.sequence_crdt_values(store.layout),
+    connections: watershed.sequence_crdt_values(store.connections),
     catalog: catalog,
   )
 }
@@ -211,8 +215,8 @@ pub fn prepare(
 pub fn subscribe(store: Workspace(root), changed: fn() -> Nil) -> Subscription {
   Subscription(
     manifest: watershed.subscribe(store.manifest, fn(_) { changed() }),
-    layout: watershed.subscribe_sequence(store.layout, fn(_) { changed() }),
-    connections: watershed.subscribe_sequence(store.connections, fn(_) {
+    layout: watershed.subscribe_sequence_crdt(store.layout, fn(_) { changed() }),
+    connections: watershed.subscribe_sequence_crdt(store.connections, fn(_) {
       changed()
     }),
   )
@@ -300,9 +304,9 @@ pub fn add_instance_with(
         workspace.encode_manifest(entry),
       )
       use _ <- result.try(
-        watershed.sequence_insert(
+        watershed.sequence_crdt_insert(
           store.layout,
-          watershed.sequence_length(store.layout),
+          watershed.sequence_crdt_length(store.layout),
           json.string(instance_id),
         )
         |> result.map_error(StorageError),
@@ -327,7 +331,7 @@ pub fn move_instance(
       case from_index == target_index {
         True -> Ok(Nil)
         False ->
-          watershed.sequence_move(store.layout, from_index, target_index)
+          watershed.sequence_crdt_move(store.layout, from_index, target_index)
           |> result.map_error(StorageError)
       }
     }
@@ -345,9 +349,9 @@ pub fn add_connection(
     workspace.validate_connection(read(store, catalog), connection, catalog)
     |> result.map_error(ConnectionRejected),
   )
-  watershed.sequence_insert(
+  watershed.sequence_crdt_insert(
     store.connections,
-    watershed.sequence_length(store.connections),
+    watershed.sequence_crdt_length(store.connections),
     workspace.encode_connection(connection),
   )
   |> result.map_error(StorageError)
@@ -403,11 +407,11 @@ fn require(
 
 @target(javascript)
 fn delete_indices(
-  sequence: watershed.SharedSequence,
+  sequence: watershed.SequenceCrdt,
   indices: List(Int),
 ) -> Result(Nil, WorkspaceError) {
   list.try_fold(indices, Nil, fn(_, index) {
-    watershed.sequence_delete(sequence, index)
+    watershed.sequence_crdt_delete(sequence, index)
     |> result.map_error(StorageError)
   })
 }

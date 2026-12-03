@@ -25,9 +25,9 @@ headline pair against a live floodgate server.
 | -------------- | ----------------------- | -------------------------------------- |
 | `notes`        | OR-map (`RegisterMode`) | note id → JSON-encoded note record     |
 | `votes`        | OR-map (`TallyMode`)    | note id → signed tally                 |
-| `went_well`    | SharedSequence          | display order for the column           |
-| `to_improve`   | SharedSequence          | display order for the column           |
-| `action_items` | SharedSequence          | display order for the column           |
+| `went_well`    | SequenceCrdt          | display order for the column           |
+| `to_improve`   | SequenceCrdt          | display order for the column           |
+| `action_items` | SequenceCrdt          | display order for the column           |
 
 A note record carries its authoritative column id plus a client-clock
 `created` timestamp used only as a render tiebreaker:

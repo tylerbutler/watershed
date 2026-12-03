@@ -38,13 +38,13 @@ import watershed/runtime_beam
 @target(erlang)
 import watershed/schema
 @target(erlang)
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 @target(erlang)
 import watershed/sluice
 @target(erlang)
 import watershed/summary_policy
 @target(erlang)
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 @target(erlang)
 import watershed_beam
 
@@ -372,14 +372,16 @@ pub fn sequence_subscription_narrows_local_events_test() -> Nil {
   let document = connect(sluice, "user-a")
   sluice.settle(sluice)
 
-  let assert Ok(sequence) = watershed_beam.create_sequence(document)
-  let events = watershed_beam.subscribe_sequence(sequence)
+  let assert Ok(sequence) = watershed_beam.create_sequence_crdt(document)
+  let events = watershed_beam.subscribe_sequence_crdt(sequence)
   let assert Ok(Nil) =
-    watershed_beam.sequence_insert(sequence, 0, json.string("first"))
+    watershed_beam.sequence_crdt_insert(sequence, 0, json.string("first"))
 
   let assert Ok(event) = process.receive(from: events, within: 100)
   event
-  |> expect.to_equal(sequence_kernel.SequenceChanged([json.string("first")]))
+  |> expect.to_equal(
+    sequence_crdt_kernel.SequenceCrdtChanged([json.string("first")]),
+  )
 }
 
 @target(erlang)
@@ -387,7 +389,7 @@ pub fn ensure_sequence_adopts_stored_field_test() -> Nil {
   let sluice = start("ensure-sequence")
   let document_a = connect(sluice, "user-a")
   let document_b = connect(sluice, "user-b")
-  let field: schema.ChannelField(SequenceFields, schema.SequenceChannel) =
+  let field: schema.ChannelField(SequenceFields, schema.SequenceCrdtChannel) =
     schema.channel_field("items")
   let root_a: watershed_beam.TypedMap(SequenceFields) =
     watershed_beam.root_typed(document_a)
@@ -395,70 +397,70 @@ pub fn ensure_sequence_adopts_stored_field_test() -> Nil {
     watershed_beam.root_typed(document_b)
   sluice.settle(sluice)
 
-  let assert Ok(sequence_a) = watershed_beam.create_sequence(document_a)
+  let assert Ok(sequence_a) = watershed_beam.create_sequence_crdt(document_a)
   let assert Ok(Nil) =
-    watershed_beam.set_sequence_field(root_a, field, sequence_a)
+    watershed_beam.set_sequence_crdt_field(root_a, field, sequence_a)
   sluice.settle(sluice)
 
   let assert Ok(sequence_b) =
-    watershed_beam.ensure_sequence(document_b, root_b, field)
+    watershed_beam.ensure_sequence_crdt(document_b, root_b, field)
   let assert Ok(Some(resolved)) =
-    watershed_beam.resolve_sequence_field(document_b, root_b, field)
+    watershed_beam.resolve_sequence_crdt_field(document_b, root_b, field)
   let assert Ok(Nil) =
-    watershed_beam.sequence_insert(sequence_a, 0, json.string("ensured"))
+    watershed_beam.sequence_crdt_insert(sequence_a, 0, json.string("ensured"))
   sluice.settle(sluice)
-  watershed_beam.sequence_values(sequence_b)
-  |> expect.to_equal(watershed_beam.sequence_values(resolved))
+  watershed_beam.sequence_crdt_values(sequence_b)
+  |> expect.to_equal(watershed_beam.sequence_crdt_values(resolved))
 }
 
 @target(erlang)
-pub fn shared_sequence_converges_test() -> Nil {
+pub fn sequence_crdt_converges_test() -> Nil {
   let sluice = start("shared-sequence")
   let document_a = connect(sluice, "user-a")
   let document_b = connect(sluice, "user-b")
   sluice.settle(sluice)
 
-  let assert Ok(sequence_a) = watershed_beam.create_sequence(document_a)
+  let assert Ok(sequence_a) = watershed_beam.create_sequence_crdt(document_a)
   let assert Ok(Nil) =
-    watershed_beam.sequence_insert(sequence_a, 0, json.string("base"))
+    watershed_beam.sequence_crdt_insert(sequence_a, 0, json.string("base"))
   watershed_beam.set(
     watershed_beam.root(document_a),
     "items",
-    watershed_beam.sequence_handle_of(sequence_a),
+    watershed_beam.sequence_crdt_handle_of(sequence_a),
   )
   sluice.settle(sluice)
 
   let assert Ok(sequence_handle) =
     watershed_beam.get(watershed_beam.root(document_b), "items")
   let assert Ok(sequence_b) =
-    watershed_beam.resolve_sequence(document_b, sequence_handle)
+    watershed_beam.resolve_sequence_crdt(document_b, sequence_handle)
   case
-    watershed_beam.resolve_sequence(
+    watershed_beam.resolve_sequence_crdt(
       document_b,
       watershed_beam.handle_of(watershed_beam.root(document_b)),
     )
   {
     Error(_) -> Nil
-    Ok(_) -> panic as "expected map handle resolution to fail for SharedSequence"
+    Ok(_) -> panic as "expected map handle resolution to fail for SequenceCrdt"
   }
 
   let assert Ok(Nil) =
-    watershed_beam.sequence_insert(sequence_a, 1, json.string("a"))
+    watershed_beam.sequence_crdt_insert(sequence_a, 1, json.string("a"))
   let assert Ok(Nil) =
-    watershed_beam.sequence_insert(sequence_b, 1, json.string("b"))
+    watershed_beam.sequence_crdt_insert(sequence_b, 1, json.string("b"))
   sluice.settle(sluice)
 
-  watershed_beam.sequence_values(sequence_a)
-  |> expect.to_equal(watershed_beam.sequence_values(sequence_b))
+  watershed_beam.sequence_crdt_values(sequence_a)
+  |> expect.to_equal(watershed_beam.sequence_crdt_values(sequence_b))
 
-  let assert Ok(Nil) = watershed_beam.sequence_move(sequence_a, 0, 2)
+  let assert Ok(Nil) = watershed_beam.sequence_crdt_move(sequence_a, 0, 2)
   let assert Ok(Nil) =
-    watershed_beam.sequence_replace(sequence_b, 0, json.string("B"))
+    watershed_beam.sequence_crdt_replace(sequence_b, 0, json.string("B"))
   sluice.settle(sluice)
-  watershed_beam.sequence_values(sequence_a)
-  |> expect.to_equal(watershed_beam.sequence_values(sequence_b))
+  watershed_beam.sequence_crdt_values(sequence_a)
+  |> expect.to_equal(watershed_beam.sequence_crdt_values(sequence_b))
 
-  watershed_beam.sequence_delete(sequence_a, 99)
+  watershed_beam.sequence_crdt_delete(sequence_a, 99)
   |> expect.to_equal(Error("delete index 99 invalid for length 3"))
 }
 
@@ -550,46 +552,47 @@ pub fn typed_rich_text_field_set_resolve_and_ensure_test() -> Nil {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(erlang)
-pub fn shared_text_converges_test() -> Nil {
+pub fn text_crdt_converges_test() -> Nil {
   let sluice = start("shared-text")
   let document_a = connect(sluice, "user-a")
   let document_b = connect(sluice, "user-b")
   sluice.settle(sluice)
 
-  let assert Ok(text_a) = watershed_beam.create_text(document_a)
-  let assert Ok(Nil) = watershed_beam.text_insert(text_a, 0, "base")
+  let assert Ok(text_a) = watershed_beam.create_text_crdt(document_a)
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text_a, 0, "base")
   watershed_beam.set(
     watershed_beam.root(document_a),
     "doc",
-    watershed_beam.text_handle_of(text_a),
+    watershed_beam.text_crdt_handle_of(text_a),
   )
   sluice.settle(sluice)
 
   let assert Ok(text_handle) =
     watershed_beam.get(watershed_beam.root(document_b), "doc")
-  let assert Ok(text_b) = watershed_beam.resolve_text(document_b, text_handle)
+  let assert Ok(text_b) =
+    watershed_beam.resolve_text_crdt(document_b, text_handle)
   // A map handle does not resolve as text.
   case
-    watershed_beam.resolve_text(
+    watershed_beam.resolve_text_crdt(
       document_b,
       watershed_beam.handle_of(watershed_beam.root(document_b)),
     )
   {
     Error(_) -> Nil
-    Ok(_) -> panic as "expected map handle resolution to fail for SharedText"
+    Ok(_) -> panic as "expected map handle resolution to fail for TextCrdt"
   }
-  watershed_beam.text_value(text_b) |> expect.to_equal("base")
+  watershed_beam.text_crdt_value(text_b) |> expect.to_equal("base")
 
   // Concurrent inserts at the same index (both authors type at the gap
   // before "base" before either has seen the other's edit) still converge:
   // both replicas end up with the same string, containing both insertions.
-  let assert Ok(Nil) = watershed_beam.text_insert(text_a, 0, "A-")
-  let assert Ok(Nil) = watershed_beam.text_insert(text_b, 0, "B-")
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text_a, 0, "A-")
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text_b, 0, "B-")
   sluice.settle(sluice)
 
-  watershed_beam.text_value(text_a)
-  |> expect.to_equal(watershed_beam.text_value(text_b))
-  let converged = watershed_beam.text_value(text_a)
+  watershed_beam.text_crdt_value(text_a)
+  |> expect.to_equal(watershed_beam.text_crdt_value(text_b))
+  let converged = watershed_beam.text_crdt_value(text_a)
   string.contains(converged, "A-") |> expect.to_be_true()
   string.contains(converged, "B-") |> expect.to_be_true()
   string.contains(converged, "base") |> expect.to_be_true()
@@ -597,38 +600,40 @@ pub fn shared_text_converges_test() -> Nil {
   // Overlapping delete-range (A) racing a replace-range (B) over intersecting
   // spans still converges deterministically once both sides have merged.
   let assert Ok(Nil) =
-    watershed_beam.text_replace_range(
+    watershed_beam.text_crdt_replace_range(
       text_a,
       0,
-      watershed_beam.text_length(text_a),
+      watershed_beam.text_crdt_length(text_a),
       "abcdef",
     )
   sluice.settle(sluice)
-  let assert Ok(Nil) = watershed_beam.text_delete_range(text_a, 1, 4)
-  let assert Ok(Nil) = watershed_beam.text_replace_range(text_b, 2, 5, "XY")
+  let assert Ok(Nil) = watershed_beam.text_crdt_delete_range(text_a, 1, 4)
+  let assert Ok(Nil) =
+    watershed_beam.text_crdt_replace_range(text_b, 2, 5, "XY")
   sluice.settle(sluice)
-  watershed_beam.text_value(text_a)
-  |> expect.to_equal(watershed_beam.text_value(text_b))
+  watershed_beam.text_crdt_value(text_a)
+  |> expect.to_equal(watershed_beam.text_crdt_value(text_b))
 
   // An append racing a concurrent insert also converges.
-  let assert Ok(Nil) = watershed_beam.text_append(text_a, "!!!")
-  let assert Ok(Nil) = watershed_beam.text_insert(text_b, 0, ">>")
+  let assert Ok(Nil) = watershed_beam.text_crdt_append(text_a, "!!!")
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text_b, 0, ">>")
   sluice.settle(sluice)
-  watershed_beam.text_value(text_a)
-  |> expect.to_equal(watershed_beam.text_value(text_b))
+  watershed_beam.text_crdt_value(text_a)
+  |> expect.to_equal(watershed_beam.text_crdt_value(text_b))
 
   // A late joiner replays history and lands on the same text.
   let document_c = connect(sluice, "user-c")
   sluice.settle(sluice)
   let assert Ok(handle_for_c) =
     watershed_beam.get(watershed_beam.root(document_c), "doc")
-  let assert Ok(text_c) = watershed_beam.resolve_text(document_c, handle_for_c)
-  watershed_beam.text_value(text_c)
-  |> expect.to_equal(watershed_beam.text_value(text_a))
+  let assert Ok(text_c) =
+    watershed_beam.resolve_text_crdt(document_c, handle_for_c)
+  watershed_beam.text_crdt_value(text_c)
+  |> expect.to_equal(watershed_beam.text_crdt_value(text_a))
 }
 
 @target(erlang)
-pub fn shared_text_emoji_and_combining_graphemes_converge_test() -> Nil {
+pub fn text_crdt_emoji_and_combining_graphemes_converge_test() -> Nil {
   // "e" + combining acute (U+0301) is one grapheme cluster, and a
   // ZWJ-joined family emoji is a single grapheme despite many codepoints —
   // both must survive concurrent edits and index math intact.
@@ -637,69 +642,71 @@ pub fn shared_text_emoji_and_combining_graphemes_converge_test() -> Nil {
   let document_b = connect(sluice, "user-b")
   sluice.settle(sluice)
 
-  let assert Ok(text_a) = watershed_beam.create_text(document_a)
+  let assert Ok(text_a) = watershed_beam.create_text_crdt(document_a)
   let combining_e = "e\u{0301}"
   let family =
     "👩" <> "\u{200D}" <> "👩" <> "\u{200D}" <> "👧" <> "\u{200D}" <> "👦"
   let assert Ok(Nil) =
-    watershed_beam.text_insert(text_a, 0, combining_e <> family)
+    watershed_beam.text_crdt_insert(text_a, 0, combining_e <> family)
   watershed_beam.set(
     watershed_beam.root(document_a),
     "doc",
-    watershed_beam.text_handle_of(text_a),
+    watershed_beam.text_crdt_handle_of(text_a),
   )
   sluice.settle(sluice)
 
   let assert Ok(handle) =
     watershed_beam.get(watershed_beam.root(document_b), "doc")
-  let assert Ok(text_b) = watershed_beam.resolve_text(document_b, handle)
-  watershed_beam.text_length(text_b) |> expect.to_equal(2)
-  watershed_beam.text_value(text_b) |> expect.to_equal(combining_e <> family)
-  watershed_beam.text_substring(text_b, 0, 1)
+  let assert Ok(text_b) = watershed_beam.resolve_text_crdt(document_b, handle)
+  watershed_beam.text_crdt_length(text_b) |> expect.to_equal(2)
+  watershed_beam.text_crdt_value(text_b)
+  |> expect.to_equal(combining_e <> family)
+  watershed_beam.text_crdt_substring(text_b, 0, 1)
   |> expect.to_equal(Ok(combining_e))
-  watershed_beam.text_substring(text_b, 1, 2) |> expect.to_equal(Ok(family))
+  watershed_beam.text_crdt_substring(text_b, 1, 2)
+  |> expect.to_equal(Ok(family))
 
   // Concurrent grapheme-cluster inserts between the two clusters, plus a
   // mixed-script append, converge to the same visible string on both sides.
-  let assert Ok(Nil) = watershed_beam.text_insert(text_a, 1, "🎉")
-  let assert Ok(Nil) = watershed_beam.text_append(text_b, "日д")
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text_a, 1, "🎉")
+  let assert Ok(Nil) = watershed_beam.text_crdt_append(text_b, "日д")
   sluice.settle(sluice)
 
-  watershed_beam.text_value(text_a)
-  |> expect.to_equal(watershed_beam.text_value(text_b))
-  watershed_beam.text_length(text_a) |> expect.to_equal(5)
-  watershed_beam.text_value(text_a)
+  watershed_beam.text_crdt_value(text_a)
+  |> expect.to_equal(watershed_beam.text_crdt_value(text_b))
+  watershed_beam.text_crdt_length(text_a) |> expect.to_equal(5)
+  watershed_beam.text_crdt_value(text_a)
   |> expect.to_equal(combining_e <> "🎉" <> family <> "日д")
 }
 
 @target(erlang)
-pub fn shared_text_invalid_bounds_return_errors_test() -> Nil {
+pub fn text_crdt_invalid_bounds_return_errors_test() -> Nil {
   let sluice = start("shared-text-invalid-bounds")
   let document = connect(sluice, "user-a")
   sluice.settle(sluice)
 
-  let assert Ok(text) = watershed_beam.create_text(document)
-  let assert Ok(Nil) = watershed_beam.text_insert(text, 0, "hello")
+  let assert Ok(text) = watershed_beam.create_text_crdt(document)
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text, 0, "hello")
 
-  watershed_beam.text_insert(text, 99, "x")
+  watershed_beam.text_crdt_insert(text, 99, "x")
   |> expect.to_equal(Error("insert index 99 outside 0..5"))
-  watershed_beam.text_insert(text, -1, "x")
+  watershed_beam.text_crdt_insert(text, -1, "x")
   |> expect.to_equal(Error("insert index -1 outside 0..5"))
-  watershed_beam.text_delete_range(text, 3, 1)
+  watershed_beam.text_crdt_delete_range(text, 3, 1)
   |> expect.to_equal(Error("delete range 3..1 invalid for length 5"))
-  watershed_beam.text_delete_range(text, 0, 99)
+  watershed_beam.text_crdt_delete_range(text, 0, 99)
   |> expect.to_equal(Error("delete range 0..99 invalid for length 5"))
-  watershed_beam.text_replace_range(text, 0, 99, "x")
+  watershed_beam.text_crdt_replace_range(text, 0, 99, "x")
   |> expect.to_equal(Error("replace range 0..99 invalid for length 5"))
-  watershed_beam.text_substring(text, 0, 99)
+  watershed_beam.text_crdt_substring(text, 0, 99)
   |> expect.to_equal(Error("substring range 0..99 invalid for length 5"))
 
   // None of the rejected edits changed the text or left pending debris.
-  watershed_beam.text_value(text) |> expect.to_equal("hello")
+  watershed_beam.text_crdt_value(text) |> expect.to_equal("hello")
 }
 
 @target(erlang)
-pub fn shared_text_no_operation_edits_do_not_submit_test() -> Nil {
+pub fn text_crdt_no_operation_edits_do_not_submit_test() -> Nil {
   // No-operation edits (an empty insert/append, or a zero-length
   // delete/replace) must not submit a channel operation: subscribers see no
   // event, and a peer that never delivers anything still converges since
@@ -709,51 +716,52 @@ pub fn shared_text_no_operation_edits_do_not_submit_test() -> Nil {
   let document_b = connect(sluice, "user-b")
   sluice.settle(sluice)
 
-  let assert Ok(text_a) = watershed_beam.create_text(document_a)
-  let assert Ok(Nil) = watershed_beam.text_insert(text_a, 0, "hello")
+  let assert Ok(text_a) = watershed_beam.create_text_crdt(document_a)
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text_a, 0, "hello")
   watershed_beam.set(
     watershed_beam.root(document_a),
     "doc",
-    watershed_beam.text_handle_of(text_a),
+    watershed_beam.text_crdt_handle_of(text_a),
   )
   sluice.settle(sluice)
 
   let assert Ok(handle) =
     watershed_beam.get(watershed_beam.root(document_b), "doc")
-  let assert Ok(text_b) = watershed_beam.resolve_text(document_b, handle)
-  let events_a = watershed_beam.subscribe_text(text_a)
+  let assert Ok(text_b) = watershed_beam.resolve_text_crdt(document_b, handle)
+  let events_a = watershed_beam.subscribe_text_crdt(text_a)
 
   // An empty insert at a valid index is a no-operation: it returns Ok(Nil),
   // fires no event, and never reaches the wire.
-  watershed_beam.text_insert(text_a, 2, "") |> expect.to_equal(Ok(Nil))
+  watershed_beam.text_crdt_insert(text_a, 2, "") |> expect.to_equal(Ok(Nil))
   // A zero-length delete-range/replace-range is likewise a no-operation.
-  watershed_beam.text_delete_range(text_a, 2, 2) |> expect.to_equal(Ok(Nil))
-  watershed_beam.text_replace_range(text_a, 2, 2, "")
+  watershed_beam.text_crdt_delete_range(text_a, 2, 2)
+  |> expect.to_equal(Ok(Nil))
+  watershed_beam.text_crdt_replace_range(text_a, 2, 2, "")
   |> expect.to_equal(Ok(Nil))
   // Appending "" is a no-operation too.
-  watershed_beam.text_append(text_a, "") |> expect.to_equal(Ok(Nil))
+  watershed_beam.text_crdt_append(text_a, "") |> expect.to_equal(Ok(Nil))
 
   process.receive(from: events_a, within: 10) |> expect.to_equal(Error(Nil))
   sluice.settle(sluice)
 
   // Nothing was ever submitted, so B never saw an update and both sides
   // remain exactly "hello".
-  watershed_beam.text_value(text_a) |> expect.to_equal("hello")
-  watershed_beam.text_value(text_b) |> expect.to_equal("hello")
+  watershed_beam.text_crdt_value(text_a) |> expect.to_equal("hello")
+  watershed_beam.text_crdt_value(text_b) |> expect.to_equal("hello")
 }
 
 @target(erlang)
-pub fn shared_text_subscription_narrows_local_events_test() -> Nil {
+pub fn text_crdt_subscription_narrows_local_events_test() -> Nil {
   let sluice = start("shared-text-subscription")
   let document = connect(sluice, "user-a")
   sluice.settle(sluice)
 
-  let assert Ok(text) = watershed_beam.create_text(document)
-  let events = watershed_beam.subscribe_text(text)
-  let assert Ok(Nil) = watershed_beam.text_insert(text, 0, "first")
+  let assert Ok(text) = watershed_beam.create_text_crdt(document)
+  let events = watershed_beam.subscribe_text_crdt(text)
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text, 0, "first")
 
   let assert Ok(event) = process.receive(from: events, within: 100)
-  event |> expect.to_equal(text_kernel.TextChanged("first"))
+  event |> expect.to_equal(text_crdt_kernel.TextCrdtChanged("first"))
 }
 
 @target(erlang)
@@ -761,7 +769,7 @@ pub fn ensure_text_adopts_stored_field_test() -> Nil {
   let sluice = start("ensure-text")
   let document_a = connect(sluice, "user-a")
   let document_b = connect(sluice, "user-b")
-  let field: schema.ChannelField(TextFields, schema.TextChannel) =
+  let field: schema.ChannelField(TextFields, schema.TextCrdtChannel) =
     schema.channel_field("body")
   let root_a: watershed_beam.TypedMap(TextFields) =
     watershed_beam.root_typed(document_a)
@@ -769,17 +777,18 @@ pub fn ensure_text_adopts_stored_field_test() -> Nil {
     watershed_beam.root_typed(document_b)
   sluice.settle(sluice)
 
-  let assert Ok(text_a) = watershed_beam.create_text(document_a)
-  let assert Ok(Nil) = watershed_beam.set_text_field(root_a, field, text_a)
+  let assert Ok(text_a) = watershed_beam.create_text_crdt(document_a)
+  let assert Ok(Nil) = watershed_beam.set_text_crdt_field(root_a, field, text_a)
   sluice.settle(sluice)
 
-  let assert Ok(text_b) = watershed_beam.ensure_text(document_b, root_b, field)
+  let assert Ok(text_b) =
+    watershed_beam.ensure_text_crdt(document_b, root_b, field)
   let assert Ok(Some(resolved)) =
-    watershed_beam.resolve_text_field(document_b, root_b, field)
-  let assert Ok(Nil) = watershed_beam.text_insert(text_a, 0, "ensured")
+    watershed_beam.resolve_text_crdt_field(document_b, root_b, field)
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text_a, 0, "ensured")
   sluice.settle(sluice)
-  watershed_beam.text_value(text_b)
-  |> expect.to_equal(watershed_beam.text_value(resolved))
+  watershed_beam.text_crdt_value(text_b)
+  |> expect.to_equal(watershed_beam.text_crdt_value(resolved))
 }
 
 @target(erlang)

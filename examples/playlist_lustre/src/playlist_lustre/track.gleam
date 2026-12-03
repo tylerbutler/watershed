@@ -1,6 +1,6 @@
 //// The playlist's element type.
 ////
-//// A `SharedSequence` holds arbitrary `gleam/json` values, so the element
+//// A `SequenceCrdt` holds arbitrary `gleam/json` values, so the element
 //// shape is the app's business, not the DDS's. Each track is a small object:
 ////
 //// ```json

@@ -66,9 +66,9 @@ import watershed/relay_fake
 @target(javascript)
 import watershed/schema
 @target(javascript)
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 @target(javascript)
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 @target(javascript)
 import watershed/transport_js.{type Cell}
 
@@ -1847,11 +1847,11 @@ pub fn resolving_with_the_wrong_kind_is_a_typed_error_test() -> Nil {
     crdt_js.create_channel(alpha.document, p2p.or_set_root())
   let address = crdt_js.address(notes)
 
-  crdt_js.resolve_channel(alpha.document, p2p.text_root(), address)
+  crdt_js.resolve_channel(alpha.document, p2p.text_crdt_root(), address)
   |> expect.to_equal(
     Error(p2p.ChannelTypeMismatch(
       address,
-      channel.TextChannel,
+      channel.TextCrdtChannel,
       channel.OrSetChannel,
     )),
   )
@@ -1932,22 +1932,23 @@ pub fn every_eligible_kind_mutates_and_reads_test() -> Nil {
   crdt_js.two_p_set_values(two_phase) |> expect.to_equal(Ok(["table"]))
   crdt_js.two_p_set_contains(two_phase, "seat") |> expect.to_equal(Ok(False))
 
-  let assert Ok(order) = crdt_js.create_channel(document, p2p.sequence_root())
+  let assert Ok(order) =
+    crdt_js.create_channel(document, p2p.sequence_crdt_root())
   let assert Ok(Nil) =
-    crdt_js.sequence_insert(order, index: 0, value: json.string("b"))
+    crdt_js.sequence_crdt_insert(order, index: 0, value: json.string("b"))
   let assert Ok(Nil) =
-    crdt_js.sequence_insert(order, index: 0, value: json.string("a"))
+    crdt_js.sequence_crdt_insert(order, index: 0, value: json.string("a"))
   let assert Ok(Nil) =
-    crdt_js.sequence_insert(order, index: 2, value: json.string("c"))
-  let assert Ok(Nil) = crdt_js.sequence_move(order, from: 2, to: 0)
-  crdt_js.sequence_values(order)
+    crdt_js.sequence_crdt_insert(order, index: 2, value: json.string("c"))
+  let assert Ok(Nil) = crdt_js.sequence_crdt_move(order, from: 2, to: 0)
+  crdt_js.sequence_crdt_values(order)
   |> expect.to_equal(Ok([json.string("c"), json.string("a"), json.string("b")]))
-  let assert Ok(Nil) = crdt_js.sequence_delete(order, index: 2)
+  let assert Ok(Nil) = crdt_js.sequence_crdt_delete(order, index: 2)
   let assert Ok(Nil) =
-    crdt_js.sequence_replace(order, index: 1, value: json.string("A"))
-  crdt_js.sequence_values(order)
+    crdt_js.sequence_crdt_replace(order, index: 1, value: json.string("A"))
+  crdt_js.sequence_crdt_values(order)
   |> expect.to_equal(Ok([json.string("c"), json.string("A")]))
-  case crdt_js.sequence_delete(order, index: 9) {
+  case crdt_js.sequence_crdt_delete(order, index: 9) {
     Error(p2p.InvalidEnvelope(_, detail)) ->
       { string.contains(detail, "invalid for length") } |> expect.to_be_true()
     other ->
@@ -1956,14 +1957,15 @@ pub fn every_eligible_kind_mutates_and_reads_test() -> Nil {
       }
   }
 
-  let assert Ok(prose) = crdt_js.create_channel(document, p2p.text_root())
-  let assert Ok(Nil) = crdt_js.text_append(prose, "hello")
-  let assert Ok(Nil) = crdt_js.text_insert(prose, index: 5, value: " world")
+  let assert Ok(prose) = crdt_js.create_channel(document, p2p.text_crdt_root())
+  let assert Ok(Nil) = crdt_js.text_crdt_append(prose, "hello")
   let assert Ok(Nil) =
-    crdt_js.text_replace_range(prose, start: 0, end: 5, value: "goodbye")
-  let assert Ok(Nil) = crdt_js.text_delete_range(prose, start: 7, end: 13)
-  crdt_js.text_value(prose) |> expect.to_equal(Ok("goodbye"))
-  case crdt_js.text_delete_range(prose, start: 0, end: 99) {
+    crdt_js.text_crdt_insert(prose, index: 5, value: " world")
+  let assert Ok(Nil) =
+    crdt_js.text_crdt_replace_range(prose, start: 0, end: 5, value: "goodbye")
+  let assert Ok(Nil) = crdt_js.text_crdt_delete_range(prose, start: 7, end: 13)
+  crdt_js.text_crdt_value(prose) |> expect.to_equal(Ok("goodbye"))
+  case crdt_js.text_crdt_delete_range(prose, start: 0, end: 99) {
     Error(p2p.InvalidEnvelope(_, detail)) ->
       { string.contains(detail, "invalid for length") } |> expect.to_be_true()
     other ->
@@ -1980,32 +1982,33 @@ pub fn text_length_and_anchors_track_positions_test() -> Nil {
       room_id: room,
       replica_label: "scribe",
       compatibility_tag: tag,
-      root: p2p.text_root(),
+      root: p2p.text_crdt_root(),
       signaling: hub_signaling(new_hub()),
     ))
   let text = crdt_js.root(document)
 
-  let assert Ok(Nil) = crdt_js.text_append(text, "hello")
-  crdt_js.text_length(text) |> expect.to_equal(Ok(5))
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text, "hello")
+  crdt_js.text_crdt_length(text) |> expect.to_equal(Ok(5))
 
-  let assert Ok(anchor) = crdt_js.text_anchor_at(text, 5, crdt_js.bias_after)
+  let assert Ok(anchor) =
+    crdt_js.text_crdt_anchor_at(text, 5, crdt_js.bias_after)
   let assert Ok(decoded) =
-    crdt_js.text_anchor_from_json(
-      json.to_string(crdt_js.text_anchor_to_json(anchor)),
+    crdt_js.text_crdt_anchor_from_json(
+      json.to_string(crdt_js.text_crdt_anchor_to_json(anchor)),
     )
   decoded |> expect.to_equal(anchor)
 
-  let assert Ok(Nil) = crdt_js.text_insert(text, 0, "say ")
-  crdt_js.text_resolve_anchor(text, anchor) |> expect.to_equal(Ok(9))
-  crdt_js.text_resolve_anchor(text, decoded) |> expect.to_equal(Ok(9))
-  crdt_js.text_resolve_anchor(text, crdt_js.text_start_anchor())
+  let assert Ok(Nil) = crdt_js.text_crdt_insert(text, 0, "say ")
+  crdt_js.text_crdt_resolve_anchor(text, anchor) |> expect.to_equal(Ok(9))
+  crdt_js.text_crdt_resolve_anchor(text, decoded) |> expect.to_equal(Ok(9))
+  crdt_js.text_crdt_resolve_anchor(text, crdt_js.text_crdt_start_anchor())
   |> expect.to_equal(Ok(0))
-  crdt_js.text_resolve_anchor(text, crdt_js.text_end_anchor())
+  crdt_js.text_crdt_resolve_anchor(text, crdt_js.text_crdt_end_anchor())
   |> expect.to_equal(Ok(9))
 
-  let assert Ok(Nil) = crdt_js.text_append(text, "!")
-  crdt_js.text_length(text) |> expect.to_equal(Ok(10))
-  crdt_js.text_resolve_anchor(text, crdt_js.text_end_anchor())
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text, "!")
+  crdt_js.text_crdt_length(text) |> expect.to_equal(Ok(10))
+  crdt_js.text_crdt_resolve_anchor(text, crdt_js.text_crdt_end_anchor())
   |> expect.to_equal(Ok(10))
 }
 
@@ -2016,20 +2019,20 @@ pub fn text_anchor_errors_are_typed_p2p_errors_test() -> Nil {
       room_id: room,
       replica_label: "scribe",
       compatibility_tag: tag,
-      root: p2p.text_root(),
+      root: p2p.text_crdt_root(),
       signaling: hub_signaling(new_hub()),
     ))
   let text = crdt_js.root(document)
-  let assert Ok(Nil) = crdt_js.text_append(text, "abc")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text, "abc")
 
-  case crdt_js.text_anchor_at(text, 4, crdt_js.bias_before) {
+  case crdt_js.text_crdt_anchor_at(text, 4, crdt_js.bias_before) {
     Error(p2p.InvalidEnvelope(_, detail)) ->
       detail |> expect.to_equal("anchor index 4 outside 0..3")
     other ->
       panic as { "expected InvalidEnvelope, got " <> string.inspect(other) }
   }
 
-  case crdt_js.text_anchor_from_json("") {
+  case crdt_js.text_crdt_anchor_from_json("") {
     Error(p2p.InvalidEnvelope(_, detail)) ->
       detail |> expect.to_equal("invalid anchor JSON: unexpected end of input")
     other ->
@@ -2046,11 +2049,11 @@ pub fn an_ineligible_channel_cannot_be_imported_test() -> Nil {
     spawn(world, hub_signaling(new_hub()), "alpha", p2p.pn_counter_root(), tag)
   let _ = world
 
-  crdt_js.resolve_channel(alpha.document, p2p.text_root(), "root")
+  crdt_js.resolve_channel(alpha.document, p2p.text_crdt_root(), "root")
   |> expect.to_equal(
     Error(p2p.ChannelTypeMismatch(
       "root",
-      channel.TextChannel,
+      channel.TextCrdtChannel,
       channel.PnCounterChannel,
     )),
   )
@@ -2065,9 +2068,10 @@ pub fn subscriptions_are_address_scoped_and_removable_test() -> Nil {
   let world = p2p_fake.new_world()
   let alpha =
     spawn(world, hub_signaling(new_hub()), "alpha", p2p.pn_counter_root(), tag)
-  let assert Ok(prose) = crdt_js.create_channel(alpha.document, p2p.text_root())
+  let assert Ok(prose) =
+    crdt_js.create_channel(alpha.document, p2p.text_crdt_root())
   let assert Ok(order) =
-    crdt_js.create_channel(alpha.document, p2p.sequence_root())
+    crdt_js.create_channel(alpha.document, p2p.sequence_crdt_root())
 
   let counter_events = transport_js.new_cell([])
   let text_events = transport_js.new_cell([])
@@ -2079,21 +2083,21 @@ pub fn subscriptions_are_address_scoped_and_removable_test() -> Nil {
       push(counter_events, int.to_string(value))
     })
   let _ =
-    crdt_js.subscribe_text(prose, fn(event) {
-      let text_kernel.TextChanged(value) = event
+    crdt_js.subscribe_text_crdt(prose, fn(event) {
+      let text_crdt_kernel.TextCrdtChanged(value) = event
       push(text_events, value)
     })
   let _ =
-    crdt_js.subscribe_sequence(order, fn(event) {
-      let sequence_kernel.SequenceChanged(values) = event
+    crdt_js.subscribe_sequence_crdt(order, fn(event) {
+      let sequence_crdt_kernel.SequenceCrdtChanged(values) = event
       push(sequence_events, int.to_string(list.length(values)))
     })
 
   let assert Ok(Nil) =
     crdt_js.pn_counter_update(crdt_js.root(alpha.document), 2)
-  let assert Ok(Nil) = crdt_js.text_append(prose, "hi")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(prose, "hi")
   let assert Ok(Nil) =
-    crdt_js.sequence_insert(order, index: 0, value: json.int(1))
+    crdt_js.sequence_crdt_insert(order, index: 0, value: json.int(1))
 
   entries(counter_events) |> expect.to_equal(["2"])
   entries(text_events) |> expect.to_equal(["hi"])

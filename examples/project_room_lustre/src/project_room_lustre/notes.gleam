@@ -19,13 +19,13 @@ pub type Config {
 /// The running notes state.
 pub opaque type Running {
   Running(
-    text: transport_js.Cell(watershed.SharedText),
+    text: transport_js.Cell(watershed.TextCrdt),
     text_subscription: transport_js.Cell(watershed.SubscriptionToken),
     subtree_subscription: watershed.SubscriptionToken,
   )
 }
 
-fn text_field() -> schema.ChannelField(NotesSchema, schema.TextChannel) {
+fn text_field() -> schema.ChannelField(NotesSchema, schema.TextCrdtChannel) {
   schema.channel_field("notes_text")
 }
 
@@ -44,8 +44,8 @@ pub fn initialize(
   subtree: watershed.SharedMap,
 ) -> Result(Nil, String) {
   let typed_subtree: watershed.TypedMap(NotesSchema) = watershed.typed(subtree)
-  use text <- result.try(watershed.create_text(document))
-  use _ <- result.try(watershed.set_text_field(
+  use text <- result.try(watershed.create_text_crdt(document))
+  use _ <- result.try(watershed.set_text_crdt_field(
     typed_subtree,
     text_field(),
     text,
@@ -61,13 +61,13 @@ pub fn start(
   done: fn(Result(Running, String)) -> Nil,
 ) -> Nil {
   let typed_subtree: watershed.TypedMap(NotesSchema) = watershed.typed(subtree)
-  watershed.ensure_text(document, typed_subtree, text_field(), fn(result) {
+  watershed.ensure_text_crdt(document, typed_subtree, text_field(), fn(result) {
     case result {
       Error(reason) -> done(Error("notes bootstrap failed: " <> reason))
       Ok(text) -> {
         let text_cell = transport_js.new_cell(text)
         let text_subscription =
-          watershed.subscribe_text(text, fn(_) { invalidate() })
+          watershed.subscribe_text_crdt(text, fn(_) { invalidate() })
         let text_subscription_cell = transport_js.new_cell(text_subscription)
         let subtree_subscription =
           watershed.subscribe(subtree, fn(_) {
@@ -101,15 +101,15 @@ pub fn start(
 fn rebind(
   document: watershed.Document(root),
   subtree: watershed.TypedMap(NotesSchema),
-  text: transport_js.Cell(watershed.SharedText),
+  text: transport_js.Cell(watershed.TextCrdt),
   text_subscription: transport_js.Cell(watershed.SubscriptionToken),
   invalidate: fn() -> Nil,
 ) -> Nil {
-  case watershed.resolve_text_field(document, subtree, text_field()) {
+  case watershed.resolve_text_crdt_field(document, subtree, text_field()) {
     Ok(Some(current)) -> {
       case
-        watershed.text_handle_of(current)
-        == watershed.text_handle_of(transport_js.get_cell(text))
+        watershed.text_crdt_handle_of(current)
+        == watershed.text_crdt_handle_of(transport_js.get_cell(text))
       {
         True -> Nil
         False -> {
@@ -117,7 +117,7 @@ fn rebind(
           transport_js.set_cell(text, current)
           transport_js.set_cell(
             text_subscription,
-            watershed.subscribe_text(current, fn(_) { invalidate() }),
+            watershed.subscribe_text_crdt(current, fn(_) { invalidate() }),
           )
           invalidate()
         }
@@ -127,7 +127,7 @@ fn rebind(
   }
 }
 
-pub fn text(running: Running) -> watershed.SharedText {
+pub fn text(running: Running) -> watershed.TextCrdt {
   transport_js.get_cell(running.text)
 }
 

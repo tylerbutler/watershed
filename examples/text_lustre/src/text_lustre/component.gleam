@@ -30,7 +30,7 @@
 //// map is the editor's whole world — standalone it happens to *be* the root,
 //// and composed it is a child of a showcase root, and nothing in here can tell
 //// the difference. That is what makes the same code a whole app and a panel in
-//// one. The `Document` parameter is only what `ensure_text` needs to attach a
+//// one. The `Document` parameter is only what `ensure_text_crdt` needs to attach a
 //// channel; it is never used to reach the root.
 ////
 //// Peers arrive from above via [`set_peers`](#set_peers) rather than from a
@@ -47,8 +47,10 @@ import lustre/element.{type Element}
 import lustre/element/html
 import lustre/event
 
-import watershed.{type Document, type SharedText, type TextAnchor, type TypedMap}
-import watershed/text_kernel
+import watershed.{
+  type Document, type TextCrdt, type TextCrdtAnchor, type TypedMap,
+}
+import watershed/text_crdt_kernel
 import watershed_lustre
 import watershed_lustre/textarea
 
@@ -58,19 +60,19 @@ import text_lustre/document_schema
 
 pub opaque type Model {
   Model(
-    /// The bound `<textarea>`. `None` until `ensure_text` resolves — the
+    /// The bound `<textarea>`. `None` until `ensure_text_crdt` resolves — the
     /// component is constructed with a live channel, never an empty one.
     editor: Option(textarea.Model),
     draft_append: String,
-    anchor: Option(TextAnchor),
+    anchor: Option(TextCrdtAnchor),
     anchor_pos: Option(Int),
     last_error: Option(String),
   )
 }
 
 pub opaque type Msg {
-  EnsuredBody(Result(SharedText, String))
-  BodyChanged(text_kernel.TextEvent)
+  EnsuredBody(Result(TextCrdt, String))
+  BodyChanged(text_crdt_kernel.TextCrdtEvent)
   Editor(textarea.Msg)
   DraftAppendChanged(String)
   AppendClicked
@@ -80,7 +82,7 @@ pub opaque type Msg {
 
 /// Seed the title and bootstrap the body text channel under `map`.
 ///
-/// `ensure_text` creates and attaches a channel only if the slot is empty, so
+/// `ensure_text_crdt` creates and attaches a channel only if the slot is empty, so
 /// every client runs this unconditionally without racing to a duplicate.
 /// Attaching needs a ready connection, so the caller must not call this before
 /// its handshake completes.
@@ -104,7 +106,7 @@ pub fn init(
         document_schema.title(),
         "watershed shared document",
       ),
-      watershed_lustre.ensure_text(
+      watershed_lustre.ensure_text_crdt(
         document,
         map,
         document_schema.body(),
@@ -130,7 +132,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
         model,
         effect.batch([
           effect.map(editor_effect, Editor),
-          watershed_lustre.subscribe_text(text, BodyChanged),
+          watershed_lustre.subscribe_text_crdt(text, BodyChanged),
         ]),
       )
     }
@@ -173,7 +175,8 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
         Some(editor), value -> {
           // An edit the textarea does not own. It needs no notification: the
           // channel's own event re-snapshots it a microtask later.
-          let result = watershed.text_append(textarea.channel(editor), value)
+          let result =
+            watershed.text_crdt_append(textarea.channel(editor), value)
           let model =
             Model(..model, draft_append: "")
             |> refresh_anchor
@@ -183,7 +186,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
       }
 
     // Pin an anchor at the current end of the text. As remote edits insert or
-    // delete text before it, `text_resolve_anchor` reports its shifted grapheme
+    // delete text before it, `text_crdt_resolve_anchor` reports its shifted grapheme
     // position — re-resolved on every snapshot.
     PinAnchorClicked ->
       case model.editor {
@@ -191,7 +194,9 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
         Some(editor) -> {
           let text = textarea.channel(editor)
           let index = textarea.length(editor)
-          case watershed.text_anchor_at(text, index, watershed.bias_before) {
+          case
+            watershed.text_crdt_anchor_at(text, index, watershed.bias_before)
+          {
             Ok(anchor) -> #(
               Model(..model, anchor: Some(anchor))
                 |> refresh_anchor
@@ -267,7 +272,7 @@ pub fn error(model: Model) -> Option(String) {
 
 /// The live channel, once it exists — for an owner that wants its own
 /// subscription to the same events (a channel fans out to every subscriber).
-pub fn channel(model: Model) -> Option(SharedText) {
+pub fn channel(model: Model) -> Option(TextCrdt) {
   case model.editor {
     Some(editor) -> Some(textarea.channel(editor))
     None -> None
@@ -290,7 +295,9 @@ fn record(model: Model, result: Result(Nil, String), verb: String) -> Model {
 fn refresh_anchor(model: Model) -> Model {
   case model.editor, model.anchor {
     Some(editor), Some(anchor) ->
-      case watershed.text_resolve_anchor(textarea.channel(editor), anchor) {
+      case
+        watershed.text_crdt_resolve_anchor(textarea.channel(editor), anchor)
+      {
         Ok(position) -> Model(..model, anchor_pos: Some(position))
         Error(_) -> Model(..model, anchor_pos: None)
       }

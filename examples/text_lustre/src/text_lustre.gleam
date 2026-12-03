@@ -1,17 +1,17 @@
-//// Collaborative plain-text editor — a `SharedText` demo.
+//// Collaborative plain-text editor — a `TextCrdt` demo.
 ////
-//// Where `playlist_lustre` exercises a `SharedSequence`'s ordered `move`, this
+//// Where `playlist_lustre` exercises a `SequenceCrdt`'s ordered `move`, this
 //// example exercises the one DDS whose edits are addressed by **grapheme index
-//// into a live string**: `SharedText`. A `<textarea>` only ever reports its
+//// into a live string**: `TextCrdt`. A `<textarea>` only ever reports its
 //// whole new value on `input`, so the naïve bridge — write the whole string
 //// back as one replace — clobbers every concurrent remote keystroke. Instead,
 //// each `input` event is diffed against the channel's *current optimistic
 //// value* and exactly one minimal operation is sent:
 ////
-//// - `text_insert`       — you typed a character (or pasted a run)
-//// - `text_delete_range` — you deleted a selection or backspaced
-//// - `text_replace_range`— you typed over a selection
-//// - `text_append`       — the explicit **Append** action (its own family)
+//// - `text_crdt_insert`       — you typed a character (or pasted a run)
+//// - `text_crdt_delete_range` — you deleted a selection or backspaced
+//// - `text_crdt_replace_range`— you typed over a selection
+//// - `text_crdt_append`       — the explicit **Append** action (its own family)
 ////
 //// The diff unit is the Unicode extended grapheme cluster, never the browser's
 //// UTF-16 code units: an emoji or a combining mark is one CRDT index, so
@@ -57,7 +57,7 @@ import watershed.{type Document}
 import watershed/browser
 import watershed/presence
 import watershed/presence_js.{type Handle}
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 import watershed_lustre
 import watershed_lustre/textarea
 
@@ -157,7 +157,7 @@ type Msg {
   GotHandle(Document(document_schema.TextDocument))
   Connected(Result(Nil, String))
   DiagnosticsTick
-  BodyChanged(text_kernel.TextEvent)
+  BodyChanged(text_crdt_kernel.TextCrdtEvent)
   Editor(component.Msg)
   ReconnectClicked
   PresenceStarted(Handle(Editing))
@@ -357,7 +357,7 @@ fn trace_body(model: Model) -> #(Model, Effect(Msg)) {
         Some(text) -> #(
           Model(..model, traced: True)
             |> add_diagnostic("body text channel ready"),
-          watershed_lustre.subscribe_text(text, BodyChanged),
+          watershed_lustre.subscribe_text_crdt(text, BodyChanged),
         )
         None -> #(model, effect.none())
       }
@@ -410,9 +410,9 @@ fn add_diagnostic(model: Model, line: String) -> Model {
   )
 }
 
-fn event_line(event: text_kernel.TextEvent) -> String {
+fn event_line(event: text_crdt_kernel.TextCrdtEvent) -> String {
   case event {
-    text_kernel.TextChanged(value) ->
+    text_crdt_kernel.TextCrdtChanged(value) ->
       "textChanged length=" <> int.to_string(string.length(value))
   }
 }

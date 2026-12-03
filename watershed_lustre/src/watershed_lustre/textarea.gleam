@@ -1,4 +1,4 @@
-//// A `<textarea>` bound to a [`SharedText`](watershed) channel.
+//// A `<textarea>` bound to a [`TextCrdt`](watershed) channel.
 ////
 //// To connect a textarea to a text CRDT appears simple, and it is not. The
 //// `input` event gives you the *whole* new value. A simple bridge writes that
@@ -28,7 +28,7 @@
 //// model and routes the messages through it:
 ////
 //// ```gleam
-//// // update, once `ensure_text` has resolved:
+//// // update, once `ensure_text_crdt` has resolved:
 //// EnsuredBody(Ok(channel)) -> {
 ////   let #(editor, fx) = textarea.init(channel)
 ////   #(Model(..model, editor: Some(editor)), effect.map(fx, Editor))
@@ -47,14 +47,14 @@
 //// Read [`value`](#value), [`length`](#length), [`error`](#error), and
 //// [`selection`](#selection) from the model after each call.
 ////
-//// The parent can continue to edit the channel directly, with `text_append` or
+//// The parent can continue to edit the channel directly, with `text_crdt_append` or
 //// any other mutation, and it does not have to tell the component. The
-//// subscription delivers the local edits too, so the next `TextChanged` event
+//// subscription delivers the local edits too, so the next `TextCrdtChanged` event
 //// makes the model take a new snapshot.
 ////
 //// ## How the caret survives a remote edit
 ////
-//// The component holds the selection of the user as a pair of `TextAnchor`
+//// The component holds the selection of the user as a pair of `TextCrdtAnchor`
 //// values, and not as two offsets. An anchor binds to *content*. When a peer
 //// inserts or deletes text, the anchor thus moves with the characters around
 //// it. To resolve that anchor afterwards gives the grapheme index of the
@@ -182,11 +182,11 @@ import lustre/element/html
 import lustre/event
 
 import watershed.{
-  type Bias, type SharedText, type SubscriptionToken, type TextAnchor,
+  type Bias, type SubscriptionToken, type TextCrdt, type TextCrdtAnchor,
 }
 import watershed/crdt_js.{type Handle, type Subscription}
 import watershed/schema
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 
 import watershed_lustre
 import watershed_lustre/crdt
@@ -249,8 +249,8 @@ type Backend(channel) {
     insert: fn(channel, Int, String) -> Result(Nil, String),
     delete_range: fn(channel, Int, Int) -> Result(Nil, String),
     replace_range: fn(channel, Int, Int, String) -> Result(Nil, String),
-    anchor_at: fn(channel, Int, Bias) -> Result(TextAnchor, Nil),
-    resolve_anchor: fn(channel, TextAnchor) -> Result(Int, Nil),
+    anchor_at: fn(channel, Int, Bias) -> Result(TextCrdtAnchor, Nil),
+    resolve_anchor: fn(channel, TextCrdtAnchor) -> Result(Int, Nil),
   )
 }
 
@@ -289,13 +289,13 @@ pub opaque type Editor(channel) {
   )
 }
 
-/// A textarea model bound to a sequenced `SharedText` channel.
+/// A textarea model bound to a sequenced `TextCrdt` channel.
 pub type Model =
-  Editor(SharedText)
+  Editor(TextCrdt)
 
 /// A textarea model bound to a peer-to-peer text handle.
 pub type CrdtModel =
-  Editor(Handle(schema.TextChannel))
+  Editor(Handle(schema.TextCrdtChannel))
 
 /// The selection of another user, ready to draw.
 ///
@@ -337,7 +337,7 @@ type Rect {
 /// own copy and gets the position that the sender meant. The component already
 /// uses that property to hold your own caret still under a remote edit.
 pub opaque type Cursor {
-  Cursor(start: TextAnchor, end: TextAnchor)
+  Cursor(start: TextCrdtAnchor, end: TextCrdtAnchor)
 }
 
 /// An IME session in flight.
@@ -358,7 +358,7 @@ type Composition {
     /// region, which moves the two ends by different amounts. The value is
     /// `Error(Nil)` when the runtime cannot name those positions. The session
     /// then still runs, and it has no correction.
-    span: Result(#(TextAnchor, TextAnchor), Nil),
+    span: Result(#(TextCrdtAnchor, TextCrdtAnchor), Nil),
   )
 }
 
@@ -367,8 +367,8 @@ type Composition {
 /// for a caller and for the CRDT, and the UTF-16 offsets, for the element.
 type Selection {
   Selection(
-    start: TextAnchor,
-    end: TextAnchor,
+    start: TextCrdtAnchor,
+    end: TextCrdtAnchor,
     /// The position that the anchors resolved to at the last snapshot.
     range: #(Int, Int),
     /// The same position, in the code units of the element. The restore writes
@@ -383,7 +383,7 @@ pub opaque type Msg {
   /// carries the string after that edit. The model reads the channel again all
   /// the same, so the render always shows the committed optimistic state, and
   /// not the payload of an event.
-  KernelEvent(text_kernel.TextEvent)
+  KernelEvent(text_crdt_kernel.TextCrdtEvent)
   /// The cancellable subscription of a sequenced text binding.
   ClassicSubscribed(instance: String, subscription: SubscriptionToken)
   /// The subscription handle of the p2p binding. The component has no teardown
@@ -428,12 +428,12 @@ pub fn mutates_document(msg: Msg) -> Bool {
 /// the text immediately, and it does not wait for the first edit.
 ///
 /// The argument is a resolved channel, and not an `Option` value. Construct the
-/// component in the `ensure_text` callback. The model thus never holds an empty
+/// component in the `ensure_text_crdt` callback. The model thus never holds an empty
 /// channel, and the view never renders a disabled element. Render any
 /// placeholder that you want before that moment.
-pub fn init(channel: SharedText) -> #(Model, Effect(Msg)) {
+pub fn init(channel: TextCrdt) -> #(Model, Effect(Msg)) {
   init_with(channel, sequenced_backend(), fn(instance) {
-    watershed_lustre.subscribe_text_cancellable(
+    watershed_lustre.subscribe_text_crdt_cancellable(
       channel,
       KernelEvent,
       fn(subscription) { ClassicSubscribed(instance, subscription) },
@@ -445,10 +445,10 @@ pub fn init(channel: SharedText) -> #(Model, Effect(Msg)) {
 /// in [`init`](#init), and this function subscribes through
 /// `watershed_lustre/crdt`.
 pub fn init_crdt(
-  channel: Handle(schema.TextChannel),
+  channel: Handle(schema.TextCrdtChannel),
 ) -> #(CrdtModel, Effect(Msg)) {
   init_with(channel, crdt_backend(), fn(_) {
-    crdt.subscribe_text(channel, P2pSubscribed, KernelEvent)
+    crdt.subscribe_text_crdt(channel, P2pSubscribed, KernelEvent)
   })
 }
 
@@ -1019,7 +1019,7 @@ pub fn cursor(model: Editor(channel)) -> Option(Cursor) {
 /// Encode a cursor for the wire.
 ///
 /// The anchors travel as JSON strings inside the object.
-/// `watershed.text_anchor_from_json` reads that shape back.
+/// `watershed.text_crdt_anchor_from_json` reads that shape back.
 pub fn cursor_to_json(cursor: Cursor) -> Json {
   json.object([
     #("start", json.string(text_anchor_to_json_string(cursor.start))),
@@ -1027,8 +1027,8 @@ pub fn cursor_to_json(cursor: Cursor) -> Json {
   ])
 }
 
-fn text_anchor_to_json_string(anchor: TextAnchor) -> String {
-  json.to_string(watershed.text_anchor_to_json(anchor))
+fn text_anchor_to_json_string(anchor: TextCrdtAnchor) -> String {
+  json.to_string(watershed.text_crdt_anchor_to_json(anchor))
 }
 
 /// Decode a cursor that [`cursor_to_json`](#cursor_to_json) produced. Put this
@@ -1040,13 +1040,14 @@ pub fn cursor_decoder() -> Decoder(Cursor) {
   decode.success(Cursor(start:, end:))
 }
 
-fn anchor_decoder() -> Decoder(TextAnchor) {
+fn anchor_decoder() -> Decoder(TextCrdtAnchor) {
   use encoded <- decode.then(decode.string)
-  case watershed.text_anchor_from_json(encoded) {
+  case watershed.text_crdt_anchor_from_json(encoded) {
     Ok(anchor) -> decode.success(anchor)
     // A malformed anchor is one peer's cursor, not a reason to drop the whole
     // roster — the zero value is discarded by `decode`'s error path anyway.
-    Error(_) -> decode.failure(watershed.text_start_anchor(), "TextAnchor")
+    Error(_) ->
+      decode.failure(watershed.text_crdt_start_anchor(), "TextCrdtAnchor")
   }
 }
 
@@ -1113,7 +1114,7 @@ fn locate(model: Editor(channel)) -> Editor(channel) {
 }
 
 /// The channel that the component is bound to, for an edit that the component
-/// does not own. Those edits are `text_append`, the anchors, and every other
+/// does not own. Those edits are `text_crdt_append`, the anchors, and every other
 /// function on `watershed`. To change the channel directly is safe, because the
 /// subscription makes the model take a new snapshot.
 pub fn channel(model: Editor(channel)) -> channel {
@@ -1258,7 +1259,7 @@ fn anchors(
   model: Editor(channel),
   start: Int,
   end: Int,
-) -> Result(#(TextAnchor, TextAnchor), Nil) {
+) -> Result(#(TextCrdtAnchor, TextCrdtAnchor), Nil) {
   let head_bias = case start == end {
     True -> watershed.bias_after
     False -> watershed.bias_before
@@ -1387,48 +1388,51 @@ fn new_instance() -> String {
   <> int.to_string(int.random(1_000_000_000))
 }
 
-fn sequenced_backend() -> Backend(SharedText) {
+fn sequenced_backend() -> Backend(TextCrdt) {
   Backend(
     snapshot: fn(channel) {
-      Ok(#(watershed.text_value(channel), watershed.text_length(channel)))
+      Ok(#(
+        watershed.text_crdt_value(channel),
+        watershed.text_crdt_length(channel),
+      ))
     },
     insert: fn(channel, index, value) {
-      watershed.text_insert(channel, index, value)
+      watershed.text_crdt_insert(channel, index, value)
     },
     delete_range: fn(channel, start, end) {
-      watershed.text_delete_range(channel, start, end)
+      watershed.text_crdt_delete_range(channel, start, end)
     },
     replace_range: fn(channel, start, end, value) {
-      watershed.text_replace_range(channel, start, end, value)
+      watershed.text_crdt_replace_range(channel, start, end, value)
     },
     anchor_at: fn(channel, index, bias) {
-      watershed.text_anchor_at(channel, index, bias)
+      watershed.text_crdt_anchor_at(channel, index, bias)
       |> result.replace_error(Nil)
     },
     resolve_anchor: fn(channel, anchor) {
-      watershed.text_resolve_anchor(channel, anchor)
+      watershed.text_crdt_resolve_anchor(channel, anchor)
       |> result.replace_error(Nil)
     },
   )
 }
 
-fn crdt_backend() -> Backend(Handle(schema.TextChannel)) {
+fn crdt_backend() -> Backend(Handle(schema.TextCrdtChannel)) {
   Backend(
     snapshot: crdt_snapshot,
     insert: fn(channel, index, value) {
-      case crdt_js.text_insert(channel, index:, value:) {
+      case crdt_js.text_crdt_insert(channel, index:, value:) {
         Ok(Nil) -> Ok(Nil)
         Error(reason) -> Error(crdt_js.describe_error(reason))
       }
     },
     delete_range: fn(channel, start, end) {
-      case crdt_js.text_delete_range(channel, start:, end:) {
+      case crdt_js.text_crdt_delete_range(channel, start:, end:) {
         Ok(Nil) -> Ok(Nil)
         Error(reason) -> Error(crdt_js.describe_error(reason))
       }
     },
     replace_range: fn(channel, start, end, value) {
-      case crdt_js.text_replace_range(channel, start:, end:, value:) {
+      case crdt_js.text_crdt_replace_range(channel, start:, end:, value:) {
         Ok(Nil) -> Ok(Nil)
         Error(reason) -> Error(crdt_js.describe_error(reason))
       }
@@ -1439,9 +1443,9 @@ fn crdt_backend() -> Backend(Handle(schema.TextChannel)) {
 }
 
 fn crdt_snapshot(
-  channel: Handle(schema.TextChannel),
+  channel: Handle(schema.TextCrdtChannel),
 ) -> Result(#(String, Int), String) {
-  case crdt_js.text_value(channel), crdt_js.text_length(channel) {
+  case crdt_js.text_crdt_value(channel), crdt_js.text_crdt_length(channel) {
     Ok(value), Ok(length) -> Ok(#(value, length))
     Ok(_), Error(reason) | Error(reason), Ok(_) | Error(reason), Error(_) ->
       Error(crdt_js.describe_error(reason))
@@ -1449,18 +1453,18 @@ fn crdt_snapshot(
 }
 
 fn crdt_anchor_at(
-  channel: Handle(schema.TextChannel),
+  channel: Handle(schema.TextCrdtChannel),
   index: Int,
   bias: Bias,
-) -> Result(TextAnchor, Nil) {
-  crdt_js.text_anchor_at(channel, index, bias) |> result.replace_error(Nil)
+) -> Result(TextCrdtAnchor, Nil) {
+  crdt_js.text_crdt_anchor_at(channel, index, bias) |> result.replace_error(Nil)
 }
 
 fn crdt_resolve_anchor(
-  channel: Handle(schema.TextChannel),
-  anchor: TextAnchor,
+  channel: Handle(schema.TextCrdtChannel),
+  anchor: TextCrdtAnchor,
 ) -> Result(Int, Nil) {
-  crdt_js.text_resolve_anchor(channel, anchor) |> result.replace_error(Nil)
+  crdt_js.text_crdt_resolve_anchor(channel, anchor) |> result.replace_error(Nil)
 }
 
 /// Run a computed `Edit` value against the channel, as one minimal operation.

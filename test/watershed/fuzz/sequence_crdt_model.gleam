@@ -7,7 +7,7 @@ import lattice_core/replica_id
 import lattice_sequence/sequence.{type Sequence}
 import qcheck
 import watershed/fuzz/kernel_fuzz.{type KernelModel, Capabilities, KernelModel}
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 import watershed/wire
 
 pub type SequenceCommand {
@@ -138,14 +138,16 @@ fn command_value(value: String, context: String) -> Json {
 fn command_to_kernel_operation(
   command: SequenceCommand,
   context: String,
-) -> sequence_kernel.SequenceOperation {
+) -> sequence_crdt_kernel.SequenceCrdtOperation {
   case command {
     InsertCommand(index, value, Some(delta)) ->
-      sequence_kernel.Insert(index, command_value(value, context), delta)
-    DeleteCommand(index, Some(delta)) -> sequence_kernel.Delete(index, delta)
-    MoveCommand(from, to, Some(delta)) -> sequence_kernel.Move(from, to, delta)
+      sequence_crdt_kernel.Insert(index, command_value(value, context), delta)
+    DeleteCommand(index, Some(delta)) ->
+      sequence_crdt_kernel.Delete(index, delta)
+    MoveCommand(from, to, Some(delta)) ->
+      sequence_crdt_kernel.Move(from, to, delta)
     ReplaceCommand(index, value, Some(delta)) ->
-      sequence_kernel.Replace(index, command_value(value, context), delta)
+      sequence_crdt_kernel.Replace(index, command_value(value, context), delta)
     InsertCommand(_, _, None)
     | DeleteCommand(_, None)
     | MoveCommand(_, _, None)
@@ -158,24 +160,24 @@ fn command_to_kernel_operation(
 }
 
 fn submit_insert(
-  state: sequence_kernel.SequenceState,
+  state: sequence_crdt_kernel.SequenceCrdtState,
   index_seed: Int,
   command_value: String,
-) -> #(sequence_kernel.SequenceState, Option(SequenceCommand)) {
-  let index = index_seed % { sequence_kernel.length(state) + 1 }
+) -> #(sequence_crdt_kernel.SequenceCrdtState, Option(SequenceCommand)) {
+  let index = index_seed % { sequence_crdt_kernel.length(state) + 1 }
   let value = routed_value(command_value)
   let assert Ok(#(state, _, operation, _)) =
-    sequence_kernel.insert(state, index, value)
-  let assert sequence_kernel.Insert(index, value, delta) = operation
+    sequence_crdt_kernel.insert(state, index, value)
+  let assert sequence_crdt_kernel.Insert(index, value, delta) = operation
   #(state, Some(InsertCommand(index, json.to_string(value), Some(delta))))
 }
 
 fn submit(
-  state: sequence_kernel.SequenceState,
+  state: sequence_crdt_kernel.SequenceCrdtState,
   command: SequenceCommand,
   _meta: kernel_fuzz.SubmitMeta,
-) -> #(sequence_kernel.SequenceState, Option(SequenceCommand)) {
-  let length = sequence_kernel.length(state)
+) -> #(sequence_crdt_kernel.SequenceCrdtState, Option(SequenceCommand)) {
+  let length = sequence_crdt_kernel.length(state)
   case command {
     InsertCommand(index_seed, value, _) ->
       submit_insert(state, index_seed, value)
@@ -185,8 +187,8 @@ fn submit(
         False -> {
           let index = index_seed % length
           let assert Ok(#(state, _, operation, _)) =
-            sequence_kernel.delete(state, index)
-          let assert sequence_kernel.Delete(index, delta) = operation
+            sequence_crdt_kernel.delete(state, index)
+          let assert sequence_crdt_kernel.Delete(index, delta) = operation
           #(state, Some(DeleteCommand(index, Some(delta))))
         }
       }
@@ -197,8 +199,8 @@ fn submit(
           let from = from_seed % length
           let to = to_seed % length
           let assert Ok(#(state, _, operation, _)) =
-            sequence_kernel.move(state, from, to)
-          let assert sequence_kernel.Move(from, to, delta) = operation
+            sequence_crdt_kernel.move(state, from, to)
+          let assert sequence_crdt_kernel.Move(from, to, delta) = operation
           #(state, Some(MoveCommand(from, to, Some(delta))))
         }
       }
@@ -209,8 +211,9 @@ fn submit(
           let index = index_seed % length
           let value = routed_value(value)
           let assert Ok(#(state, _, operation, _)) =
-            sequence_kernel.replace(state, index, value)
-          let assert sequence_kernel.Replace(index, value, delta) = operation
+            sequence_crdt_kernel.replace(state, index, value)
+          let assert sequence_crdt_kernel.Replace(index, value, delta) =
+            operation
           #(
             state,
             Some(ReplaceCommand(index, json.to_string(value), Some(delta))),
@@ -221,12 +224,12 @@ fn submit(
 }
 
 fn apply_remote(
-  state: sequence_kernel.SequenceState,
+  state: sequence_crdt_kernel.SequenceCrdtState,
   command: SequenceCommand,
   _meta: kernel_fuzz.SequencedMeta,
-) -> Result(sequence_kernel.SequenceState, String) {
+) -> Result(sequence_crdt_kernel.SequenceCrdtState, String) {
   let #(state, _) =
-    sequence_kernel.apply_remote(
+    sequence_crdt_kernel.apply_remote(
       state,
       command_to_kernel_operation(command, "apply_remote"),
     )
@@ -234,31 +237,31 @@ fn apply_remote(
 }
 
 fn ack_local(
-  state: sequence_kernel.SequenceState,
+  state: sequence_crdt_kernel.SequenceCrdtState,
   command: SequenceCommand,
   _meta: kernel_fuzz.SequencedMeta,
-) -> Result(sequence_kernel.SequenceState, String) {
+) -> Result(sequence_crdt_kernel.SequenceCrdtState, String) {
   case
-    sequence_kernel.ack_local(
+    sequence_crdt_kernel.ack_local(
       state,
       command_to_kernel_operation(command, "ack_local"),
     )
   {
     Ok(state) -> Ok(state)
-    Error(sequence_kernel.UnexpectedAck(detail))
-    | Error(sequence_kernel.UnexpectedRollback(detail)) -> Error(detail)
+    Error(sequence_crdt_kernel.UnexpectedAck(detail))
+    | Error(sequence_crdt_kernel.UnexpectedRollback(detail)) -> Error(detail)
   }
 }
 
 fn rollback(
-  state: sequence_kernel.SequenceState,
+  state: sequence_crdt_kernel.SequenceCrdtState,
   command: SequenceCommand,
-) -> sequence_kernel.SequenceState {
+) -> sequence_crdt_kernel.SequenceCrdtState {
   case list.last(state.pending) {
     Error(_) -> state
-    Ok(sequence_kernel.PendingOperation(_, message_id)) ->
+    Ok(sequence_crdt_kernel.PendingOperation(_, message_id)) ->
       case
-        sequence_kernel.rollback(
+        sequence_crdt_kernel.rollback(
           state,
           command_to_kernel_operation(command, "rollback"),
           message_id,
@@ -271,17 +274,17 @@ fn rollback(
 }
 
 fn apply_stashed(
-  state: sequence_kernel.SequenceState,
+  state: sequence_crdt_kernel.SequenceCrdtState,
   command: SequenceCommand,
   meta: kernel_fuzz.SubmitMeta,
-) -> #(sequence_kernel.SequenceState, SequenceCommand) {
+) -> #(sequence_crdt_kernel.SequenceCrdtState, SequenceCommand) {
   case command {
     InsertCommand(_, _, Some(_))
     | DeleteCommand(_, Some(_))
     | MoveCommand(_, _, Some(_))
     | ReplaceCommand(_, _, Some(_)) -> {
       let #(state, _, _, _) =
-        sequence_kernel.apply_stashed_operation(
+        sequence_crdt_kernel.apply_stashed_operation(
           state,
           command_to_kernel_operation(command, "apply_stashed"),
         )
@@ -299,12 +302,12 @@ fn apply_stashed(
 }
 
 fn load_from_synced(
-  state: sequence_kernel.SequenceState,
+  state: sequence_crdt_kernel.SequenceCrdtState,
   id: Int,
-) -> sequence_kernel.SequenceState {
-  let raw = json.to_string(sequence_kernel.summary(state))
+) -> sequence_crdt_kernel.SequenceCrdtState {
+  let raw = json.to_string(sequence_crdt_kernel.summary(state))
   let assert Ok(loaded) =
-    sequence_kernel.from_summary(
+    sequence_crdt_kernel.from_summary(
       raw,
       replica_id.new("client-" <> int.to_string(id)),
     )
@@ -312,21 +315,21 @@ fn load_from_synced(
 }
 
 pub fn model() -> KernelModel(
-  sequence_kernel.SequenceState,
+  sequence_crdt_kernel.SequenceCrdtState,
   SequenceCommand,
   List(Json),
 ) {
   KernelModel(
-    name: "sequence",
+    name: "sequence_crdt",
     init: fn(id) {
-      sequence_kernel.new(replica_id.new("client-" <> int.to_string(id)))
+      sequence_crdt_kernel.new(replica_id.new("client-" <> int.to_string(id)))
     },
     submit: submit,
     apply_remote: apply_remote,
     ack_local: ack_local,
-    observe: sequence_kernel.values,
+    observe: sequence_crdt_kernel.values,
     gen_operation: operation_generator(),
-    check: Some(sequence_kernel.check_cache_coherence),
+    check: Some(sequence_crdt_kernel.check_cache_coherence),
     canonicalize: None,
     ack_preserves_view: True,
     operation_to_json: operation_to_json,

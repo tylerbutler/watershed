@@ -344,8 +344,11 @@ pub fn every_eligible_channel_type_round_trips_a_delta_test() -> Nil {
     #(channel.InitOrSet, channel.OrSetAddEdit("a")),
     #(channel.InitGSet, channel.GSetAddEdit("a")),
     #(channel.InitTwoPSet, channel.TwoPSetAddEdit("a")),
-    #(channel.InitSequence, channel.SequenceInsertEdit(0, json.string("a"))),
-    #(channel.InitText, channel.TextInsertEdit(0, "a")),
+    #(
+      channel.InitSequenceCrdt,
+      channel.SequenceCrdtInsertEdit(0, json.string("a")),
+    ),
+    #(channel.InitTextCrdt, channel.TextCrdtInsertEdit(0, "a")),
   ]
   |> list.each(fn(pair) {
     let #(init, edit) = pair
@@ -565,7 +568,7 @@ pub fn delta_contents_must_match_the_declared_channel_type_test() -> Nil {
     )
   let assert Error(p2p.InvalidEnvelope(_, detail)) =
     crdt_wire.decode_envelope(
-      tamper(raw, "\"channelType\":\"orset\"", "\"channelType\":\"text\""),
+      tamper(raw, "\"channelType\":\"orset\"", "\"channelType\":\"textCrdt\""),
       limits(),
     )
   string.contains(detail, "do not match channel type") |> expect.to_be_true

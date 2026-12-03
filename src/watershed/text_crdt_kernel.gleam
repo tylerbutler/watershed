@@ -9,13 +9,13 @@ import lattice_text/text.{type Text}
 /// Pure state for a collaborative plain-text CRDT. It does not depend on a
 /// runtime.
 ///
-/// The structure is the same as `sequence_kernel.SequenceState`. `sequenced`
+/// The structure is the same as `sequence_crdt_kernel.SequenceCrdtState`. `sequenced`
 /// holds the acked local deltas and the remote deltas, and a summary stores
 /// it. `optimistic` holds `sequenced` with every local delta that is still
 /// pending, and a read uses it. `pending` is a FIFO queue of the local
 /// operations that wait for an ack.
-pub type TextState {
-  TextState(
+pub type TextCrdtState {
+  TextCrdtState(
     replica_id: ReplicaId,
     sequenced: Text,
     optimistic: Text,
@@ -25,14 +25,14 @@ pub type TextState {
 }
 
 pub type PendingOperation {
-  PendingOperation(operation: TextOperation, message_id: Int)
+  PendingOperation(operation: TextCrdtOperation, message_id: Int)
 }
 
 /// Every grapheme index in these constructors records the intent of the
 /// author, for diagnostics only. `delta` is the authoritative CRDT payload. A
 /// remote replica applies `delta`. It never applies a diagnostic index field
 /// or value field.
-pub type TextOperation {
+pub type TextCrdtOperation {
   Insert(index: Int, value: String, delta: Text)
   DeleteRange(start: Int, end: Int, delta: Text)
   ReplaceRange(start: Int, end: Int, value: String, delta: Text)
@@ -42,8 +42,8 @@ pub type TextOperation {
 /// The kernel emits this event only when the visible optimistic string
 /// changes. The event carries state, and not an index. It thus does not report
 /// a stale index of an author as the final position after concurrent edits.
-pub type TextEvent {
-  TextChanged(value: String)
+pub type TextCrdtEvent {
+  TextCrdtChanged(value: String)
 }
 
 pub type EditError {
@@ -80,12 +80,12 @@ pub type AnchorError {
 pub type Bias =
   sequence.Bias
 
-/// A stable position in the optimistic text of a `TextState` value. It stays
+/// A stable position in the optimistic text of a `TextCrdtState` value. It stays
 /// correct across concurrent edits and merges. The type is opaque, so a caller
 /// must use `anchor_at`, `start_anchor`, `end_anchor`, or `anchor_from_json`
 /// to construct one.
-pub opaque type TextAnchor {
-  TextAnchor(anchor: sequence.Anchor)
+pub opaque type TextCrdtAnchor {
+  TextCrdtAnchor(anchor: sequence.Anchor)
 }
 
 /// The operation and the local message id that the kernel submitted for a real
@@ -93,12 +93,12 @@ pub opaque type TextAnchor {
 /// See the module docs on an empty edit. The kernel then queued no pending
 /// entry, emitted no event, and the caller must send no channel operation.
 pub type Submission {
-  Submission(operation: TextOperation, message_id: Int)
+  Submission(operation: TextCrdtOperation, message_id: Int)
 }
 
-pub fn new(replica_id: ReplicaId) -> TextState {
+pub fn new(replica_id: ReplicaId) -> TextCrdtState {
   let empty = text.new(replica_id)
-  TextState(
+  TextCrdtState(
     replica_id: replica_id,
     sequenced: empty,
     optimistic: empty,
@@ -109,17 +109,17 @@ pub fn new(replica_id: ReplicaId) -> TextState {
 
 /// The visible optimistic string, which is `sequenced` with the pending
 /// deltas. A read uses this function.
-pub fn value(state: TextState) -> String {
+pub fn value(state: TextCrdtState) -> String {
   text.value(state.optimistic)
 }
 
 /// The visible sequenced string, which contains the acked deltas only.
-pub fn sequenced_value(state: TextState) -> String {
+pub fn sequenced_value(state: TextCrdtState) -> String {
   text.value(state.sequenced)
 }
 
 /// The optimistic grapheme count.
-pub fn length(state: TextState) -> Int {
+pub fn length(state: TextCrdtState) -> Int {
   text.length(state.optimistic)
 }
 
@@ -127,7 +127,7 @@ pub fn length(state: TextState) -> Int {
 /// function returns an error when the range does not satisfy
 /// `0 <= start <= end <= length`.
 pub fn substring(
-  state: TextState,
+  state: TextCrdtState,
   start: Int,
   end: Int,
 ) -> Result(String, EditError) {
@@ -139,14 +139,14 @@ pub fn substring(
 }
 
 fn finish_local(
-  state: TextState,
+  state: TextCrdtState,
   optimistic: Text,
-  operation: TextOperation,
-) -> #(TextState, List(TextEvent), TextOperation, Int) {
+  operation: TextCrdtOperation,
+) -> #(TextCrdtState, List(TextCrdtEvent), TextCrdtOperation, Int) {
   let before = value(state)
   let message_id = state.next_pending_message_id
   let state =
-    TextState(
+    TextCrdtState(
       ..state,
       optimistic: optimistic,
       pending: list.append(state.pending, [
@@ -158,22 +158,22 @@ fn finish_local(
 }
 
 fn submitted(
-  result: #(TextState, List(TextEvent), TextOperation, Int),
-) -> #(TextState, List(TextEvent), Option(Submission)) {
+  result: #(TextCrdtState, List(TextCrdtEvent), TextCrdtOperation, Int),
+) -> #(TextCrdtState, List(TextCrdtEvent), Option(Submission)) {
   let #(state, events, operation, message_id) = result
   #(state, events, Some(Submission(operation, message_id)))
 }
 
 fn no_operation(
-  state: TextState,
-) -> #(TextState, List(TextEvent), Option(Submission)) {
+  state: TextCrdtState,
+) -> #(TextCrdtState, List(TextCrdtEvent), Option(Submission)) {
   #(state, [], None)
 }
 
-fn changed_event(before: String, after: String) -> List(TextEvent) {
+fn changed_event(before: String, after: String) -> List(TextCrdtEvent) {
   case before == after {
     True -> []
-    False -> [TextChanged(after)]
+    False -> [TextCrdtChanged(after)]
   }
 }
 
@@ -183,10 +183,13 @@ fn changed_event(before: String, after: String) -> List(TextEvent) {
 /// `value` is empty. An empty insert at a valid index succeeds, and it
 /// produces no pending entry, no event, and no submission. See `Submission`.
 pub fn insert(
-  state: TextState,
+  state: TextCrdtState,
   index: Int,
   value: String,
-) -> Result(#(TextState, List(TextEvent), Option(Submission)), EditError) {
+) -> Result(
+  #(TextCrdtState, List(TextCrdtEvent), Option(Submission)),
+  EditError,
+) {
   case text.insert_with_delta(state.optimistic, index, value) {
     Error(sequence.IndexOutOfBounds(index, length)) ->
       Error(InsertOutOfBounds(index, length))
@@ -210,10 +213,13 @@ pub fn insert(
 /// An empty range with valid bounds succeeds, and it produces no pending
 /// entry, no event, and no submission.
 pub fn delete_range(
-  state: TextState,
+  state: TextCrdtState,
   start: Int,
   end: Int,
-) -> Result(#(TextState, List(TextEvent), Option(Submission)), EditError) {
+) -> Result(
+  #(TextCrdtState, List(TextCrdtEvent), Option(Submission)),
+  EditError,
+) {
   case text.delete_range_with_delta(state.optimistic, start, end) {
     Error(text.RangeOutOfBounds(start, end, length)) ->
       Error(DeleteRangeOutOfBounds(start, end, length))
@@ -239,11 +245,14 @@ pub fn delete_range(
 /// deletion. An empty range that you replace with a non-empty value is a real
 /// insertion.
 pub fn replace_range(
-  state: TextState,
+  state: TextCrdtState,
   start: Int,
   end: Int,
   value: String,
-) -> Result(#(TextState, List(TextEvent), Option(Submission)), EditError) {
+) -> Result(
+  #(TextCrdtState, List(TextCrdtEvent), Option(Submission)),
+  EditError,
+) {
   case text.replace_range_with_delta(state.optimistic, start, end, value) {
     Error(text.RangeOutOfBounds(start, end, length)) ->
       Error(ReplaceRangeOutOfBounds(start, end, length))
@@ -265,9 +274,9 @@ pub fn replace_range(
 /// Insert `value` at the end of the optimistic text. An append is always
 /// valid, so this function never fails. An empty append changes nothing.
 pub fn append(
-  state: TextState,
+  state: TextCrdtState,
   value: String,
-) -> #(TextState, List(TextEvent), Option(Submission)) {
+) -> #(TextCrdtState, List(TextCrdtEvent), Option(Submission)) {
   case value {
     "" -> no_operation(state)
     _ -> {
@@ -288,13 +297,13 @@ pub fn append(
 /// broadcast, also a call whose delta changes nothing, for example an insert of
 /// `""`.
 fn commit_p2p(
-  state: TextState,
-  operation: TextOperation,
-) -> #(TextState, List(TextEvent), TextOperation) {
+  state: TextCrdtState,
+  operation: TextCrdtOperation,
+) -> #(TextCrdtState, List(TextCrdtEvent), TextCrdtOperation) {
   let before = value(state)
   let delta = operation_delta(operation)
   let state =
-    TextState(
+    TextCrdtState(
       ..state,
       sequenced: text.merge(state.sequenced, delta, state.replica_id),
       optimistic: text.merge(state.optimistic, delta, state.replica_id),
@@ -306,10 +315,10 @@ fn commit_p2p(
 /// that delta into the confirmed state and the visible state immediately. See
 /// `commit_p2p`. It queues no pending entry for a later ack.
 pub fn p2p_insert(
-  state: TextState,
+  state: TextCrdtState,
   index: Int,
   value: String,
-) -> Result(#(TextState, List(TextEvent), TextOperation), EditError) {
+) -> Result(#(TextCrdtState, List(TextCrdtEvent), TextCrdtOperation), EditError) {
   case text.insert_with_delta(state.optimistic, index, value) {
     Error(sequence.IndexOutOfBounds(index, length)) ->
       Error(InsertOutOfBounds(index, length))
@@ -319,10 +328,10 @@ pub fn p2p_insert(
 
 /// The ack-free p2p form of `delete_range`. See `p2p_insert`.
 pub fn p2p_delete_range(
-  state: TextState,
+  state: TextCrdtState,
   start: Int,
   end: Int,
-) -> Result(#(TextState, List(TextEvent), TextOperation), EditError) {
+) -> Result(#(TextCrdtState, List(TextCrdtEvent), TextCrdtOperation), EditError) {
   case text.delete_range_with_delta(state.optimistic, start, end) {
     Error(text.RangeOutOfBounds(start, end, length)) ->
       Error(DeleteRangeOutOfBounds(start, end, length))
@@ -332,11 +341,11 @@ pub fn p2p_delete_range(
 
 /// The ack-free p2p form of `replace_range`. See `p2p_insert`.
 pub fn p2p_replace_range(
-  state: TextState,
+  state: TextCrdtState,
   start: Int,
   end: Int,
   value: String,
-) -> Result(#(TextState, List(TextEvent), TextOperation), EditError) {
+) -> Result(#(TextCrdtState, List(TextCrdtEvent), TextCrdtOperation), EditError) {
   case text.replace_range_with_delta(state.optimistic, start, end, value) {
     Error(text.RangeOutOfBounds(start, end, length)) ->
       Error(ReplaceRangeOutOfBounds(start, end, length))
@@ -348,9 +357,9 @@ pub fn p2p_replace_range(
 /// The ack-free p2p form of `append`. It is always valid, the same as
 /// `append`.
 pub fn p2p_append(
-  state: TextState,
+  state: TextCrdtState,
   value: String,
-) -> #(TextState, List(TextEvent), TextOperation) {
+) -> #(TextCrdtState, List(TextCrdtEvent), TextCrdtOperation) {
   // Append inserts at the current length, so its index is always valid.
   let assert Ok(#(_, delta)) = text.append_with_delta(state.optimistic, value)
   commit_p2p(state, Append(value, delta))
@@ -363,48 +372,50 @@ pub fn p2p_append(
 /// A lattice merge is a join, so it never discards a winner. The result is
 /// the least upper bound of the two sides.
 pub fn p2p_merge(
-  state: TextState,
+  state: TextCrdtState,
   other: Text,
-) -> #(TextState, List(TextEvent)) {
+) -> #(TextCrdtState, List(TextCrdtEvent)) {
   let before = value(state)
   let sequenced = text.merge(state.sequenced, other, state.replica_id)
   let optimistic = replay_pending(sequenced, state.pending, state.replica_id)
-  let state = TextState(..state, sequenced: sequenced, optimistic: optimistic)
+  let state =
+    TextCrdtState(..state, sequenced: sequenced, optimistic: optimistic)
   #(state, changed_event(before, value(state)))
 }
 
 pub fn apply_remote(
-  state: TextState,
-  operation: TextOperation,
-) -> #(TextState, List(TextEvent)) {
+  state: TextCrdtState,
+  operation: TextCrdtOperation,
+) -> #(TextCrdtState, List(TextCrdtEvent)) {
   let before = value(state)
   let sequenced =
     text.merge(state.sequenced, operation_delta(operation), state.replica_id)
   let optimistic = replay_pending(sequenced, state.pending, state.replica_id)
-  let state = TextState(..state, sequenced: sequenced, optimistic: optimistic)
+  let state =
+    TextCrdtState(..state, sequenced: sequenced, optimistic: optimistic)
   #(state, changed_event(before, value(state)))
 }
 
 pub fn ack_local(
-  state: TextState,
-  operation: TextOperation,
-) -> Result(TextState, KernelError) {
+  state: TextCrdtState,
+  operation: TextCrdtOperation,
+) -> Result(TextCrdtState, KernelError) {
   do_ack(state, operation, None)
 }
 
 pub fn ack_local_with_message_id(
-  state: TextState,
-  operation: TextOperation,
+  state: TextCrdtState,
+  operation: TextCrdtOperation,
   message_id: Int,
-) -> Result(TextState, KernelError) {
+) -> Result(TextCrdtState, KernelError) {
   do_ack(state, operation, Some(message_id))
 }
 
 fn do_ack(
-  state: TextState,
-  operation: TextOperation,
+  state: TextCrdtState,
+  operation: TextCrdtOperation,
   expected_message_id: Option(Int),
-) -> Result(TextState, KernelError) {
+) -> Result(TextCrdtState, KernelError) {
   case state.pending {
     [] -> Error(UnexpectedAck("pending queue is empty"))
     [PendingOperation(pending_operation, pending_message_id), ..rest] -> {
@@ -415,7 +426,7 @@ fn do_ack(
       case pending_operation == operation && id_matches {
         True ->
           Ok(
-            TextState(
+            TextCrdtState(
               ..state,
               sequenced: text.merge(
                 state.sequenced,
@@ -438,10 +449,10 @@ fn do_ack(
 /// newest entry only, which is LIFO order. To roll back any other entry is a
 /// consistency error.
 pub fn rollback(
-  state: TextState,
-  operation: TextOperation,
+  state: TextCrdtState,
+  operation: TextCrdtOperation,
   message_id: Int,
-) -> Result(#(TextState, List(TextEvent)), KernelError) {
+) -> Result(#(TextCrdtState, List(TextCrdtEvent)), KernelError) {
   case pop_last(state.pending) {
     Error(_) -> Error(UnexpectedRollback("pending queue is empty"))
     Ok(#(PendingOperation(pending_operation, pending_message_id), rest)) ->
@@ -455,7 +466,8 @@ pub fn rollback(
           let before = value(state)
           let optimistic =
             replay_pending(state.sequenced, rest, state.replica_id)
-          let state = TextState(..state, optimistic: optimistic, pending: rest)
+          let state =
+            TextCrdtState(..state, optimistic: optimistic, pending: rest)
           Ok(#(state, changed_event(before, value(state))))
         }
       }
@@ -468,9 +480,9 @@ pub fn rollback(
 /// The kernel already decided that the operation is a real edit, before that
 /// operation reached the stash.
 pub fn apply_stashed_operation(
-  state: TextState,
-  operation: TextOperation,
-) -> #(TextState, List(TextEvent), TextOperation, Int) {
+  state: TextCrdtState,
+  operation: TextCrdtOperation,
+) -> #(TextCrdtState, List(TextCrdtEvent), TextCrdtOperation, Int) {
   let optimistic =
     text.merge(state.optimistic, operation_delta(operation), state.replica_id)
   finish_local(state, optimistic, operation)
@@ -479,11 +491,11 @@ pub fn apply_stashed_operation(
 /// Move the optimistic text into the sequenced state and remove the pending
 /// operations. This is the same attach behaviour as in the other optimistic
 /// lattice kernels.
-pub fn promote_attach(state: TextState) -> TextState {
-  TextState(..state, sequenced: state.optimistic, pending: [])
+pub fn promote_attach(state: TextCrdtState) -> TextCrdtState {
+  TextCrdtState(..state, sequenced: state.optimistic, pending: [])
 }
 
-pub fn summary(state: TextState) -> Json {
+pub fn summary(state: TextCrdtState) -> Json {
   text.to_json(state.sequenced)
 }
 
@@ -493,16 +505,16 @@ pub fn summary(state: TextState) -> Json {
 pub fn from_summary(
   summary_json: String,
   replica_id: ReplicaId,
-) -> Result(TextState, json.DecodeError) {
+) -> Result(TextCrdtState, json.DecodeError) {
   case text.from_json(summary_json) {
     Ok(parsed) -> Ok(from_sequenced(parsed, replica_id))
     Error(error) -> Error(error)
   }
 }
 
-pub fn from_sequenced(sequenced: Text, replica_id: ReplicaId) -> TextState {
+pub fn from_sequenced(sequenced: Text, replica_id: ReplicaId) -> TextCrdtState {
   let rebranded = text.bind(sequenced, replica_id)
-  TextState(
+  TextCrdtState(
     replica_id: replica_id,
     sequenced: rebranded,
     optimistic: rebranded,
@@ -511,7 +523,7 @@ pub fn from_sequenced(sequenced: Text, replica_id: ReplicaId) -> TextState {
   )
 }
 
-pub fn check_cache_coherence(state: TextState) -> Result(Nil, String) {
+pub fn check_cache_coherence(state: TextCrdtState) -> Result(Nil, String) {
   case
     replay_pending(state.sequenced, state.pending, state.replica_id)
     == state.optimistic
@@ -567,12 +579,12 @@ pub fn anchor_error_detail(error: AnchorError) -> String {
 ///
 /// Valid positions are `0 <= index <= length`.
 pub fn anchor_at(
-  state: TextState,
+  state: TextCrdtState,
   index: Int,
   bias: Bias,
-) -> Result(TextAnchor, AnchorError) {
+) -> Result(TextCrdtAnchor, AnchorError) {
   case text.anchor_at(state.optimistic, index, bias) {
-    Ok(anchor) -> Ok(TextAnchor(anchor))
+    Ok(anchor) -> Ok(TextCrdtAnchor(anchor))
     Error(sequence.AnchorIndexOutOfBounds(index, length)) ->
       Error(AnchorOutOfBounds(index, length))
     Error(sequence.UnknownAnchorTarget) -> Error(UnknownAnchorTarget)
@@ -582,10 +594,10 @@ pub fn anchor_at(
 /// Resolve an anchor to a current optimistic grapheme index in
 /// `[0, length]`.
 pub fn resolve_anchor(
-  state: TextState,
-  anchor: TextAnchor,
+  state: TextCrdtState,
+  anchor: TextCrdtAnchor,
 ) -> Result(Int, AnchorError) {
-  let TextAnchor(inner) = anchor
+  let TextCrdtAnchor(inner) = anchor
   case text.resolve_anchor(state.optimistic, inner) {
     Ok(index) -> Ok(index)
     Error(sequence.AnchorIndexOutOfBounds(index, length)) ->
@@ -595,33 +607,33 @@ pub fn resolve_anchor(
 }
 
 /// An anchor at the start of the text. Always resolves to 0.
-pub fn start_anchor() -> TextAnchor {
-  TextAnchor(text.start_anchor())
+pub fn start_anchor() -> TextCrdtAnchor {
+  TextCrdtAnchor(text.start_anchor())
 }
 
 /// An anchor at the end of the text. It always resolves to the current
 /// grapheme count, and it moves as the text becomes longer.
-pub fn end_anchor() -> TextAnchor {
-  TextAnchor(text.end_anchor())
+pub fn end_anchor() -> TextCrdtAnchor {
+  TextCrdtAnchor(text.end_anchor())
 }
 
 /// Encode an anchor as a self-describing JSON value.
-pub fn anchor_to_json(anchor: TextAnchor) -> Json {
-  let TextAnchor(inner) = anchor
+pub fn anchor_to_json(anchor: TextCrdtAnchor) -> Json {
+  let TextCrdtAnchor(inner) = anchor
   text.anchor_to_json(inner)
 }
 
 /// Decode an anchor from a JSON string produced by `anchor_to_json`.
 pub fn anchor_from_json(
   json_string: String,
-) -> Result(TextAnchor, json.DecodeError) {
+) -> Result(TextCrdtAnchor, json.DecodeError) {
   case text.anchor_from_json(json_string) {
-    Ok(anchor) -> Ok(TextAnchor(anchor))
+    Ok(anchor) -> Ok(TextCrdtAnchor(anchor))
     Error(error) -> Error(error)
   }
 }
 
-fn operation_delta(operation: TextOperation) -> Text {
+fn operation_delta(operation: TextCrdtOperation) -> Text {
   case operation {
     Insert(_, _, delta)
     | DeleteRange(_, _, delta)

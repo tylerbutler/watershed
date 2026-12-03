@@ -23,7 +23,7 @@ pub type Config {
 /// The running task collection state.
 pub opaque type Running {
   Running(
-    order: transport_js.Cell(watershed.SharedSequence),
+    order: transport_js.Cell(watershed.SequenceCrdt),
     records: transport_js.Cell(watershed.SharedMap),
     order_subscription: transport_js.Cell(watershed.SubscriptionToken),
     records_subscription: transport_js.Cell(watershed.SubscriptionToken),
@@ -33,7 +33,7 @@ pub opaque type Running {
 
 fn order_field() -> schema.ChannelField(
   TaskCollectionSchema,
-  schema.SequenceChannel,
+  schema.SequenceCrdtChannel,
 ) {
   schema.channel_field("task_order")
 }
@@ -61,9 +61,9 @@ pub fn initialize(
 ) -> Result(Nil, String) {
   let typed_subtree: watershed.TypedMap(TaskCollectionSchema) =
     watershed.typed(subtree)
-  use order <- result.try(watershed.create_sequence(document))
+  use order <- result.try(watershed.create_sequence_crdt(document))
   use records <- result.try(watershed.create_map(document))
-  use _ <- result.try(watershed.set_sequence_field(
+  use _ <- result.try(watershed.set_sequence_crdt_field(
     typed_subtree,
     order_field(),
     order,
@@ -85,85 +85,92 @@ pub fn start(
 ) -> Nil {
   let typed_subtree: watershed.TypedMap(TaskCollectionSchema) =
     watershed.typed(subtree)
-  watershed.ensure_sequence(document, typed_subtree, order_field(), fn(order) {
-    case order {
-      Error(reason) -> done(Error("task order bootstrap failed: " <> reason))
-      Ok(order) ->
-        watershed.ensure_map(
-          document,
-          typed_subtree,
-          records_field(),
-          fn(records) {
-            case records {
-              Error(reason) ->
-                done(Error("task records bootstrap failed: " <> reason))
-              Ok(records) ->
-                case seed_if_empty(order, records) {
-                  Error(reason) -> done(Error(reason))
-                  Ok(Nil) -> {
-                    let order_cell = transport_js.new_cell(order)
-                    let records_cell = transport_js.new_cell(records)
-                    let order_subscription =
-                      watershed.subscribe_sequence(order, fn(_) { invalidate() })
-                    let records_subscription =
-                      watershed.subscribe(records, fn(_) { invalidate() })
-                    let order_subscription_cell =
-                      transport_js.new_cell(order_subscription)
-                    let records_subscription_cell =
-                      transport_js.new_cell(records_subscription)
-                    let subtree_subscription =
-                      watershed.subscribe(subtree, fn(_) {
-                        rebind(
-                          document,
-                          typed_subtree,
-                          order_cell,
-                          records_cell,
-                          order_subscription_cell,
-                          records_subscription_cell,
-                          invalidate,
-                        )
-                      })
-                    rebind(
-                      document,
-                      typed_subtree,
-                      order_cell,
-                      records_cell,
-                      order_subscription_cell,
-                      records_subscription_cell,
-                      invalidate,
-                    )
-                    done(
-                      Ok(Running(
-                        order: order_cell,
-                        records: records_cell,
-                        order_subscription: order_subscription_cell,
-                        records_subscription: records_subscription_cell,
-                        subtree_subscription: subtree_subscription,
-                      )),
-                    )
+  watershed.ensure_sequence_crdt(
+    document,
+    typed_subtree,
+    order_field(),
+    fn(order) {
+      case order {
+        Error(reason) -> done(Error("task order bootstrap failed: " <> reason))
+        Ok(order) ->
+          watershed.ensure_map(
+            document,
+            typed_subtree,
+            records_field(),
+            fn(records) {
+              case records {
+                Error(reason) ->
+                  done(Error("task records bootstrap failed: " <> reason))
+                Ok(records) ->
+                  case seed_if_empty(order, records) {
+                    Error(reason) -> done(Error(reason))
+                    Ok(Nil) -> {
+                      let order_cell = transport_js.new_cell(order)
+                      let records_cell = transport_js.new_cell(records)
+                      let order_subscription =
+                        watershed.subscribe_sequence_crdt(order, fn(_) {
+                          invalidate()
+                        })
+                      let records_subscription =
+                        watershed.subscribe(records, fn(_) { invalidate() })
+                      let order_subscription_cell =
+                        transport_js.new_cell(order_subscription)
+                      let records_subscription_cell =
+                        transport_js.new_cell(records_subscription)
+                      let subtree_subscription =
+                        watershed.subscribe(subtree, fn(_) {
+                          rebind(
+                            document,
+                            typed_subtree,
+                            order_cell,
+                            records_cell,
+                            order_subscription_cell,
+                            records_subscription_cell,
+                            invalidate,
+                          )
+                        })
+                      rebind(
+                        document,
+                        typed_subtree,
+                        order_cell,
+                        records_cell,
+                        order_subscription_cell,
+                        records_subscription_cell,
+                        invalidate,
+                      )
+                      done(
+                        Ok(Running(
+                          order: order_cell,
+                          records: records_cell,
+                          order_subscription: order_subscription_cell,
+                          records_subscription: records_subscription_cell,
+                          subtree_subscription: subtree_subscription,
+                        )),
+                      )
+                    }
                   }
-                }
-            }
-          },
-        )
-    }
-  })
+              }
+            },
+          )
+      }
+    },
+  )
 }
 
 fn rebind(
   document: watershed.Document(root),
   subtree: watershed.TypedMap(TaskCollectionSchema),
-  order: transport_js.Cell(watershed.SharedSequence),
+  order: transport_js.Cell(watershed.SequenceCrdt),
   records: transport_js.Cell(watershed.SharedMap),
   order_subscription: transport_js.Cell(watershed.SubscriptionToken),
   records_subscription: transport_js.Cell(watershed.SubscriptionToken),
   invalidate: fn() -> Nil,
 ) -> Nil {
-  case watershed.resolve_sequence_field(document, subtree, order_field()) {
+  case watershed.resolve_sequence_crdt_field(document, subtree, order_field()) {
     Ok(Some(current)) -> {
       case
-        watershed.sequence_handle_of(current)
-        == watershed.sequence_handle_of(transport_js.get_cell(order))
+        watershed.sequence_crdt_handle_of(current)
+        == watershed.sequence_crdt_handle_of(transport_js.get_cell(order))
       {
         True -> Nil
         False -> {
@@ -171,7 +178,7 @@ fn rebind(
           transport_js.set_cell(order, current)
           transport_js.set_cell(
             order_subscription,
-            watershed.subscribe_sequence(current, fn(_) { invalidate() }),
+            watershed.subscribe_sequence_crdt(current, fn(_) { invalidate() }),
           )
           invalidate()
         }
@@ -202,14 +209,14 @@ fn rebind(
 }
 
 fn seed_if_empty(
-  order: watershed.SharedSequence,
+  order: watershed.SequenceCrdt,
   records: watershed.SharedMap,
 ) -> Result(Nil, String) {
   seed(order, records, seed_tasks())
 }
 
 fn seed(
-  order: watershed.SharedSequence,
+  order: watershed.SequenceCrdt,
   records: watershed.SharedMap,
   tasks: List(payload.TaskPayload),
 ) -> Result(Nil, String) {
@@ -234,15 +241,15 @@ fn ensure_record(
 }
 
 fn ensure_order_entry(
-  order: watershed.SharedSequence,
+  order: watershed.SequenceCrdt,
   task_id: String,
 ) -> Result(Nil, String) {
   case list.contains(all_ordered_task_ids(order), task_id) {
     True -> Ok(Nil)
     False ->
-      watershed.sequence_insert(
+      watershed.sequence_crdt_insert(
         order,
-        watershed.sequence_length(order),
+        watershed.sequence_crdt_length(order),
         json.string(task_id),
       )
   }
@@ -268,7 +275,7 @@ fn seed_tasks() -> List(payload.TaskPayload) {
   ]
 }
 
-pub fn order(running: Running) -> watershed.SharedSequence {
+pub fn order(running: Running) -> watershed.SequenceCrdt {
   transport_js.get_cell(running.order)
 }
 
@@ -331,12 +338,12 @@ pub fn stop(running: Running) -> Result(Nil, String) {
   Ok(Nil)
 }
 
-fn effective_ordered_task_ids(order: watershed.SharedSequence) -> List(String) {
+fn effective_ordered_task_ids(order: watershed.SequenceCrdt) -> List(String) {
   unique_task_ids(all_ordered_task_ids(order), [], [])
 }
 
-fn all_ordered_task_ids(order: watershed.SharedSequence) -> List(String) {
-  watershed.sequence_values(order)
+fn all_ordered_task_ids(order: watershed.SequenceCrdt) -> List(String) {
+  watershed.sequence_crdt_values(order)
   |> list.filter_map(fn(value) {
     case json.parse(json.to_string(value), decode.string) {
       Ok(task_id) -> Ok(task_id)

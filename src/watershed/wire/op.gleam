@@ -59,9 +59,9 @@ import watershed/rich_text
 import watershed/rich_text_kernel.{
   type RichTextWireOperation, RichTextWireOperation,
 }
-import watershed/sequence_kernel.{type SequenceOperation}
+import watershed/sequence_crdt_kernel.{type SequenceCrdtOperation}
 import watershed/task_manager_kernel.{type TaskManagerOperation}
-import watershed/text_kernel.{type TextOperation}
+import watershed/text_crdt_kernel.{type TextCrdtOperation}
 import watershed/tree/codec
 import watershed/tree/codec/summary as tree_summary_codec
 import watershed/tree/summary as tree_summary
@@ -536,11 +536,12 @@ pub fn encode_channel_operation(
       Ok(encode_pact_map_operation(operation))
     channel.FifoWorkQueueOperation(operation) ->
       Ok(encode_fifo_work_queue_operation(operation))
-    channel.SequenceOperation(operation) ->
-      Ok(encode_sequence_operation(operation))
+    channel.SequenceCrdtOperation(operation) ->
+      Ok(encode_sequence_crdt_operation(operation))
     channel.RichTextOperation(operation) ->
       Ok(encode_rich_text_operation(operation))
-    channel.TextOperation(operation) -> Ok(encode_text_operation(operation))
+    channel.TextCrdtOperation(operation) ->
+      Ok(encode_text_crdt_operation(operation))
   }
 }
 
@@ -610,12 +611,15 @@ pub fn channel_operation_decoder(
         fifo_work_queue_operation_decoder()
         |> decode.map(channel.FifoWorkQueueOperation),
       )
-    channel.SequenceChannel ->
-      Ok(sequence_operation_decoder() |> decode.map(channel.SequenceOperation))
+    channel.SequenceCrdtChannel ->
+      Ok(
+        sequence_crdt_operation_decoder()
+        |> decode.map(channel.SequenceCrdtOperation),
+      )
     channel.RichTextChannel ->
       Ok(rich_text_operation_decoder() |> decode.map(channel.RichTextOperation))
-    channel.TextChannel ->
-      Ok(text_operation_decoder() |> decode.map(channel.TextOperation))
+    channel.TextCrdtChannel ->
+      Ok(text_crdt_operation_decoder() |> decode.map(channel.TextCrdtOperation))
   }
 }
 
@@ -1514,145 +1518,147 @@ pub fn fifo_work_queue_operation_decoder() -> Decoder(FifoWorkQueueOperation) {
   }
 }
 
-pub fn sequence_operation_decoder() -> Decoder(SequenceOperation) {
+pub fn sequence_crdt_operation_decoder() -> Decoder(SequenceCrdtOperation) {
   use operation_type <- decode.field("type", decode.string)
   case operation_type {
-    "sequenceInsert" -> {
+    "sequenceCrdtInsert" -> {
       use index <- decode.field("index", decode.int)
       use value <- decode.field("value", wire.json_value_decoder())
-      use delta <- decode.field("delta", sequence_delta_decoder())
-      decode.success(sequence_kernel.Insert(index, value, delta))
+      use delta <- decode.field("delta", sequence_crdt_delta_decoder())
+      decode.success(sequence_crdt_kernel.Insert(index, value, delta))
     }
-    "sequenceDelete" -> {
+    "sequenceCrdtDelete" -> {
       use index <- decode.field("index", decode.int)
-      use delta <- decode.field("delta", sequence_delta_decoder())
-      decode.success(sequence_kernel.Delete(index, delta))
+      use delta <- decode.field("delta", sequence_crdt_delta_decoder())
+      decode.success(sequence_crdt_kernel.Delete(index, delta))
     }
-    "sequenceMove" -> {
+    "sequenceCrdtMove" -> {
       use from_index <- decode.field("fromIndex", decode.int)
       use to_index <- decode.field("toIndex", decode.int)
-      use delta <- decode.field("delta", sequence_delta_decoder())
-      decode.success(sequence_kernel.Move(from_index, to_index, delta))
+      use delta <- decode.field("delta", sequence_crdt_delta_decoder())
+      decode.success(sequence_crdt_kernel.Move(from_index, to_index, delta))
     }
-    "sequenceReplace" -> {
+    "sequenceCrdtReplace" -> {
       use index <- decode.field("index", decode.int)
       use value <- decode.field("value", wire.json_value_decoder())
-      use delta <- decode.field("delta", sequence_delta_decoder())
-      decode.success(sequence_kernel.Replace(index, value, delta))
+      use delta <- decode.field("delta", sequence_crdt_delta_decoder())
+      decode.success(sequence_crdt_kernel.Replace(index, value, delta))
     }
     _ ->
       decode.failure(
-        sequence_kernel.Delete(0, default_sequence_delta()),
-        "SequenceOp",
+        sequence_crdt_kernel.Delete(0, default_sequence_crdt_delta()),
+        "SequenceCrdtOp",
       )
   }
 }
 
-/// Decode the wire tag of a `TextOperation`. The diagnostic intent fields,
+/// Decode the wire tag of a `TextCrdtOperation`. The diagnostic intent fields,
 /// which are the indexes, the ranges, and the value, travel with the
 /// authoritative CRDT `delta`. A `delta` that is malformed or absent fails this
 /// decoder, and thus fails stage two of the decode, before the operation
 /// reaches the kernel.
-pub fn text_operation_decoder() -> Decoder(TextOperation) {
+pub fn text_crdt_operation_decoder() -> Decoder(TextCrdtOperation) {
   use operation_type <- decode.field("type", decode.string)
   case operation_type {
-    "textInsert" -> {
+    "textCrdtInsert" -> {
       use index <- decode.field("index", decode.int)
       use value <- decode.field("value", decode.string)
-      use delta <- decode.field("delta", text_delta_decoder())
-      decode.success(text_kernel.Insert(index, value, delta))
+      use delta <- decode.field("delta", text_crdt_delta_decoder())
+      decode.success(text_crdt_kernel.Insert(index, value, delta))
     }
-    "textDeleteRange" -> {
+    "textCrdtDeleteRange" -> {
       use start <- decode.field("start", decode.int)
       use end <- decode.field("end", decode.int)
-      use delta <- decode.field("delta", text_delta_decoder())
-      decode.success(text_kernel.DeleteRange(start, end, delta))
+      use delta <- decode.field("delta", text_crdt_delta_decoder())
+      decode.success(text_crdt_kernel.DeleteRange(start, end, delta))
     }
-    "textReplaceRange" -> {
+    "textCrdtReplaceRange" -> {
       use start <- decode.field("start", decode.int)
       use end <- decode.field("end", decode.int)
       use value <- decode.field("value", decode.string)
-      use delta <- decode.field("delta", text_delta_decoder())
-      decode.success(text_kernel.ReplaceRange(start, end, value, delta))
+      use delta <- decode.field("delta", text_crdt_delta_decoder())
+      decode.success(text_crdt_kernel.ReplaceRange(start, end, value, delta))
     }
-    "textAppend" -> {
+    "textCrdtAppend" -> {
       use value <- decode.field("value", decode.string)
-      use delta <- decode.field("delta", text_delta_decoder())
-      decode.success(text_kernel.Append(value, delta))
+      use delta <- decode.field("delta", text_crdt_delta_decoder())
+      decode.success(text_crdt_kernel.Append(value, delta))
     }
     _ ->
       decode.failure(
-        text_kernel.DeleteRange(0, 0, default_text_delta()),
-        "TextOp",
+        text_crdt_kernel.DeleteRange(0, 0, default_text_crdt_delta()),
+        "TextCrdtOp",
       )
   }
 }
 
-pub fn encode_sequence_operation(operation: SequenceOperation) -> Json {
+pub fn encode_sequence_crdt_operation(
+  operation: SequenceCrdtOperation,
+) -> Json {
   case operation {
-    sequence_kernel.Insert(index, value, delta) ->
+    sequence_crdt_kernel.Insert(index, value, delta) ->
       json.object([
-        #("type", json.string("sequenceInsert")),
+        #("type", json.string("sequenceCrdtInsert")),
         #("index", json.int(index)),
         #("value", value),
-        #("delta", sequence_delta_json(delta)),
+        #("delta", sequence_crdt_delta_json(delta)),
       ])
-    sequence_kernel.Delete(index, delta) ->
+    sequence_crdt_kernel.Delete(index, delta) ->
       json.object([
-        #("type", json.string("sequenceDelete")),
+        #("type", json.string("sequenceCrdtDelete")),
         #("index", json.int(index)),
-        #("delta", sequence_delta_json(delta)),
+        #("delta", sequence_crdt_delta_json(delta)),
       ])
-    sequence_kernel.Move(from_index, to_index, delta) ->
+    sequence_crdt_kernel.Move(from_index, to_index, delta) ->
       json.object([
-        #("type", json.string("sequenceMove")),
+        #("type", json.string("sequenceCrdtMove")),
         #("fromIndex", json.int(from_index)),
         #("toIndex", json.int(to_index)),
-        #("delta", sequence_delta_json(delta)),
+        #("delta", sequence_crdt_delta_json(delta)),
       ])
-    sequence_kernel.Replace(index, value, delta) ->
+    sequence_crdt_kernel.Replace(index, value, delta) ->
       json.object([
-        #("type", json.string("sequenceReplace")),
+        #("type", json.string("sequenceCrdtReplace")),
         #("index", json.int(index)),
         #("value", value),
-        #("delta", sequence_delta_json(delta)),
+        #("delta", sequence_crdt_delta_json(delta)),
       ])
   }
 }
 
-/// Encode a `TextOperation` for the wire. Every constructor carries the
+/// Encode a `TextCrdtOperation` for the wire. Every constructor carries the
 /// diagnostic intent fields, which are the indexes, the ranges, and the value,
 /// with the authoritative CRDT `delta`. A remote replica applies `delta`. It
 /// never applies a diagnostic field.
-pub fn encode_text_operation(operation: TextOperation) -> Json {
+pub fn encode_text_crdt_operation(operation: TextCrdtOperation) -> Json {
   case operation {
-    text_kernel.Insert(index, value, delta) ->
+    text_crdt_kernel.Insert(index, value, delta) ->
       json.object([
-        #("type", json.string("textInsert")),
+        #("type", json.string("textCrdtInsert")),
         #("index", json.int(index)),
         #("value", json.string(value)),
-        #("delta", text_delta_json(delta)),
+        #("delta", text_crdt_delta_json(delta)),
       ])
-    text_kernel.DeleteRange(start, end, delta) ->
+    text_crdt_kernel.DeleteRange(start, end, delta) ->
       json.object([
-        #("type", json.string("textDeleteRange")),
+        #("type", json.string("textCrdtDeleteRange")),
         #("start", json.int(start)),
         #("end", json.int(end)),
-        #("delta", text_delta_json(delta)),
+        #("delta", text_crdt_delta_json(delta)),
       ])
-    text_kernel.ReplaceRange(start, end, value, delta) ->
+    text_crdt_kernel.ReplaceRange(start, end, value, delta) ->
       json.object([
-        #("type", json.string("textReplaceRange")),
+        #("type", json.string("textCrdtReplaceRange")),
         #("start", json.int(start)),
         #("end", json.int(end)),
         #("value", json.string(value)),
-        #("delta", text_delta_json(delta)),
+        #("delta", text_crdt_delta_json(delta)),
       ])
-    text_kernel.Append(value, delta) ->
+    text_crdt_kernel.Append(value, delta) ->
       json.object([
-        #("type", json.string("textAppend")),
+        #("type", json.string("textCrdtAppend")),
         #("value", json.string(value)),
-        #("delta", text_delta_json(delta)),
+        #("delta", text_crdt_delta_json(delta)),
       ])
   }
 }
@@ -1681,11 +1687,11 @@ fn g_counter_delta_json(delta: g_counter.GCounter) -> Json {
   json.string(json.to_string(g_counter.to_json(delta)))
 }
 
-fn sequence_delta_json(delta: sequence.Sequence(Json)) -> Json {
+fn sequence_crdt_delta_json(delta: sequence.Sequence(Json)) -> Json {
   json.string(json.to_string(sequence.to_json(delta, fn(value) { value })))
 }
 
-fn text_delta_json(delta: text.Text) -> Json {
+fn text_crdt_delta_json(delta: text.Text) -> Json {
   json.string(json.to_string(text.to_json(delta)))
 }
 
@@ -2105,19 +2111,21 @@ fn g_counter_delta_decoder() -> Decoder(g_counter.GCounter) {
   }
 }
 
-fn sequence_delta_decoder() -> Decoder(sequence.Sequence(Json)) {
+fn sequence_crdt_delta_decoder() -> Decoder(sequence.Sequence(Json)) {
   use encoded <- decode.then(decode.string)
-  case json.parse(encoded, sequence_delta_shape_decoder()) {
-    Error(_) -> decode.failure(default_sequence_delta(), "SequenceDelta")
+  case json.parse(encoded, sequence_crdt_delta_shape_decoder()) {
+    Error(_) ->
+      decode.failure(default_sequence_crdt_delta(), "SequenceCrdtDelta")
     Ok(Nil) ->
       case sequence.from_json(encoded, wire.json_value_decoder()) {
         Ok(delta) -> decode.success(delta)
-        Error(_) -> decode.failure(default_sequence_delta(), "SequenceDelta")
+        Error(_) ->
+          decode.failure(default_sequence_crdt_delta(), "SequenceCrdtDelta")
       }
   }
 }
 
-fn sequence_delta_shape_decoder() -> Decoder(Nil) {
+fn sequence_crdt_delta_shape_decoder() -> Decoder(Nil) {
   use frontier <- decode.then(decode.at(
     ["state", "frontier"],
     version_vector.decoder(),
@@ -2139,27 +2147,27 @@ fn sequence_delta_shape_decoder() -> Decoder(Nil) {
     && list.all(segment_kinds, fn(kind) { kind == "item" })
   {
     True -> decode.success(Nil)
-    False -> decode.failure(Nil, "SequenceDelta")
+    False -> decode.failure(Nil, "SequenceCrdtDelta")
   }
 }
 
 // `lattice_text` 1.0.0 stores its backing `lattice_sequence.Sequence(String)`
 // and serializes it with `sequence.to_json`, so a `Text` delta is wire-shaped
-// identically to a `Sequence` delta. Reusing `sequence_delta_shape_decoder`
+// identically to a `Sequence` delta. Reusing `sequence_crdt_delta_shape_decoder`
 // here checks the same invariant an authentic operation delta must hold: empty
 // frontier, no forwardings, and item-only segments. A delta failing that
 // shape check — most notably a compacted state, which has tombstones and a
 // non-empty frontier — is rejected before `text.from_json` ever runs, so a
 // forged "delta" can't smuggle a full (and potentially stale-relative)
 // state into a channel operation.
-fn text_delta_decoder() -> Decoder(text.Text) {
+fn text_crdt_delta_decoder() -> Decoder(text.Text) {
   use encoded <- decode.then(decode.string)
-  case json.parse(encoded, sequence_delta_shape_decoder()) {
-    Error(_) -> decode.failure(default_text_delta(), "TextDelta")
+  case json.parse(encoded, sequence_crdt_delta_shape_decoder()) {
+    Error(_) -> decode.failure(default_text_crdt_delta(), "TextCrdtDelta")
     Ok(Nil) ->
       case text.from_json(encoded) {
         Ok(delta) -> decode.success(delta)
-        Error(_) -> decode.failure(default_text_delta(), "TextDelta")
+        Error(_) -> decode.failure(default_text_crdt_delta(), "TextCrdtDelta")
       }
   }
 }
@@ -2172,11 +2180,11 @@ fn default_g_counter_delta() -> g_counter.GCounter {
   g_counter.new(replica_id.new(""))
 }
 
-fn default_sequence_delta() -> sequence.Sequence(Json) {
+fn default_sequence_crdt_delta() -> sequence.Sequence(Json) {
   sequence.new(replica_id.new(""))
 }
 
-fn default_text_delta() -> text.Text {
+fn default_text_crdt_delta() -> text.Text {
   text.new(replica_id.new(""))
 }
 

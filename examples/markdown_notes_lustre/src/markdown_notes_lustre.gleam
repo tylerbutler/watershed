@@ -34,7 +34,8 @@ import watershed/p2p_transport_js
 import watershed/persist_controller_js
 import watershed/persist_js
 import watershed/schema.{
-  type OrMapChannel, type OrSetChannel, type SequenceChannel, type TextChannel,
+  type OrMapChannel, type OrSetChannel, type SequenceCrdtChannel,
+  type TextCrdtChannel,
 }
 import watershed_lustre
 import watershed_lustre/crdt
@@ -112,21 +113,21 @@ type SharedState {
   SharedState(
     root: Handle(OrMapChannel),
     tags: Handle(OrSetChannel),
-    order: Handle(SequenceChannel),
+    order: Handle(SequenceCrdtChannel),
   )
 }
 
 type PendingShared {
   PendingShared(
     tags: Option(Handle(OrSetChannel)),
-    order: Option(Handle(SequenceChannel)),
+    order: Option(Handle(SequenceCrdtChannel)),
   )
 }
 
 type OpenNote {
   OpenNote(
     name: String,
-    text: Handle(TextChannel),
+    text: Handle(TextCrdtChannel),
     editor: textarea.CrdtModel,
     deleted: Bool,
   )
@@ -613,7 +614,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
               let result =
                 toolbar.edits(action, textarea.value(open.editor), selection)
                 |> list.try_each(fn(edit) {
-                  crdt_js.text_insert(open.text, edit.0, edit.1)
+                  crdt_js.text_crdt_insert(open.text, edit.0, edit.1)
                 })
               case result {
                 Ok(Nil) -> #(Model(..model, error: None), mark_dirty(model))
@@ -757,7 +758,8 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
               let model = Model(..model, pending_delete: None)
               let removed = crdt_js.or_map_remove(shared.root, key: name)
               let sequence = case sequence_index_of(shared, name) {
-                Ok(index) -> crdt_js.sequence_delete(shared.order, index: index)
+                Ok(index) ->
+                  crdt_js.sequence_crdt_delete(shared.order, index: index)
                 Error(Nil) -> Ok(Nil)
               }
               let model = case removed {
@@ -1147,7 +1149,7 @@ fn assemble(model: Model, root: Handle(OrMapChannel)) -> #(Model, Effect(Msg)) {
               subscribed: fn(_subscription) { Ignored },
               event: fn(_event) { TagsChanged },
             ),
-            crdt.subscribe_sequence(
+            crdt.subscribe_sequence_crdt(
               shared.order,
               subscribed: fn(_subscription) { Ignored },
               event: fn(_event) { OrderChanged },
@@ -1276,7 +1278,7 @@ fn create_note(
           effect.none(),
         )
         Ok(text) ->
-          case crdt_js.text_append(text, seed_body(name)) {
+          case crdt_js.text_crdt_append(text, seed_body(name)) {
             Error(error) -> #(
               Model(
                 ..model,
@@ -1303,7 +1305,7 @@ fn create_note(
                 )
                 Ok(Nil) -> {
                   let order_result =
-                    crdt_js.sequence_insert(
+                    crdt_js.sequence_crdt_insert(
                       shared.order,
                       index: raw_sequence_length(
                         shared.order,
@@ -1412,7 +1414,7 @@ fn try_open(model: Model, name: String) -> #(Model, Effect(Msg)) {
 fn open_resolved(
   model: Model,
   name: String,
-  text: Handle(TextChannel),
+  text: Handle(TextCrdtChannel),
 ) -> #(Model, Effect(Msg)) {
   let #(editor, editor_effect) = textarea.init_crdt(text)
   let open =
@@ -1471,7 +1473,7 @@ fn read_tags(model: Model, shared: SharedState) -> Model {
 }
 
 fn read_order(model: Model, shared: SharedState) -> Model {
-  case crdt_js.sequence_values(shared.order) {
+  case crdt_js.sequence_crdt_values(shared.order) {
     Ok(values) ->
       Model(
         ..model,
@@ -1486,10 +1488,10 @@ fn read_order(model: Model, shared: SharedState) -> Model {
 }
 
 fn raw_sequence_length(
-  order: Handle(SequenceChannel),
+  order: Handle(SequenceCrdtChannel),
   fallback: List(a),
 ) -> Int {
-  case crdt_js.sequence_values(order) {
+  case crdt_js.sequence_crdt_values(order) {
     Ok(values) -> list.length(values)
     Error(_) -> list.length(fallback)
   }
@@ -1497,7 +1499,7 @@ fn raw_sequence_length(
 
 fn sequence_index_of(shared: SharedState, name: String) -> Result(Int, Nil) {
   let target = json.to_string(json.string(name))
-  case crdt_js.sequence_values(shared.order) {
+  case crdt_js.sequence_crdt_values(shared.order) {
     Error(_) -> Error(Nil)
     Ok(values) ->
       values
@@ -1525,7 +1527,7 @@ fn apply_drop(
 
   let result = case sequence_index_of(shared, dragged) {
     Error(Nil) ->
-      crdt_js.sequence_insert(
+      crdt_js.sequence_crdt_insert(
         shared.order,
         index: to,
         value: json.string(dragged),
@@ -1536,7 +1538,7 @@ fn apply_drop(
         True -> to - 1
         False -> to
       }
-      crdt_js.sequence_move(shared.order, from: from, to: destination)
+      crdt_js.sequence_crdt_move(shared.order, from: from, to: destination)
     }
   }
 

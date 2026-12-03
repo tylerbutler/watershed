@@ -138,9 +138,9 @@ import watershed/pn_counter_kernel
 @target(javascript)
 import watershed/schema
 @target(javascript)
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 @target(javascript)
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 @target(javascript)
 import watershed/timer_js
 @target(javascript)
@@ -449,20 +449,20 @@ pub opaque type Subscription {
 @target(javascript)
 /// A stable position in the optimistic string of a text channel. It stays
 /// correct across concurrent edits and merges. The type is opaque. Construct
-/// one with `text_anchor_at`, `text_start_anchor`, or `text_end_anchor`, or
-/// decode one with `text_anchor_from_json`.
-pub type TextAnchor =
-  text_kernel.TextAnchor
+/// one with `text_crdt_anchor_at`, `text_crdt_start_anchor`, or `text_crdt_end_anchor`, or
+/// decode one with `text_crdt_anchor_from_json`.
+pub type TextCrdtAnchor =
+  text_crdt_kernel.TextCrdtAnchor
 
 @target(javascript)
-/// The grapheme that a `TextAnchor` value binds to across a concurrent insert
+/// The grapheme that a `TextCrdtAnchor` value binds to across a concurrent insert
 /// at its gap. `Before` binds it to the grapheme after the gap, so an insert at
 /// the gap moves the anchor to the right. `After` binds it to the grapheme
 /// before the gap, so an insert at the gap goes after the anchor. This type is
 /// re-exported here, so a caller needs no direct dependency on
 /// `lattice_sequence` to build an anchor.
 pub type Bias =
-  text_kernel.Bias
+  text_crdt_kernel.Bias
 
 @target(javascript)
 pub const bias_before: Bias = Before
@@ -3047,9 +3047,9 @@ pub fn subscribe_pn_counter(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3080,9 +3080,9 @@ pub fn subscribe_or_map(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3113,9 +3113,9 @@ pub fn subscribe_or_set(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3146,9 +3146,9 @@ pub fn subscribe_g_set(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3179,9 +3179,9 @@ pub fn subscribe_two_p_set(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3189,14 +3189,14 @@ pub fn subscribe_two_p_set(
 }
 
 @target(javascript)
-pub fn subscribe_sequence(
-  handle: Handle(schema.SequenceChannel),
-  handler: fn(sequence_kernel.SequenceEvent) -> Nil,
+pub fn subscribe_sequence_crdt(
+  handle: Handle(schema.SequenceCrdtChannel),
+  handler: fn(sequence_crdt_kernel.SequenceCrdtEvent) -> Nil,
 ) -> Subscription {
   use event <- subscribe_narrowed(handle, handler)
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
-    channel.SequenceEvent(inner) -> Some(inner)
+    channel.SequenceCrdtEvent(inner) -> Some(inner)
     channel.MapEvent(_)
     | channel.CounterEvent(_)
     | channel.PnCounterEvent(_)
@@ -3214,7 +3214,7 @@ pub fn subscribe_sequence(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3222,14 +3222,14 @@ pub fn subscribe_sequence(
 }
 
 @target(javascript)
-pub fn subscribe_text(
-  handle: Handle(schema.TextChannel),
-  handler: fn(text_kernel.TextEvent) -> Nil,
+pub fn subscribe_text_crdt(
+  handle: Handle(schema.TextCrdtChannel),
+  handler: fn(text_crdt_kernel.TextCrdtEvent) -> Nil,
 ) -> Subscription {
   use event <- subscribe_narrowed(handle, handler)
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
-    channel.TextEvent(inner) -> Some(inner)
+    channel.TextCrdtEvent(inner) -> Some(inner)
     channel.MapEvent(_)
     | channel.CounterEvent(_)
     | channel.PnCounterEvent(_)
@@ -3246,7 +3246,7 @@ pub fn subscribe_text(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -3470,9 +3470,9 @@ pub fn subscribe_mv_register(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3539,9 +3539,9 @@ pub fn subscribe_lww_register(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3641,9 +3641,9 @@ pub fn subscribe_lww_map(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3686,9 +3686,9 @@ pub fn g_counter_value(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> 0
   }
 }
@@ -3719,9 +3719,9 @@ pub fn subscribe_g_counter(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3779,9 +3779,9 @@ pub fn pn_counter_value(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> 0
   }
 }
@@ -3906,9 +3906,9 @@ pub fn or_map_value(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> Error(Nil)
   }
 }
@@ -3960,9 +3960,9 @@ pub fn or_map_entries(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
 }
@@ -4010,9 +4010,9 @@ pub fn or_set_contains(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> False
   }
 }
@@ -4041,9 +4041,9 @@ pub fn or_set_values(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
 }
@@ -4083,9 +4083,9 @@ pub fn g_set_contains(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> False
   }
 }
@@ -4114,9 +4114,9 @@ pub fn g_set_values(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
 }
@@ -4164,9 +4164,9 @@ pub fn two_p_set_contains(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> False
   }
 }
@@ -4195,9 +4195,9 @@ pub fn two_p_set_values(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
 }
@@ -4205,47 +4205,47 @@ pub fn two_p_set_values(
 // ── Sequence ─────────────────────────────────────────────────────────────────
 
 @target(javascript)
-pub fn sequence_insert(
-  handle: Handle(schema.SequenceChannel),
+pub fn sequence_crdt_insert(
+  handle: Handle(schema.SequenceCrdtChannel),
   index index: Int,
   value value: Json,
 ) -> Result(Nil, P2pError) {
-  mutate(handle, channel.SequenceInsertEdit(index, value))
+  mutate(handle, channel.SequenceCrdtInsertEdit(index, value))
 }
 
 @target(javascript)
-pub fn sequence_delete(
-  handle: Handle(schema.SequenceChannel),
+pub fn sequence_crdt_delete(
+  handle: Handle(schema.SequenceCrdtChannel),
   index index: Int,
 ) -> Result(Nil, P2pError) {
-  mutate(handle, channel.SequenceDeleteEdit(index))
+  mutate(handle, channel.SequenceCrdtDeleteEdit(index))
 }
 
 @target(javascript)
-pub fn sequence_move(
-  handle: Handle(schema.SequenceChannel),
+pub fn sequence_crdt_move(
+  handle: Handle(schema.SequenceCrdtChannel),
   from from: Int,
   to to: Int,
 ) -> Result(Nil, P2pError) {
-  mutate(handle, channel.SequenceMoveEdit(from, to))
+  mutate(handle, channel.SequenceCrdtMoveEdit(from, to))
 }
 
 @target(javascript)
-pub fn sequence_replace(
-  handle: Handle(schema.SequenceChannel),
+pub fn sequence_crdt_replace(
+  handle: Handle(schema.SequenceCrdtChannel),
   index index: Int,
   value value: Json,
 ) -> Result(Nil, P2pError) {
-  mutate(handle, channel.SequenceReplaceEdit(index, value))
+  mutate(handle, channel.SequenceCrdtReplaceEdit(index, value))
 }
 
 @target(javascript)
-pub fn sequence_values(
-  handle: Handle(schema.SequenceChannel),
+pub fn sequence_crdt_values(
+  handle: Handle(schema.SequenceCrdtChannel),
 ) -> Result(List(Json), P2pError) {
-  use state <- read(handle, channel.SequenceChannel)
+  use state <- read(handle, channel.SequenceCrdtChannel)
   case state {
-    channel.SequenceState(kernel) -> sequence_kernel.values(kernel)
+    channel.SequenceCrdtState(kernel) -> sequence_crdt_kernel.values(kernel)
     channel.LwwRegisterState(_)
     | channel.LwwMapState(_)
     | channel.MapState(_)
@@ -4265,7 +4265,7 @@ pub fn sequence_values(
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
     | channel.RichTextState(_)
-    | channel.TextState(_)
+    | channel.TextCrdtState(_)
     | channel.TreeState(_) -> []
   }
 }
@@ -4273,48 +4273,48 @@ pub fn sequence_values(
 // ── Text ─────────────────────────────────────────────────────────────────────
 
 @target(javascript)
-pub fn text_insert(
-  handle: Handle(schema.TextChannel),
+pub fn text_crdt_insert(
+  handle: Handle(schema.TextCrdtChannel),
   index index: Int,
   value value: String,
 ) -> Result(Nil, P2pError) {
-  mutate(handle, channel.TextInsertEdit(index, value))
+  mutate(handle, channel.TextCrdtInsertEdit(index, value))
 }
 
 @target(javascript)
-pub fn text_delete_range(
-  handle: Handle(schema.TextChannel),
+pub fn text_crdt_delete_range(
+  handle: Handle(schema.TextCrdtChannel),
   start start: Int,
   end end: Int,
 ) -> Result(Nil, P2pError) {
-  mutate(handle, channel.TextDeleteRangeEdit(start, end))
+  mutate(handle, channel.TextCrdtDeleteRangeEdit(start, end))
 }
 
 @target(javascript)
-pub fn text_replace_range(
-  handle: Handle(schema.TextChannel),
+pub fn text_crdt_replace_range(
+  handle: Handle(schema.TextCrdtChannel),
   start start: Int,
   end end: Int,
   value value: String,
 ) -> Result(Nil, P2pError) {
-  mutate(handle, channel.TextReplaceRangeEdit(start, end, value))
+  mutate(handle, channel.TextCrdtReplaceRangeEdit(start, end, value))
 }
 
 @target(javascript)
-pub fn text_append(
-  handle: Handle(schema.TextChannel),
+pub fn text_crdt_append(
+  handle: Handle(schema.TextCrdtChannel),
   value: String,
 ) -> Result(Nil, P2pError) {
-  mutate(handle, channel.TextAppendEdit(value))
+  mutate(handle, channel.TextCrdtAppendEdit(value))
 }
 
 @target(javascript)
-pub fn text_value(
-  handle: Handle(schema.TextChannel),
+pub fn text_crdt_value(
+  handle: Handle(schema.TextCrdtChannel),
 ) -> Result(String, P2pError) {
-  use state <- read(handle, channel.TextChannel)
+  use state <- read(handle, channel.TextCrdtChannel)
   case state {
-    channel.TextState(kernel) -> text_kernel.value(kernel)
+    channel.TextCrdtState(kernel) -> text_crdt_kernel.value(kernel)
     channel.LwwRegisterState(_)
     | channel.LwwMapState(_)
     | channel.MapState(_)
@@ -4333,7 +4333,7 @@ pub fn text_value(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
     | channel.TreeState(_) -> ""
   }
@@ -4341,12 +4341,12 @@ pub fn text_value(
 
 @target(javascript)
 /// The current optimistic grapheme count of the text.
-pub fn text_length(
-  handle: Handle(schema.TextChannel),
+pub fn text_crdt_length(
+  handle: Handle(schema.TextCrdtChannel),
 ) -> Result(Int, P2pError) {
-  use state <- read(handle, channel.TextChannel)
+  use state <- read(handle, channel.TextCrdtChannel)
   case state {
-    channel.TextState(kernel) -> text_kernel.length(kernel)
+    channel.TextCrdtState(kernel) -> text_crdt_kernel.length(kernel)
     channel.LwwRegisterState(_)
     | channel.LwwMapState(_)
     | channel.MapState(_)
@@ -4365,7 +4365,7 @@ pub fn text_length(
     | channel.JsonOtState(_)
     | channel.DirectoryState(_)
     | channel.FifoWorkQueueState(_)
-    | channel.SequenceState(_)
+    | channel.SequenceCrdtState(_)
     | channel.RichTextState(_)
     | channel.TreeState(_) -> 0
   }
@@ -4375,24 +4375,24 @@ pub fn text_length(
 /// Create a stable anchor at the gap before the optimistic grapheme at `index`.
 /// `bias_before` and `bias_after` set the bias. The result is a typed error when
 /// the index is out of bounds.
-pub fn text_anchor_at(
-  handle: Handle(schema.TextChannel),
+pub fn text_crdt_anchor_at(
+  handle: Handle(schema.TextCrdtChannel),
   index: Int,
   bias: Bias,
-) -> Result(TextAnchor, P2pError) {
-  case read(handle, channel.TextChannel, fn(state) { state }) {
-    Ok(channel.TextState(kernel)) ->
-      text_kernel.anchor_at(kernel, index, bias)
+) -> Result(TextCrdtAnchor, P2pError) {
+  case read(handle, channel.TextCrdtChannel, fn(state) { state }) {
+    Ok(channel.TextCrdtState(kernel)) ->
+      text_crdt_kernel.anchor_at(kernel, index, bias)
       |> result.map_error(fn(error) {
         p2p.InvalidEnvelope(
           address(handle),
-          text_kernel.anchor_error_detail(error),
+          text_crdt_kernel.anchor_error_detail(error),
         )
       })
     Ok(_) ->
       Error(p2p.InvalidEnvelope(
         address(handle),
-        "registered text channel stored a non-text state",
+        "registered TextCrdt channel stored a different state type",
       ))
     Error(error) -> Error(error)
   }
@@ -4401,23 +4401,23 @@ pub fn text_anchor_at(
 @target(javascript)
 /// Resolve an anchor to a current optimistic grapheme index. The result is a
 /// typed error when the anchor target is stale or unknown.
-pub fn text_resolve_anchor(
-  handle: Handle(schema.TextChannel),
-  anchor: TextAnchor,
+pub fn text_crdt_resolve_anchor(
+  handle: Handle(schema.TextCrdtChannel),
+  anchor: TextCrdtAnchor,
 ) -> Result(Int, P2pError) {
-  case read(handle, channel.TextChannel, fn(state) { state }) {
-    Ok(channel.TextState(kernel)) ->
-      text_kernel.resolve_anchor(kernel, anchor)
+  case read(handle, channel.TextCrdtChannel, fn(state) { state }) {
+    Ok(channel.TextCrdtState(kernel)) ->
+      text_crdt_kernel.resolve_anchor(kernel, anchor)
       |> result.map_error(fn(error) {
         p2p.InvalidEnvelope(
           address(handle),
-          text_kernel.anchor_error_detail(error),
+          text_crdt_kernel.anchor_error_detail(error),
         )
       })
     Ok(_) ->
       Error(p2p.InvalidEnvelope(
         address(handle),
-        "registered text channel stored a non-text state",
+        "registered TextCrdt channel stored a different state type",
       ))
     Error(error) -> Error(error)
   }
@@ -4426,35 +4426,35 @@ pub fn text_resolve_anchor(
 @target(javascript)
 /// An anchor at the start of the text. It always resolves to 0. The function is
 /// pure. It needs no handle, because the anchor carries no document state.
-pub fn text_start_anchor() -> TextAnchor {
-  text_kernel.start_anchor()
+pub fn text_crdt_start_anchor() -> TextCrdtAnchor {
+  text_crdt_kernel.start_anchor()
 }
 
 @target(javascript)
 /// An anchor at the end of the text. It always resolves to the current grapheme
 /// count, and it moves as the text becomes longer. The function is pure, the
-/// same as `text_start_anchor`.
-pub fn text_end_anchor() -> TextAnchor {
-  text_kernel.end_anchor()
+/// same as `text_crdt_start_anchor`.
+pub fn text_crdt_end_anchor() -> TextCrdtAnchor {
+  text_crdt_kernel.end_anchor()
 }
 
 @target(javascript)
 /// Encode an anchor as a self-describing JSON value.
-pub fn text_anchor_to_json(anchor: TextAnchor) -> Json {
-  text_kernel.anchor_to_json(anchor)
+pub fn text_crdt_anchor_to_json(anchor: TextCrdtAnchor) -> Json {
+  text_crdt_kernel.anchor_to_json(anchor)
 }
 
 @target(javascript)
-/// Decode an anchor from a JSON string that `text_anchor_to_json` produced. The
+/// Decode an anchor from a JSON string that `text_crdt_anchor_to_json` produced. The
 /// result is a typed error for malformed JSON.
-pub fn text_anchor_from_json(
+pub fn text_crdt_anchor_from_json(
   json_string: String,
-) -> Result(TextAnchor, P2pError) {
-  case text_kernel.anchor_from_json(json_string) {
+) -> Result(TextCrdtAnchor, P2pError) {
+  case text_crdt_kernel.anchor_from_json(json_string) {
     Ok(anchor) -> Ok(anchor)
     Error(error) ->
       Error(p2p.InvalidEnvelope(
-        "textAnchor",
+        "textCrdtAnchor",
         "invalid anchor JSON: " <> format_json_decode_error(error),
       ))
   }

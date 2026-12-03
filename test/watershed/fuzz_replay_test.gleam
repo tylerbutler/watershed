@@ -36,7 +36,7 @@ import watershed/fuzz/map_model
 import watershed/fuzz/or_map_model
 import watershed/fuzz/or_map_set_model
 import watershed/fuzz/pn_counter_model
-import watershed/fuzz/text_model
+import watershed/fuzz/text_crdt_model
 import watershed/or_map_set_fuzz_test
 
 /// Replays one fixture file, returning `Error` with a human-readable
@@ -67,7 +67,7 @@ fn replay_content(content: String, path: String) -> Result(Nil, String) {
     "or_map" -> replay_with(or_map_model.model(), content, path)
     "or_map_set" -> replay_with(or_map_set_model.model(), content, path)
     "directory" -> replay_with(directory_model.model(), content, path)
-    "text" -> replay_with(text_model.model(), content, path)
+    "text_crdt" -> replay_with(text_crdt_model.model(), content, path)
     "toy-sum" ->
       replay_with(kernel_fuzz_test.sum_model_with_check(), content, path)
     other ->

@@ -1,6 +1,6 @@
 //// The collaborative playlist as a nested MVU triple.
 ////
-//// Everything here is addressed against one `SharedSequence`: append, the ↑/↓
+//// Everything here is addressed against one `SequenceCrdt`: append, the ↑/↓
 //// reorder, rename in place, delete. What is *not* here is anything that takes
 //// a `Document` rather than a channel — the connection, diagnostics, and force
 //// reconnect stay with whoever owns the document, because those are
@@ -27,8 +27,8 @@ import lustre/element.{type Element}
 import lustre/element/html
 import lustre/event
 
-import watershed.{type Document, type SharedSequence, type TypedMap}
-import watershed/sequence_kernel
+import watershed.{type Document, type SequenceCrdt, type TypedMap}
+import watershed/sequence_crdt_kernel
 import watershed_lustre
 
 import playlist_lustre/document_schema
@@ -38,7 +38,7 @@ import playlist_lustre/track.{type Track, Track}
 
 pub opaque type Model {
   Model(
-    tracks_channel: Option(SharedSequence),
+    tracks_channel: Option(SequenceCrdt),
     user_id: String,
     tracks: List(Track),
     draft_title: String,
@@ -48,8 +48,8 @@ pub opaque type Model {
 }
 
 pub opaque type Msg {
-  EnsuredTracks(Result(SharedSequence, String))
-  TracksChanged(sequence_kernel.SequenceEvent)
+  EnsuredTracks(Result(SequenceCrdt, String))
+  TracksChanged(sequence_crdt_kernel.SequenceCrdtEvent)
   DraftTitleChanged(String)
   DraftArtistChanged(String)
   AddClicked
@@ -85,7 +85,7 @@ pub fn init(
         document_schema.title(),
         "watershed shared playlist",
       ),
-      watershed_lustre.ensure_sequence(
+      watershed_lustre.ensure_sequence_crdt(
         document,
         map,
         document_schema.tracks(),
@@ -103,14 +103,17 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     // joining an existing playlist renders it without waiting for an edit.
     EnsuredTracks(Ok(sequence)) -> {
       let model = snapshot(Model(..model, tracks_channel: Some(sequence)))
-      #(model, watershed_lustre.subscribe_sequence(sequence, TracksChanged))
+      #(
+        model,
+        watershed_lustre.subscribe_sequence_crdt(sequence, TracksChanged),
+      )
     }
     EnsuredTracks(Error(reason)) -> #(
       Model(..model, last_error: Some(reason)),
       effect.none(),
     )
 
-    // A sequence event fired (local or remote). `SequenceChanged` carries the
+    // A sequence event fired (local or remote). `SequenceCrdtChanged` carries the
     // full post-edit value list, but we re-read the channel anyway so the
     // rendered list always reflects committed optimistic state.
     TracksChanged(_) -> #(snapshot(model), effect.none())
@@ -139,9 +142,9 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
           let entry =
             Track(title: title, artist: artist, added_by: model.user_id)
           let result =
-            watershed.sequence_insert(
+            watershed.sequence_crdt_insert(
               sequence,
-              watershed.sequence_length(sequence),
+              watershed.sequence_crdt_length(sequence),
               track.to_json(entry),
             )
           let model =
@@ -158,7 +161,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     // the index between render and click — hence the Result.
     MoveUpClicked(index) -> #(
       mutate(model, "move", fn(sequence) {
-        watershed.sequence_move(sequence, index, index - 1)
+        watershed.sequence_crdt_move(sequence, index, index - 1)
       }),
       effect.none(),
     )
@@ -166,7 +169,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     // docs:snippet-start practice-fallible-move
     MoveDownClicked(index) -> #(
       mutate(model, "move", fn(sequence) {
-        watershed.sequence_move(sequence, index, index + 1)
+        watershed.sequence_crdt_move(sequence, index, index + 1)
       }),
       effect.none(),
     )
@@ -182,7 +185,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
           let renamed = Track(..existing, title: bump_title(existing.title))
           #(
             mutate(model, "replace", fn(sequence) {
-              watershed.sequence_replace(
+              watershed.sequence_crdt_replace(
                 sequence,
                 index,
                 track.to_json(renamed),
@@ -195,7 +198,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
 
     RemoveClicked(index) -> #(
       mutate(model, "delete", fn(sequence) {
-        watershed.sequence_delete(sequence, index)
+        watershed.sequence_crdt_delete(sequence, index)
       }),
       effect.none(),
     )
@@ -215,7 +218,7 @@ pub fn error(model: Model) -> Option(String) {
 
 /// The live channel, once it exists — for an owner that wants its own
 /// subscription to the same events.
-pub fn channel(model: Model) -> Option(SharedSequence) {
+pub fn channel(model: Model) -> Option(SequenceCrdt) {
   model.tracks_channel
 }
 
@@ -224,7 +227,7 @@ pub fn channel(model: Model) -> Option(SharedSequence) {
 fn mutate(
   model: Model,
   verb: String,
-  edit: fn(SharedSequence) -> Result(Nil, String),
+  edit: fn(SequenceCrdt) -> Result(Nil, String),
 ) -> Model {
   case model.tracks_channel {
     None -> model
@@ -254,7 +257,7 @@ fn snapshot(model: Model) -> Model {
     Some(sequence) ->
       Model(
         ..model,
-        tracks: watershed.sequence_values(sequence)
+        tracks: watershed.sequence_crdt_values(sequence)
           |> list.map(track.from_json),
       )
   }

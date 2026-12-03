@@ -85,7 +85,7 @@ pub fn add(
 
 /// Merge a new local delta into `sequenced` and `optimistic` in one step.
 /// The delta gets no pending entry, because a p2p commit needs no ack.
-/// This function has the same behaviour as `sequence_kernel.commit_p2p`.
+/// This function has the same behaviour as `sequence_crdt_kernel.commit_p2p`.
 fn commit_p2p(
   state: GSetState,
   operation: GSetOperation,

@@ -38,7 +38,7 @@
 //// groups stay on `crdt_js`, and you call them directly. They are the pure
 //// configuration (`crdt_js.config`, `with_transport_policy`, `with_sequencer`,
 //// `with_ice_servers`, and `sequencer`), the synchronous reads
-//// (`pn_counter_value`, `or_set_values`, `text_value`, and others), the
+//// (`pn_counter_value`, `or_set_values`, `text_crdt_value`, and others), the
 //// channel registration (`create_channel`, `resolve_channel`, `root`, and
 //// `address`), and the diagnostics (`peer_count`, `digest`, `readiness`,
 //// `policy`, `effective_path`, and others). None of them needs scheduling,
@@ -93,8 +93,8 @@ import watershed/persist_controller_js
 import watershed/persist_js
 import watershed/pn_counter_kernel
 import watershed/schema
-import watershed/sequence_kernel
-import watershed/text_kernel
+import watershed/sequence_crdt_kernel
+import watershed/text_crdt_kernel
 import watershed/two_p_set_kernel
 
 @external(javascript, "../watershed_lustre_ffi.mjs", "queue_microtask")
@@ -431,27 +431,27 @@ pub fn subscribe_two_p_set(
 }
 
 /// Subscribe to a peer-to-peer sequence. `event` receives every
-/// `sequence_kernel.SequenceEvent` value, which carries the full list of
+/// `sequence_crdt_kernel.SequenceCrdtEvent` value, which carries the full list of
 /// values after the edit. An insert, a delete, a move, and a replace all
 /// arrive in the same form.
-pub fn subscribe_sequence(
-  handle: Handle(schema.SequenceChannel),
+pub fn subscribe_sequence_crdt(
+  handle: Handle(schema.SequenceCrdtChannel),
   subscribed subscribed: fn(Subscription) -> msg,
-  event event: fn(sequence_kernel.SequenceEvent) -> msg,
+  event event: fn(sequence_crdt_kernel.SequenceCrdtEvent) -> msg,
 ) -> Effect(msg) {
-  subscribe(crdt_js.subscribe_sequence(handle, _), subscribed, event)
+  subscribe(crdt_js.subscribe_sequence_crdt(handle, _), subscribed, event)
 }
 
 /// Subscribe to a peer-to-peer text channel. `event` receives every
-/// `text_kernel.TextEvent` value, which is a `TextChanged` event that carries
+/// `text_crdt_kernel.TextCrdtEvent` value, which is a `TextCrdtChanged` event that carries
 /// the full string after the edit. An insert, a delete, a replace, and an
 /// append all arrive in the same form.
-pub fn subscribe_text(
-  handle: Handle(schema.TextChannel),
+pub fn subscribe_text_crdt(
+  handle: Handle(schema.TextCrdtChannel),
   subscribed subscribed: fn(Subscription) -> msg,
-  event event: fn(text_kernel.TextEvent) -> msg,
+  event event: fn(text_crdt_kernel.TextCrdtEvent) -> msg,
 ) -> Effect(msg) {
-  subscribe(crdt_js.subscribe_text(handle, _), subscribed, event)
+  subscribe(crdt_js.subscribe_text_crdt(handle, _), subscribed, event)
 }
 
 /// Remove one subscription from the functions above. A second call has no more

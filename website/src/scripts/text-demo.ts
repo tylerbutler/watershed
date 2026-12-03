@@ -1,4 +1,4 @@
-// Live SharedText convergence demo: three real watershed documents share one
+// Live TextCrdt convergence demo: three real watershed documents share one
 // collaboratively-typed string, driven through the in-memory sluice (see
 // ./demo/sluice-rig.ts for the shared orchestration). Client A creates the text
 // via the JS facade and attaches its handle under the root map; the others
@@ -9,7 +9,7 @@
 // never raw UTF-16 offsets.
 import { watershed } from "./demo/generated-runtime.ts";
 import { runtime } from "./demo/generated-runtime.ts";
-// The anchor bias enum is defined in the sequence lattice SharedText is built on.
+// The anchor bias enum is defined in the sequence lattice TextCrdt is built on.
 import { bias } from "./demo/generated-runtime.ts";
 import { createSluiceRig, type RigClient } from "./demo/sluice-rig.ts";
 import {
@@ -43,8 +43,8 @@ const SEED = "ri\u0301o \uD83D\uDEF6 caf\u00E9 \u2615 \uD83D\uDC68\u200D\uD83D\u
 
 interface PaneData {
   textarea: HTMLTextAreaElement | null;
-  /** A locally-pinned anchor (SharedText anchors are per-replica). */
-  anchor: TextAnchor | null;
+  /** A locally-pinned anchor (TextCrdt anchors are per-replica). */
+  anchor: TextCrdtAnchor | null;
   /** The grapheme index the anchor was pinned at, for the readout. */
   anchorPinnedAt: number | null;
   /** True between compositionstart and compositionend (IME/dead keys). */
@@ -63,21 +63,21 @@ interface PaneData {
    * base-coordinate diff into *current* CRDT indexes, so a remote insert that
    * advanced the text mid-composition can't push the composed run off target.
    */
-  compStartAnchors: TextAnchor[] | null;
-  compEndAnchors: TextAnchor[] | null;
+  compStartAnchors: TextCrdtAnchor[] | null;
+  compEndAnchors: TextCrdtAnchor[] | null;
 }
 
-type SharedText = ResultValue<ReturnType<typeof watershed.create_text>>;
-type TextAnchor = ReturnType<typeof watershed.text_start_anchor>;
+type TextCrdt = ResultValue<ReturnType<typeof watershed.create_text_crdt>>;
+type TextCrdtAnchor = ReturnType<typeof watershed.text_crdt_start_anchor>;
 
 function pane(client: RigClient): PaneData {
   return client.data as PaneData;
 }
-function sharedText(client: RigClient): SharedText {
-  return client.handle as SharedText;
+function textCrdt(client: RigClient): TextCrdt {
+  return client.handle as TextCrdt;
 }
 function value(client: RigClient): string {
-  return watershed.text_value(sharedText(client));
+  return watershed.text_crdt_value(textCrdt(client));
 }
 
 export function initTextDemo() {
@@ -118,20 +118,20 @@ export function initTextDemo() {
     if (kind === "insert") {
       submitEdit(
         client,
-        () => watershed.text_insert(sharedText(client), start, insert),
+        () => watershed.text_crdt_insert(textCrdt(client), start, insert),
         `insert "${clip(insert)}" @${start}`,
       );
     } else if (kind === "delete") {
       submitEdit(
         client,
-        () => watershed.text_delete_range(sharedText(client), start, end),
+        () => watershed.text_crdt_delete_range(textCrdt(client), start, end),
         `delete ${start}..${end}`,
       );
     } else {
       submitEdit(
         client,
         () =>
-          watershed.text_replace_range(sharedText(client), start, end, insert),
+          watershed.text_crdt_replace_range(textCrdt(client), start, end, insert),
         `replace ${start}..${end} "${clip(insert)}"`,
       );
     }
@@ -166,21 +166,21 @@ export function initTextDemo() {
     g: number,
     len: number,
     role: "start" | "end",
-  ): TextAnchor {
-    if (g <= 0) return watershed.text_start_anchor();
-    if (role === "start" && g >= len) return watershed.text_end_anchor();
+  ): TextCrdtAnchor {
+    if (g <= 0) return watershed.text_crdt_start_anchor();
+    if (role === "start" && g >= len) return watershed.text_crdt_end_anchor();
     const b = role === "start" ? new bias.Before() : new bias.After();
-    const anchor = resultValue(watershed.text_anchor_at(sharedText(client), g, b));
+    const anchor = resultValue(watershed.text_crdt_anchor_at(textCrdt(client), g, b));
     if (anchor !== null) return anchor;
     return role === "start"
-      ? watershed.text_start_anchor()
-      : watershed.text_end_anchor();
+      ? watershed.text_crdt_start_anchor()
+      : watershed.text_crdt_end_anchor();
   }
 
-  function resolveGap(client: RigClient, anchor: TextAnchor): number {
+  function resolveGap(client: RigClient, anchor: TextCrdtAnchor): number {
     return (
-      resultValue(watershed.text_resolve_anchor(sharedText(client), anchor)) ??
-      watershed.text_length(sharedText(client))
+      resultValue(watershed.text_crdt_resolve_anchor(textCrdt(client), anchor)) ??
+      watershed.text_crdt_length(textCrdt(client))
     );
   }
 
@@ -223,7 +223,7 @@ export function initTextDemo() {
     const add = " \u21e3"; // a downstream arrow, unmistakable at the tail
     submitEdit(
       client,
-      () => watershed.text_append(sharedText(client), add),
+      () => watershed.text_crdt_append(textCrdt(client), add),
       `append "${clip(add)}"`,
     );
   }
@@ -238,7 +238,7 @@ export function initTextDemo() {
     // `After` bias glues the anchor to the grapheme before the gap, so text
     // inserted at the caret lands after the anchor and it stays put.
     const anchor = resultValue(
-      watershed.text_anchor_at(sharedText(client), gi, new bias.After()),
+      watershed.text_crdt_anchor_at(textCrdt(client), gi, new bias.After()),
     );
     if (anchor === null) return;
     data.anchor = anchor;
@@ -302,8 +302,8 @@ export function initTextDemo() {
         readout.textContent = "no anchor pinned";
         readout.classList.remove("is-pinned");
       } else {
-        const resolved = watershed.text_resolve_anchor(
-          sharedText(client),
+        const resolved = watershed.text_crdt_resolve_anchor(
+          textCrdt(client),
           data.anchor,
         );
         const resolvedIndex = resultValue(resolved);
@@ -333,7 +333,7 @@ export function initTextDemo() {
       // setup's settle, so the visible timeline starts clean.
       const a = clients["a"];
       const text = expectOk(
-        withLegacyGeneratedDocument(a.doc, watershed.create_text),
+        withLegacyGeneratedDocument(a.doc, watershed.create_text_crdt),
         "text channel creation failed",
       );
       a.handle = text;
@@ -346,11 +346,11 @@ export function initTextDemo() {
           runtimeA,
           rootAddress(runtimeA),
           TEXT_ADDRESS,
-          watershed.text_handle_of(text),
+          watershed.text_crdt_handle_of(text),
         ),
         "text handle write failed",
       );
-      watershed.text_insert(text, 0, SEED);
+      watershed.text_crdt_insert(text, 0, SEED);
       settleNetwork(server);
       for (const id of CLIENT_IDS) {
         const client = clients[id];
@@ -366,7 +366,7 @@ export function initTextDemo() {
           client.handle = expectOk(
             withLegacyGeneratedDocument(
               client.doc,
-              watershed.resolve_text,
+              watershed.resolve_text_crdt,
               stored,
             ),
             "text channel resolve failed",
@@ -414,8 +414,8 @@ export function initTextDemo() {
         const base = ta.value;
         data.compBase = base;
         const len = graphemeLength(base);
-        const starts = new Array<TextAnchor>(len + 1);
-        const ends = new Array<TextAnchor>(len + 1);
+        const starts = new Array<TextCrdtAnchor>(len + 1);
+        const ends = new Array<TextCrdtAnchor>(len + 1);
         for (let g = 0; g <= len; g++) {
           starts[g] = gapAnchor(client, g, len, "start");
           ends[g] = gapAnchor(client, g, len, "end");
@@ -448,14 +448,14 @@ export function initTextDemo() {
       if (at == null) return;
       submitEdit(
         b,
-        () => watershed.text_insert(sharedText(b), at, "still "),
+        () => watershed.text_crdt_insert(textCrdt(b), at, "still "),
         `insert "still " @${at}`,
       );
       const atC = findGraphemeIndex(value(c), "weir");
       if (atC == null) return;
       submitEdit(
         c,
-        () => watershed.text_insert(sharedText(c), atC, "calm "),
+        () => watershed.text_crdt_insert(textCrdt(c), atC, "calm "),
         `insert "calm " @${atC}`,
       );
     });
@@ -474,14 +474,14 @@ export function initTextDemo() {
       submitEdit(
         b,
         () =>
-          watershed.text_replace_range(sharedText(b), at, at + 4, "levee"),
+          watershed.text_crdt_replace_range(textCrdt(b), at, at + 4, "levee"),
         `replace ${at}..${at + 4} "levee"`,
       );
       const atC = findGraphemeIndex(value(c), "weir");
       if (atC == null) return;
       submitEdit(
         c,
-        () => watershed.text_delete_range(sharedText(c), atC + 1, atC + 3),
+        () => watershed.text_crdt_delete_range(textCrdt(c), atC + 1, atC + 3),
         `delete ${atC + 1}..${atC + 3}`,
       );
     });

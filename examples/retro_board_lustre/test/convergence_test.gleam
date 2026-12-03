@@ -38,9 +38,9 @@ type Channels {
   Channels(
     notes: watershed.OrMap,
     votes: watershed.OrMap,
-    went_well: watershed.SharedSequence,
-    to_improve: watershed.SharedSequence,
-    action_items: watershed.SharedSequence,
+    went_well: watershed.SequenceCrdt,
+    to_improve: watershed.SequenceCrdt,
+    action_items: watershed.SequenceCrdt,
   )
 }
 
@@ -67,11 +67,11 @@ fn room(
     watershed.create_or_map(document_a, or_map_kernel.TallyMode)
   watershed.set(root, "votes", watershed.or_map_handle_of(votes))
   list.each(column.all(), fn(column) {
-    let assert Ok(sequence) = watershed.create_sequence(document_a)
+    let assert Ok(sequence) = watershed.create_sequence_crdt(document_a)
     watershed.set(
       root,
       column.id(column),
-      watershed.sequence_handle_of(sequence),
+      watershed.sequence_crdt_handle_of(sequence),
     )
   })
   sluice_js.settle(sluice)
@@ -94,16 +94,14 @@ fn channels_of(document: Document(document_schema.BoardDocument)) -> Channels {
   let assert [went_well, to_improve, action_items] =
     list.map(column.all(), fn(column) {
       let assert Ok(handle) = watershed.get(root, column.id(column))
-      let assert Ok(sequence) = watershed.resolve_sequence(document, handle)
+      let assert Ok(sequence) =
+        watershed.resolve_sequence_crdt(document, handle)
       sequence
     })
   Channels(notes:, votes:, went_well:, to_improve:, action_items:)
 }
 
-fn sequence_for(
-  channels: Channels,
-  column: Column,
-) -> watershed.SharedSequence {
+fn sequence_for(channels: Channels, column: Column) -> watershed.SequenceCrdt {
   case column {
     column.WentWell -> channels.went_well
     column.ToImprove -> channels.to_improve
@@ -124,9 +122,9 @@ fn add_note(
   watershed.or_map_set_json(channels.notes, id, note.to_json(entry))
   let sequence = sequence_for(channels, column)
   let assert Ok(Nil) =
-    watershed.sequence_insert(
+    watershed.sequence_crdt_insert(
       sequence,
-      watershed.sequence_length(sequence),
+      watershed.sequence_crdt_length(sequence),
       json.string(id),
     )
   Nil
@@ -166,8 +164,8 @@ fn vote_entries(votes: watershed.OrMap) -> List(#(String, Int)) {
   })
 }
 
-fn sequence_ids(sequence: watershed.SharedSequence) -> List(String) {
-  watershed.sequence_values(sequence)
+fn sequence_ids(sequence: watershed.SequenceCrdt) -> List(String) {
+  watershed.sequence_crdt_values(sequence)
   |> list.filter_map(fn(value) {
     json.parse(json.to_string(value), decode.string)
     |> result.replace_error(Nil)
@@ -220,8 +218,8 @@ pub fn concurrent_reorders_in_same_column_converge_test() -> Nil {
   sluice_js.settle(sluice)
 
   // A pulls the last card to the top while B pushes the first to the bottom.
-  let assert Ok(Nil) = watershed.sequence_move(a.action_items, 2, 0)
-  let assert Ok(Nil) = watershed.sequence_move(b.action_items, 0, 2)
+  let assert Ok(Nil) = watershed.sequence_crdt_move(a.action_items, 2, 0)
+  let assert Ok(Nil) = watershed.sequence_crdt_move(b.action_items, 0, 2)
   sluice_js.settle(sluice)
 
   sequence_ids(a.action_items) |> should.equal(sequence_ids(b.action_items))
@@ -243,9 +241,9 @@ fn move_note(channels: Channels, id: String, destination: Column) -> Nil {
       })
       let sequence = sequence_for(channels, destination)
       let assert Ok(Nil) =
-        watershed.sequence_insert(
+        watershed.sequence_crdt_insert(
           sequence,
-          watershed.sequence_length(sequence),
+          watershed.sequence_crdt_length(sequence),
           json.string(id),
         )
       let moved =
@@ -259,16 +257,16 @@ fn move_note(channels: Channels, id: String, destination: Column) -> Nil {
   }
 }
 
-fn remove_from_sequence(sequence: watershed.SharedSequence, id: String) -> Nil {
+fn remove_from_sequence(sequence: watershed.SequenceCrdt, id: String) -> Nil {
   let found =
-    watershed.sequence_values(sequence)
+    watershed.sequence_crdt_values(sequence)
     |> list.index_map(fn(value, index) { #(value, index) })
     |> list.find(fn(entry) {
       json.parse(json.to_string(entry.0), decode.string) == Ok(id)
     })
   case found {
     Ok(#(_, index)) -> {
-      let assert Ok(Nil) = watershed.sequence_delete(sequence, index)
+      let assert Ok(Nil) = watershed.sequence_crdt_delete(sequence, index)
       remove_from_sequence(sequence, id)
     }
     Error(Nil) -> Nil

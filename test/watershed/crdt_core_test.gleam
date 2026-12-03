@@ -21,9 +21,9 @@ import watershed/or_map_kernel
 import watershed/or_set_kernel
 import watershed/p2p
 import watershed/pn_counter_kernel
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 import watershed/sha256
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 import watershed/two_p_set_kernel
 
 const room = "trip-planning"
@@ -958,11 +958,11 @@ fn render(state: channel.ChannelState) -> String {
         }
       })
       |> string.join(",")
-    channel.SequenceState(kernel) ->
-      sequence_kernel.values(kernel)
+    channel.SequenceCrdtState(kernel) ->
+      sequence_crdt_kernel.values(kernel)
       |> list.map(json.to_string)
       |> string.join(",")
-    channel.TextState(kernel) -> text_kernel.value(kernel)
+    channel.TextCrdtState(kernel) -> text_crdt_kernel.value(kernel)
     channel.MapState(_)
     | channel.CounterState(_)
     | channel.RegisterMapState(_)
@@ -1151,10 +1151,10 @@ pub fn a_delta_before_its_channel_buffers_then_applies_test() -> Nil {
 
 pub fn buffered_deltas_apply_in_arrival_order_test() -> Nil {
   let mesh = full_mesh(["peer-a", "peer-b"])
-  let #(mesh, address) = crdt_sim.create(mesh, "peer-a", channel.InitText)
+  let #(mesh, address) = crdt_sim.create(mesh, "peer-a", channel.InitTextCrdt)
   let mesh =
-    crdt_sim.edit(mesh, "peer-a", address, channel.TextAppendEdit("wa"))
-    |> crdt_sim.edit("peer-a", address, channel.TextAppendEdit("ter"))
+    crdt_sim.edit(mesh, "peer-a", address, channel.TextCrdtAppendEdit("wa"))
+    |> crdt_sim.edit("peer-a", address, channel.TextCrdtAppendEdit("ter"))
   let #(mesh, packets) = crdt_sim.take_queue(mesh)
 
   let mesh =
@@ -1166,9 +1166,9 @@ pub fn buffered_deltas_apply_in_arrival_order_test() -> Nil {
   let mesh =
     crdt_sim.enqueue(mesh, crdt_sim.of_kind(packets, "channel"))
     |> crdt_sim.settle
-  let assert Ok(channel.TextState(kernel)) =
+  let assert Ok(channel.TextCrdtState(kernel)) =
     crdt_core.channel_state(crdt_sim.document(mesh, "peer-b"), address)
-  text_kernel.value(kernel) |> expect.to_equal("water")
+  text_crdt_kernel.value(kernel) |> expect.to_equal("water")
   crdt_core.buffered_count(crdt_sim.document(mesh, "peer-b"))
   |> expect.to_equal(0)
   converged(mesh)
@@ -1455,8 +1455,8 @@ pub fn converged_peers_share_a_digest_for_every_eligible_kind_test() -> Nil {
   let #(mesh, set) = crdt_sim.create(mesh, "peer-b", channel.InitOrSet)
   let #(mesh, grow) = crdt_sim.create(mesh, "peer-c", channel.InitGSet)
   let #(mesh, two_p) = crdt_sim.create(mesh, "peer-c", channel.InitTwoPSet)
-  let #(mesh, list_of) = crdt_sim.create(mesh, "peer-a", channel.InitSequence)
-  let #(mesh, prose) = crdt_sim.create(mesh, "peer-b", channel.InitText)
+  let #(mesh, list_of) = crdt_sim.create(mesh, "peer-a", channel.InitSequenceCrdt)
+  let #(mesh, prose) = crdt_sim.create(mesh, "peer-b", channel.InitTextCrdt)
   let mesh = crdt_sim.settle(mesh)
 
   let mesh =
@@ -1478,9 +1478,9 @@ pub fn converged_peers_share_a_digest_for_every_eligible_kind_test() -> Nil {
     |> crdt_sim.edit(
       "peer-a",
       list_of,
-      channel.SequenceInsertEdit(0, json.int(1)),
+      channel.SequenceCrdtInsertEdit(0, json.int(1)),
     )
-    |> crdt_sim.edit("peer-c", prose, channel.TextAppendEdit("hi"))
+    |> crdt_sim.edit("peer-c", prose, channel.TextCrdtAppendEdit("hi"))
   let #(mesh, packets) = crdt_sim.take_queue(mesh)
   let mesh =
     crdt_sim.enqueue(mesh, list.append(list.reverse(packets), packets))
@@ -1728,13 +1728,13 @@ pub fn each_channel_type_pins_its_digest_projection_test() -> Nil {
       "f6d68f2b55abc4295837fa2106df09d67a082e59aaf4fc072c758a30c0617096",
     ),
     #(
-      channel.InitSequence,
-      channel.SequenceInsertEdit(0, json.string("fig")),
+      channel.InitSequenceCrdt,
+      channel.SequenceCrdtInsertEdit(0, json.string("fig")),
       "ad55fec128e4480bd00e4f59c304ab31a733e0c6d966194c85befb3d856bf941",
     ),
     #(
-      channel.InitText,
-      channel.TextAppendEdit("fig"),
+      channel.InitTextCrdt,
+      channel.TextCrdtAppendEdit("fig"),
       "e0a11ff2a67086a673e7063ca7195dabd6118603f67d9a8614a46dbbbcc6a034",
     ),
   ]
@@ -1801,14 +1801,14 @@ fn fixture_document() -> crdt_core.Document {
   let assert Ok(#(author, _)) =
     crdt_core.create_channel(author, channel.InitOrSet)
   let assert Ok(#(author, _)) =
-    crdt_core.create_channel(author, channel.InitSequence)
+    crdt_core.create_channel(author, channel.InitSequenceCrdt)
   let assert Ok(#(author, _)) =
     crdt_core.create_channel(
       author,
       channel.InitOrMap(or_map_kernel.RegisterMode),
     )
   let assert Ok(#(author, _)) =
-    crdt_core.create_channel(author, channel.InitText)
+    crdt_core.create_channel(author, channel.InitTextCrdt)
   let set = "peer-a:1"
   let sequence = "peer-a:2"
   let registers = "peer-a:3"
@@ -1825,28 +1825,28 @@ fn fixture_document() -> crdt_core.Document {
       #(set, channel.OrSetAddEdit("Ａ")),
       #(set, channel.OrSetAddEdit("\u{FFFD}\u{000B}")),
       #(set, channel.OrSetRemoveEdit("全")),
-      #(sequence, channel.SequenceInsertEdit(0, json.int(1))),
-      #(sequence, channel.SequenceInsertEdit(1, json.float(2.0))),
-      #(sequence, channel.SequenceInsertEdit(2, json.string("𝄞全"))),
+      #(sequence, channel.SequenceCrdtInsertEdit(0, json.int(1))),
+      #(sequence, channel.SequenceCrdtInsertEdit(1, json.float(2.0))),
+      #(sequence, channel.SequenceCrdtInsertEdit(2, json.string("𝄞全"))),
       // A float in the band Erlang writes as `1.0e-5` and JavaScript as
       // `0.00001`, and two numbers past 2^53, where JavaScript holds a
       // double and Erlang an exact integer. Both used to hash apart.
-      #(sequence, channel.SequenceInsertEdit(3, json.float(1.0e-5))),
+      #(sequence, channel.SequenceCrdtInsertEdit(3, json.float(1.0e-5))),
       #(
         sequence,
-        channel.SequenceInsertEdit(4, json.float(1.2345678901234567e19)),
+        channel.SequenceCrdtInsertEdit(4, json.float(1.2345678901234567e19)),
       ),
       #(
         sequence,
-        channel.SequenceInsertEdit(
+        channel.SequenceCrdtInsertEdit(
           5,
           json.int({ 9_007_199_254_740_991 + 1 } * 1000 + 123),
         ),
       ),
-      #(sequence, channel.SequenceMoveEdit(0, 2)),
+      #(sequence, channel.SequenceCrdtMoveEdit(0, 2)),
       #(registers, channel.OrMapSetRegisterEdit("𝄞", "Ａ\u{000B}", 10)),
       #(registers, channel.OrMapSetRegisterEdit("全", "全", 11)),
-      #(prose, channel.TextAppendEdit("𝄞全Ａ")),
+      #(prose, channel.TextCrdtAppendEdit("𝄞全Ａ")),
     ]
     |> list.fold(author, fn(document, edit) {
       let assert Ok(#(document, _)) = crdt_core.edit(document, edit.0, edit.1)
@@ -2222,7 +2222,7 @@ pub fn an_edit_for_the_wrong_kernel_is_rejected_test() -> Nil {
   let document = document("peer-a")
   let before = checked.value(crdt_core.digest(document))
   let assert Error(p2p.InvalidEnvelope(_, _)) =
-    crdt_core.edit(document, root(), channel.TextAppendEdit("nope"))
+    crdt_core.edit(document, root(), channel.TextCrdtAppendEdit("nope"))
   checked.value(crdt_core.digest(document)) |> expect.to_equal(before)
   Nil
 }
@@ -2511,7 +2511,7 @@ pub fn every_eligible_kind_converges_across_a_three_peer_mesh_test() -> Nil {
     crdt_sim.create(mesh, "peer-a", channel.InitOrMap(or_map_kernel.TallyMode))
   let #(mesh, set) = crdt_sim.create(mesh, "peer-b", channel.InitOrSet)
   let #(mesh, two_p) = crdt_sim.create(mesh, "peer-b", channel.InitTwoPSet)
-  let #(mesh, text) = crdt_sim.create(mesh, "peer-c", channel.InitText)
+  let #(mesh, text) = crdt_sim.create(mesh, "peer-c", channel.InitTextCrdt)
   let mesh = crdt_sim.settle(mesh)
 
   let mesh =
@@ -2521,7 +2521,7 @@ pub fn every_eligible_kind_converges_across_a_three_peer_mesh_test() -> Nil {
     |> crdt_sim.edit("peer-c", tally, channel.OrMapIncrementEdit("k", 3))
     |> crdt_sim.edit("peer-b", set, channel.OrSetAddEdit("fig"))
     |> crdt_sim.edit("peer-c", two_p, channel.TwoPSetAddEdit("plum"))
-    |> crdt_sim.edit("peer-a", text, channel.TextAppendEdit("hi"))
+    |> crdt_sim.edit("peer-a", text, channel.TextCrdtAppendEdit("hi"))
   let #(mesh, packets) = crdt_sim.take_queue(mesh)
   let mesh =
     crdt_sim.enqueue(mesh, list.append(list.reverse(packets), packets))

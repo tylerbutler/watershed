@@ -1,4 +1,4 @@
-//// Collaborative reorderable playlist — a `SharedSequence` demo.
+//// Collaborative reorderable playlist — a `SequenceCrdt` demo.
 ////
 //// Where `dice_lustre` edits one key on a map and `sudoku_lustre` fans out
 //// across four nested channels, this example exercises the one thing no other
@@ -8,12 +8,12 @@
 ////
 //// Operation coverage, all against a single sequence:
 ////
-//// - `sequence_insert` — append a track (index == current length)
-//// - `sequence_move`   — the ↑/↓ buttons; **destination is interpreted after
+//// - `sequence_crdt_insert` — append a track (index == current length)
+//// - `sequence_crdt_move`   — the ↑/↓ buttons; **destination is interpreted after
 ////                       the element is removed**, so moving down one is
 ////                       `to = from + 1` and moving up one is `to = from - 1`
-//// - `sequence_replace`— rename a track in place
-//// - `sequence_delete` — drop a track
+//// - `sequence_crdt_replace`— rename a track in place
+//// - `sequence_crdt_delete` — drop a track
 ////
 //// Every mutation returns `Result(Nil, String)`: unlike map `set`, a sequence
 //// edit can legitimately fail when an index is stale — a peer may have deleted
@@ -46,7 +46,7 @@ import lustre/event
 
 import watershed.{type Document}
 import watershed/browser
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 import watershed_lustre
 
 import playlist_lustre/component
@@ -95,7 +95,7 @@ type Msg {
   GotHandle(Document(document_schema.PlaylistDocument))
   Connected(Result(Nil, String))
   DiagnosticsTick
-  TracksChanged(sequence_kernel.SequenceEvent)
+  TracksChanged(sequence_crdt_kernel.SequenceCrdtEvent)
   Playlist(component.Msg)
   ReconnectClicked
 }
@@ -235,7 +235,7 @@ fn trace_tracks(model: Model) -> #(Model, Effect(Msg)) {
         Some(sequence) -> #(
           Model(..model, traced: True)
             |> add_diagnostic("tracks sequence ready"),
-          watershed_lustre.subscribe_sequence(sequence, TracksChanged),
+          watershed_lustre.subscribe_sequence_crdt(sequence, TracksChanged),
         )
         None -> #(model, effect.none())
       }
@@ -252,9 +252,9 @@ fn add_diagnostic(model: Model, line: String) -> Model {
   )
 }
 
-fn event_line(event: sequence_kernel.SequenceEvent) -> String {
+fn event_line(event: sequence_crdt_kernel.SequenceCrdtEvent) -> String {
   case event {
-    sequence_kernel.SequenceChanged(values) ->
+    sequence_crdt_kernel.SequenceCrdtChanged(values) ->
       "sequenceChanged length="
       <> int.to_string(list.length(values))
       <> " ["

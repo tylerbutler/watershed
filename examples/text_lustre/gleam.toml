@@ -1,6 +1,6 @@
 name = "text_lustre"
 version = "1.0.0"
-description = "Collaborative plain-text editor (Lustre SPA) on a watershed SharedText"
+description = "Collaborative plain-text editor (Lustre SPA) on a watershed TextCrdt"
 licences = ["MIT"]
 gleam = ">= 1.7.0"
 target = "javascript"

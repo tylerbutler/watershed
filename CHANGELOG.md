@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** Rename `SharedSequence` to `SequenceCrdt` and `SharedText` to
+  `TextCrdt`. Use `sequence_crdt_*` and `text_crdt_*` for their operations.
+  The new `sequenceCrdt` and `textCrdt` channel and operation tags are not
+  compatible with old clients or saved channels.
+
 - **Breaking:** Rename `RegisterCollection` to `RegisterMap` on both targets
   and in the Lustre adapter. Use `register_map_*` for register operations.
   The new `registerMap` and `registerMapWrite` wire tags are not compatible

@@ -25,7 +25,8 @@ import watershed/persist_controller_js
 import watershed/persist_js
 @target(javascript)
 import watershed/schema.{
-  type OrMapChannel, type OrSetChannel, type SequenceChannel, type TextChannel,
+  type OrMapChannel, type OrSetChannel, type SequenceCrdtChannel,
+  type TextCrdtChannel,
 }
 @target(javascript)
 import watershed_lustre/crdt
@@ -34,7 +35,7 @@ type Channels {
   Channels(
     root: Handle(OrMapChannel),
     tags: Handle(OrSetChannel),
-    order: Handle(SequenceChannel),
+    order: Handle(SequenceCrdtChannel),
   )
 }
 
@@ -98,15 +99,15 @@ fn create_note(
   channels: Channels,
   name: String,
   body: String,
-) -> Handle(TextChannel) {
+) -> Handle(TextCrdtChannel) {
   let assert Ok(text) =
     crdt_js.create_channel(document, document_schema.text_kind())
-  let assert Ok(Nil) = crdt_js.text_append(text, body)
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text, body)
   let assert Ok(Nil) =
     crdt_js.or_map_set(channels.root, key: name, value: crdt_js.address(text))
-  let assert Ok(values) = crdt_js.sequence_values(channels.order)
+  let assert Ok(values) = crdt_js.sequence_crdt_values(channels.order)
   let assert Ok(Nil) =
-    crdt_js.sequence_insert(
+    crdt_js.sequence_crdt_insert(
       channels.order,
       index: list.length(values),
       value: json.string(name),

@@ -121,7 +121,7 @@ export const examples: Example[] = [
     group: "conflicts",
     summary:
       "A job-dispatch board whose columns are consensus queues and locks rather than collaborative card lists.",
-    structures: ["FifoWorkQueue", "TaskManager", "SharedSequence"],
+    structures: ["FifoWorkQueue", "TaskManager", "SequenceCrdt"],
     payoff:
       "One worker wins each claim, and queued work plus dispatcher ownership recover when a client dies.",
   },
@@ -141,7 +141,7 @@ export const examples: Example[] = [
     group: "composition",
     summary:
       "The finished tutorial board: a five-channel sticky-note wall with add-wins notes, conflict-free vote tallies, ordered columns, and presence.",
-    structures: ["OrMap", "SharedSequence", "Presence"],
+    structures: ["OrMap", "SequenceCrdt", "Presence"],
     payoff:
       "Concurrent notes and votes survive; a cross-channel move renders correctly even while it's half done.",
   },
@@ -171,7 +171,7 @@ export const examples: Example[] = [
     group: "composition",
     summary:
       "Four independently runnable applications mounted as typed child maps inside one document and one presence roster.",
-    structures: ["Child maps", "SharedText", "SharedSequence", "Claims", "OrMap"],
+    structures: ["Child maps", "TextCrdt", "SequenceCrdt", "Claims", "OrMap"],
     payoff:
       "Panels switch without reconnecting, stay namespace-isolated, and share document-wide services safely.",
   },
@@ -180,8 +180,8 @@ export const examples: Example[] = [
     name: "Collaborative playlist",
     group: "specialized",
     summary:
-      "A reorderable list built around SharedSequence's convergent move, replace, insert, and delete operations.",
-    structures: ["SharedSequence"],
+      "A reorderable list built around SequenceCrdt's convergent move, replace, insert, and delete operations.",
+    structures: ["SequenceCrdt"],
     payoff:
       "Concurrent moves and replacements converge while stale indices surface as rejected edits.",
   },
@@ -191,7 +191,7 @@ export const examples: Example[] = [
     group: "specialized",
     summary:
       "A grapheme-aware textarea bridge with anchors, IME handling, shared cursors, and a composable MVU component.",
-    structures: ["SharedText", "Presence"],
+    structures: ["TextCrdt", "Presence"],
     payoff:
       "Minimal text operations converge without replacing the whole document or losing the local caret.",
   },

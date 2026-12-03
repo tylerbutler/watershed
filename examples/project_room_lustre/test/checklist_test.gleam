@@ -162,11 +162,11 @@ pub fn complete_rejects_missing_and_duplicate_items_test() -> Nil {
   let assert Ok(#(running, [])) = checklist.add(running)
   let assert [item] = checklist.items(running)
   let assert Ok(handle) = watershed.get(subtree, "items")
-  let assert Ok(sequence) = watershed.resolve_sequence(document, handle)
-  let assert [encoded] = watershed.sequence_values(sequence)
-  let assert Ok(Nil) = watershed.sequence_insert(sequence, 1, encoded)
+  let assert Ok(sequence) = watershed.resolve_sequence_crdt(document, handle)
+  let assert [encoded] = watershed.sequence_crdt_values(sequence)
+  let assert Ok(Nil) = watershed.sequence_crdt_insert(sequence, 1, encoded)
   let assert Ok(Nil) =
-    watershed.sequence_insert(
+    watershed.sequence_crdt_insert(
       sequence,
       2,
       json.object([
@@ -184,7 +184,7 @@ pub fn complete_rejects_missing_and_duplicate_items_test() -> Nil {
   |> result.is_error
   |> should.be_true
   let assert Ok(#(_, [])) = checklist.remove(running, item.id)
-  watershed.sequence_values(sequence)
+  watershed.sequence_crdt_values(sequence)
   |> should.equal([
     json.object([
       #("version", json.int(2)),

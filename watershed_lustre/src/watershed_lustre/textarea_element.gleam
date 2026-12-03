@@ -12,7 +12,7 @@
 ////
 //// ## Passing the channel
 ////
-//// A `SharedText` value is a live handle that closes over the running client.
+//// A `TextCrdt` value is a live handle that closes over the running client.
 //// Nothing can serialize it, so it cannot travel as an attribute. It crosses
 //// as a **property** instead, and a property carries any JavaScript value:
 ////
@@ -21,7 +21,7 @@
 ////
 //// register();                                   // once, before creating any
 //// const editor = document.createElement("watershed-textarea");
-//// editor.channel = text;                        // the live SharedText handle
+//// editor.channel = text;                        // the live TextCrdt handle
 //// document.body.append(editor);
 //// ```
 ////
@@ -33,13 +33,13 @@
 ////
 //// This is the one place at which the opaque handle passes through an untyped
 //// seam. The property decoder checks that the value has the shape of a
-//// `SharedText` value, which is a string `address` and a `runtime`. Only then
+//// `TextCrdt` value, which is a string `address` and a `runtime`. Only then
 //// does it perform the one coercion. It ignores an invalid value that a host
 //// assigns to `.channel`, and the component does not crash.
 ////
 //// To assign the same handle again does nothing. To assign a *different*
 //// handle binds the element to the new channel. The component cannot cancel
-//// the subscription of the old channel, because `subscribe_text` has no
+//// the subscription of the old channel, because `subscribe_text_crdt` has no
 //// unsubscribe function. But an event from that subscription only takes a new
 //// snapshot of the current channel, so the leak is idle and not incorrect.
 ////
@@ -113,7 +113,7 @@ import lustre/element.{type Element}
 import lustre/element/html
 import lustre/event
 
-import watershed.{type SharedText}
+import watershed.{type TextCrdt}
 
 import watershed_lustre/textarea
 
@@ -134,7 +134,7 @@ pub fn register() -> Result(Nil, lustre.Error) {
 /// other attribute goes on the *host* element. To style the inner textarea, use
 /// the `rows`, `cols`, and `placeholder` attributes, or `::part(textarea)`.
 pub fn element(
-  channel channel: SharedText,
+  channel channel: TextCrdt,
   attributes attributes: List(Attribute(msg)),
 ) -> Element(msg) {
   element.element(name, [channel_property(channel), ..attributes], [])
@@ -143,8 +143,8 @@ pub fn element(
 /// The `channel` property as a typed attribute, for a host that renders the tag
 /// itself. This is the one unsafe seam of the module. The live handle passes
 /// through as a property value, and the other side checks its shape first.
-pub fn channel_property(channel: SharedText) -> Attribute(msg) {
-  attribute.property("channel", shared_text_to_json(channel))
+pub fn channel_property(channel: TextCrdt) -> Attribute(msg) {
+  attribute.property("channel", text_crdt_to_json(channel))
 }
 
 /// One peer cursor, in the wire shape of the `peers` property. `id` must be
@@ -198,7 +198,7 @@ type Model {
 }
 
 type Msg {
-  ChannelReceived(SharedText)
+  ChannelReceived(TextCrdt)
   PeersReceived(List(textarea.Peer))
   RowsChanged(Option(Int))
   ColumnsChanged(Option(Int))
@@ -395,13 +395,13 @@ fn passthrough(model: Model) -> List(Attribute(msg)) {
   }
 }
 
-type SharedTextProperty {
-  SharedTextProperty(value: Dynamic)
+type TextCrdtProperty {
+  TextCrdtProperty(value: Dynamic)
 }
 
 // ── Property decoding ────────────────────────────────────────────────────────
 
-/// Accept a live `SharedText` value from the `channel` property. The decoder
+/// Accept a live `TextCrdt` value from the `channel` property. The decoder
 /// checks the shape before the coercion: a handle carries its channel
 /// `address` and the `runtime` that it is bound to. A value without those two
 /// fields decodes to nothing, and the component ignores the assignment. That
@@ -411,8 +411,8 @@ fn channel_decoder() -> Decoder(Msg) {
   use _address <- decode.field("address", decode.string)
   use _runtime <- decode.field("runtime", decode.dynamic)
   use handle <- decode.then(decode.dynamic)
-  let property = SharedTextProperty(handle)
-  decode.success(ChannelReceived(shared_text_property_to_shared_text(property)))
+  let property = TextCrdtProperty(handle)
+  decode.success(ChannelReceived(text_crdt_from_property(property)))
 }
 
 fn peers_decoder() -> Decoder(Msg) {
@@ -429,9 +429,9 @@ fn peers_decoder() -> Decoder(Msg) {
 // The two halves of the module's one unsafe seam, kept adjacent so it is
 // auditable in a single screen: a handle leaves the typed world as a property
 // value here, and re-enters it — shape-checked by `channel_decoder` and wrapped
-// in `SharedTextProperty` — there.
+// in `TextCrdtProperty` — there.
 @external(javascript, "./textarea_element_ffi.mjs", "identity")
-fn shared_text_to_json(channel: SharedText) -> Json
+fn text_crdt_to_json(channel: TextCrdt) -> Json
 
-@external(javascript, "./textarea_element_ffi.mjs", "sharedTextPropertyToSharedText")
-fn shared_text_property_to_shared_text(value: SharedTextProperty) -> SharedText
+@external(javascript, "./textarea_element_ffi.mjs", "textCrdtFromProperty")
+fn text_crdt_from_property(value: TextCrdtProperty) -> TextCrdt

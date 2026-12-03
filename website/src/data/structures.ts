@@ -338,9 +338,9 @@ const registers: Structure[] = [
 
 const sequences: Structure[] = [
   {
-    id: "sequence",
-    name: "SharedSequence",
-    module: "sequence_kernel",
+    id: "sequence-crdt",
+    name: "SequenceCrdt",
+    module: "sequence_crdt_kernel",
     kind: "CRDT",
     onHomepage: true,
     demoHref: "/sequence",
@@ -351,20 +351,20 @@ const sequences: Structure[] = [
       "your edit shows immediately in magenta; items slide when the sequenced order lands",
     summary: "the sequenced list reloads intact; pending edits replay on top",
     how: [
-      "A shared sequence holds an ordered list of JSON values. You address an edit by index (insert at 2, move 4 to 1), but the index only records intent. Underneath, every item has a stable identity, and the CRDT delta that ships is expressed against identities, not positions. Two replicas can therefore edit the same region concurrently and still converge: a move follows the item it named rather than whatever later occupies its slot, and two inserts at one position both survive in a deterministic order.",
+      "SequenceCrdt is a sequence CRDT that uses YATA-style left and right origins: an insert records the gap by the IDs of its neighbors, not by an index. You still address an edit by index (insert at 2, move 4 to 1), but the index only records intent. A move follows the item it named rather than whatever later occupies its slot, and two inserts at one position both survive in a deterministic order.",
       "The lattice merge is duplicate- and order-tolerant: a delta delivered twice, or after its neighbors, is absorbed without disturbing the list. Local edits apply optimistically and ride the sequenced stream as deltas; if the server rejects one, it rolls back and the remaining pending edits replay over the sequenced base.",
       "Replace is composed rather than native: it deletes the visible item and inserts the replacement at the same position as one collaborative operation (one pending entry, one wire op, one event). The identity-CRDT design and wire format are Watershed's own.",
     ],
     useCases: [
       "Shared itineraries, checklists, and ordered plans edited by many hands",
       "Reorderable collections (playlists, priority queues, kanban lanes) where a move must not clobber a concurrent edit",
-      "The ordered substrate beneath SharedText, the collaborative plain-text DDS built on the same identity lattice",
+      "The ordered substrate beneath TextCrdt, the collaborative plain-text DDS built on the same identity lattice",
     ],
   },
   {
-    id: "text",
-    name: "SharedText",
-    module: "text_kernel",
+    id: "text-crdt",
+    name: "TextCrdt",
+    module: "text_crdt_kernel",
     kind: "CRDT",
     onHomepage: false,
     demoHref: "/text",
@@ -378,7 +378,7 @@ const sequences: Structure[] = [
       "A shared text holds an ordered run of graphemes (user-perceived characters). You address an edit by grapheme index (insert at 6, delete 3..7, replace 0..5), but the index only records intent against your current view. Underneath, every grapheme has a stable identity, and the CRDT delta that ships is expressed against those identities. Two typists can therefore edit the same word concurrently and still converge: an insertion lands beside the grapheme it named, and two insertions at one gap both survive in a deterministic order.",
       "Indexing is by grapheme, never by UTF-16 code unit. An emoji like 👨‍👩‍👧 or a combining sequence like é (e + ◌́) is one grapheme, one index, one identity. A cursor never splits a family emoji or strands a combining mark. The demo computes each edit as a single minimal grapheme span using Intl.Segmenter, so a keystroke becomes one insert, delete, or replace rather than a churn of code-unit diffs.",
       "Local edits apply optimistically and ride the sequenced stream as deltas; the visible string updates the instant you type. If the server rejects one it rolls back, and the remaining pending edits replay over the sequenced base. Replace is one collaborative operation (delete the span, insert the replacement at the same place), so it is a single pending entry, one wire op, one event, even across a range.",
-      "Anchors are stable positions that survive concurrent edits: pin one to a grapheme's identity, keep editing around it, and resolve it back to a live index later. They are the basis for shared cursors and selections that don't drift when a neighbor inserts. The delta format is Watershed's own, built on the same identity lattice as SharedSequence rather than Fluid's SharedString merge tree.",
+      "Anchors are stable positions that survive concurrent edits: pin one to a grapheme's identity, keep editing around it, and resolve it back to a live index later. They are the basis for shared cursors and selections that don't drift when a neighbor inserts. The delta format is Watershed's own, built on the same identity lattice as SequenceCrdt rather than Fluid's SharedString merge tree.",
     ],
     useCases: [
       "Collaborative notes, captions, and comment fields edited by many hands at once",
@@ -423,7 +423,7 @@ const transforms: Structure[] = [
     summary: "the document reloads to the same text, formatting, and embeds everywhere",
     how: [
       "SharedRichText runs the same single-op-in-flight client-transform protocol as json_ot, over a different algebra: a port of rich-text/quill-delta. Operations retain, insert, or delete spans of text, each optionally carrying an attribute patch (bold, color, …) or wrapping an embed (an image) instead of plain text. Positions are counted in UTF-16 code units (the same units Quill and JavaScript strings use), so the runtime and the editor never disagree about where an edit lands.",
-      "Each client keeps at most one op in flight; anything typed while it's outstanding composes into a single buffered op behind it. Remote deltas arrive already advanced into the client's optimistic view, and the runtime applies them incrementally to the editor rather than replacing the whole document. Cursor and selection positions are transformed through every local and remote edit the same way the text itself is. This is Watershed's OT-backed rich text. SharedText is the CRDT-backed plain-text counterpart: it indexes graphemes by stable identity and converges by merge instead of transform.",
+      "Each client keeps at most one op in flight; anything typed while it's outstanding composes into a single buffered op behind it. Remote deltas arrive already advanced into the client's optimistic view, and the runtime applies them incrementally to the editor rather than replacing the whole document. Cursor and selection positions are transformed through every local and remote edit the same way the text itself is. This is Watershed's OT-backed rich text. TextCrdt is the CRDT-backed plain-text counterpart: it indexes graphemes by stable identity and converges by merge instead of transform.",
     ],
     useCases: [
       "Collaborative rich-text editors (Quill, and anything built on the quill-delta/rich-text algebra)",
@@ -584,7 +584,7 @@ export const categories: Category[] = [
     tagline: "One shared document, kept in agreement as everyone edits.",
     lede: [
       "The other families converge by rule: server order picks a winner, or a commutative merge makes order irrelevant. This family converges the other way: operational transform, where concurrent ops are rewritten to account for one another.",
-      "Both structures here share the single-op-in-flight client protocol: each client edits optimistically, a central server sequences every op, and concurrent ops are transformed past one another until every replica holds the same state. JsonOt applies it to JSON documents, SharedRichText to Quill's rich-text deltas. For plain text, see SharedText in the Sequences family, which merges by identity.",
+      "Both structures here share the single-op-in-flight client protocol: each client edits optimistically, a central server sequences every op, and concurrent ops are transformed past one another until every replica holds the same state. JsonOt applies it to JSON documents, SharedRichText to Quill's rich-text deltas. For plain text, see TextCrdt in the Sequences family, which merges by identity.",
     ],
     structures: transforms,
   },

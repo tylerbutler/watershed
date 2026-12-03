@@ -513,31 +513,31 @@ pub fn sealed_allows_version_key_test() -> Nil {
 }
 
 pub fn sequence_channel_field_test() -> Nil {
-  let items: schema.ChannelField(Player, schema.SequenceChannel) =
+  let items: schema.ChannelField(Player, schema.SequenceCrdtChannel) =
     schema.channel_field("items")
   schema.channel_field_key(items) |> expect.to_equal("items")
 }
 
-// ── TextChannel ───────────────────────────────────────────────────────────────
+// ── TextCrdtChannel ───────────────────────────────────────────────────────────────
 //
-// TextChannel is a phantom kind tag for collaborative plain-text channels.
+// TextCrdtChannel is a phantom kind tag for collaborative plain-text channels.
 // Like every ChannelField, it carries only the key at runtime; the kind
 // guides the compiler to the matching facade resolver family.
 
 pub fn text_channel_field_key_returns_key_test() -> Nil {
-  let body: schema.ChannelField(Player, schema.TextChannel) =
+  let body: schema.ChannelField(Player, schema.TextCrdtChannel) =
     schema.channel_field("body")
   schema.channel_field_key(body) |> expect.to_equal("body")
 }
 
 pub fn text_channel_kind_is_phantom_test() -> Nil {
   // The kind tag scopes a field to one resolver family at compile time:
-  // passing a TextChannel field to `resolve_sequence_field` or
+  // passing a TextCrdtChannel field to `resolve_sequence_crdt_field` or
   // `resolve_counter_field` would be a type error (pinned here as
   // documentation — it cannot be a runtime case).
-  let document: schema.ChannelField(Player, schema.TextChannel) =
+  let document: schema.ChannelField(Player, schema.TextCrdtChannel) =
     schema.channel_field("doc")
-  let items: schema.ChannelField(Player, schema.SequenceChannel) =
+  let items: schema.ChannelField(Player, schema.SequenceCrdtChannel) =
     schema.channel_field("items")
   schema.channel_field_key(document) |> expect.to_equal("doc")
   schema.channel_field_key(items) |> expect.to_equal("items")
@@ -545,13 +545,13 @@ pub fn text_channel_kind_is_phantom_test() -> Nil {
 
 pub fn text_channel_composes_with_typed_map_fields_test() -> Nil {
   // A typed map tagged `Player` can hold plain Fields *and* ChannelFields of
-  // any kind — all share the same phantom schema tag. This confirms TextChannel
+  // any kind — all share the same phantom schema tag. This confirms TextCrdtChannel
   // integrates with the full field vocabulary without special machinery.
   let name_field: schema.Field(Player, String) = name()
   let total_field: schema.Field(Player, Int) = total()
-  let bio: schema.ChannelField(Player, schema.TextChannel) =
+  let bio: schema.ChannelField(Player, schema.TextCrdtChannel) =
     schema.channel_field("bio")
-  let notes: schema.ChannelField(Player, schema.TextChannel) =
+  let notes: schema.ChannelField(Player, schema.TextCrdtChannel) =
     schema.channel_field("notes")
   schema.field_key(name_field) |> expect.to_equal("name")
   schema.field_key(total_field) |> expect.to_equal("total")
@@ -561,9 +561,9 @@ pub fn text_channel_composes_with_typed_map_fields_test() -> Nil {
 
 pub fn text_channel_composes_with_child_field_test() -> Nil {
   // A typed map can mix ChildField (nested typed map), plain Field, and
-  // ChannelField(TextChannel) — all bound to the same schema phantom.
+  // ChannelField(TextCrdtChannel) — all bound to the same schema phantom.
   let roster: schema.ChildField(Player, Player) = schema.child_field("roster")
-  let bio: schema.ChannelField(Player, schema.TextChannel) =
+  let bio: schema.ChannelField(Player, schema.TextCrdtChannel) =
     schema.channel_field("bio")
   schema.child_key(roster) |> expect.to_equal("roster")
   schema.channel_field_key(bio) |> expect.to_equal("bio")
@@ -575,7 +575,7 @@ pub fn text_channel_field_in_record_schema_test() -> Nil {
   // and no runtime error occurs when querying keys from both field kinds in
   // the same logical map shape.
   let s = schema.record1(Solo, schema.prop(name(), fn(s: Solo) { s.name }))
-  let document: schema.ChannelField(Player, schema.TextChannel) =
+  let document: schema.ChannelField(Player, schema.TextCrdtChannel) =
     schema.channel_field("doc")
   // The channel field key is accessible alongside the record schema.
   schema.channel_field_key(document) |> expect.to_equal("doc")

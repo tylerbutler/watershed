@@ -34,9 +34,9 @@ pub fn typed_resolvers_reject_existing_channels_of_the_wrong_kind_test() {
   |> expect.to_be_error()
   facade.resolve_counter(document, facade.handle_of(root))
   |> expect.to_be_error()
-  facade.resolve_sequence(document, facade.handle_of(root))
+  facade.resolve_sequence_crdt(document, facade.handle_of(root))
   |> expect.to_be_error()
-  facade.resolve_text(document, facade.handle_of(root))
+  facade.resolve_text_crdt(document, facade.handle_of(root))
   |> expect.to_be_error()
   let marker = facade.handle_of(root)
   [

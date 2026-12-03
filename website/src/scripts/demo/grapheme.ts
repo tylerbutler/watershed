@@ -1,11 +1,11 @@
-// Grapheme utilities for the SharedText demo.
+// Grapheme utilities for the TextCrdt demo.
 //
-// SharedText indexes by grapheme — a user-perceived character — never by UTF-16
+// TextCrdt indexes by grapheme — a user-perceived character — never by UTF-16
 // code unit. A `textarea`, however, only reports its value as a UTF-16 string
 // and a caret as a code-unit offset. This module bridges that gap: it segments
 // a string into graphemes and diffs two revisions into one minimal grapheme
-// edit, so a keystroke becomes a single `text_insert` / `text_delete_range` /
-// `text_replace_range` against CRDT grapheme indexes — never a raw UTF-16
+// edit, so a keystroke becomes a single `text_crdt_insert` / `text_crdt_delete_range` /
+// `text_crdt_replace_range` against CRDT grapheme indexes — never a raw UTF-16
 // offset, which would split a family emoji or strand a combining mark.
 
 // `Intl.Segmenter` is Baseline (widely available since 2024) and gives true
@@ -91,7 +91,7 @@ export function minimalGraphemeEdit(
 }
 
 // ── caret bridging (UTF-16 offset ⇆ grapheme index) ─────────────────────────
-// A `textarea` caret is a UTF-16 code-unit offset; a SharedText index is a
+// A `textarea` caret is a UTF-16 code-unit offset; a TextCrdt index is a
 // grapheme count. These convert between them so a caret survives a remote
 // reflow, and so anchors/edits are pinned at grapheme boundaries — never a raw
 // UTF-16 offset that could split a cluster.

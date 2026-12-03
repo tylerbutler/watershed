@@ -128,13 +128,13 @@ import watershed/schema.{
   type FieldError,
 }
 @target(javascript)
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 @target(javascript)
 import watershed/summary_policy
 @target(javascript)
 import watershed/task_manager_kernel
 @target(javascript)
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 @target(javascript)
 import watershed/transport_js
 @target(javascript)
@@ -254,32 +254,33 @@ pub opaque type FifoWorkQueue {
 }
 
 @target(javascript)
-pub opaque type SharedSequence {
-  SharedSequence(runtime: runtime.Runtime, address: String)
+/// An ordered sequence CRDT with YATA-style left and right origins.
+pub opaque type SequenceCrdt {
+  SequenceCrdt(runtime: runtime.Runtime, address: String)
 }
 
 @target(javascript)
-pub opaque type SharedText {
-  SharedText(runtime: runtime.Runtime, address: String)
+pub opaque type TextCrdt {
+  TextCrdt(runtime: runtime.Runtime, address: String)
 }
 
 @target(javascript)
-/// A stable position in the optimistic string of a `SharedText` value. It stays
+/// A stable position in the optimistic string of a `TextCrdt` value. It stays
 /// correct across concurrent edits and merges. The type is opaque. Construct one
-/// with `text_anchor_at`, `text_start_anchor`, or `text_end_anchor`, or decode
-/// one with `text_anchor_from_json`.
-pub type TextAnchor =
-  text_kernel.TextAnchor
+/// with `text_crdt_anchor_at`, `text_crdt_start_anchor`, or `text_crdt_end_anchor`, or decode
+/// one with `text_crdt_anchor_from_json`.
+pub type TextCrdtAnchor =
+  text_crdt_kernel.TextCrdtAnchor
 
 @target(javascript)
-/// The grapheme that a `TextAnchor` value binds to across a concurrent insert
+/// The grapheme that a `TextCrdtAnchor` value binds to across a concurrent insert
 /// at its gap. `Before` binds it to the grapheme after the gap, so an insert at
 /// the gap moves the anchor to the right. `After` binds it to the grapheme
 /// before the gap, so an insert at the gap goes after the anchor. This type is
 /// re-exported here, so a caller needs no direct dependency on
 /// `lattice_sequence` to build an anchor.
 pub type Bias =
-  text_kernel.Bias
+  text_crdt_kernel.Bias
 
 @target(javascript)
 pub const bias_before: Bias = Before
@@ -1225,46 +1226,46 @@ pub fn resolve_or_set_field(
 }
 
 @target(javascript)
-pub fn set_sequence_field(
+pub fn set_sequence_crdt_field(
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.SequenceChannel),
-  sequence: SharedSequence,
+  field: ChannelField(s, schema.SequenceCrdtChannel),
+  sequence: SequenceCrdt,
 ) -> Result(Nil, String) {
   put_channel_field(
     typed_map,
     field,
     sequence.runtime,
-    sequence_handle_of(sequence),
+    sequence_crdt_handle_of(sequence),
   )
 }
 
 @target(javascript)
-pub fn resolve_sequence_field(
+pub fn resolve_sequence_crdt_field(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.SequenceChannel),
-) -> Result(Option(SharedSequence), String) {
-  get_channel_field(document, typed_map, field, resolve_sequence)
+  field: ChannelField(s, schema.SequenceCrdtChannel),
+) -> Result(Option(SequenceCrdt), String) {
+  get_channel_field(document, typed_map, field, resolve_sequence_crdt)
 }
 
 @target(javascript)
 /// Store a handle to `text` under a typed channel field.
-pub fn set_text_field(
+pub fn set_text_crdt_field(
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.TextChannel),
-  text: SharedText,
+  field: ChannelField(s, schema.TextCrdtChannel),
+  text: TextCrdt,
 ) -> Result(Nil, String) {
-  put_channel_field(typed_map, field, text.runtime, text_handle_of(text))
+  put_channel_field(typed_map, field, text.runtime, text_crdt_handle_of(text))
 }
 
 @target(javascript)
 /// Resolve the text channel referenced by a typed channel field.
-pub fn resolve_text_field(
+pub fn resolve_text_crdt_field(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.TextChannel),
-) -> Result(Option(SharedText), String) {
-  get_channel_field(document, typed_map, field, resolve_text)
+  field: ChannelField(s, schema.TextCrdtChannel),
+) -> Result(Option(TextCrdt), String) {
+  get_channel_field(document, typed_map, field, resolve_text_crdt)
 }
 
 @target(javascript)
@@ -1782,21 +1783,21 @@ pub fn ensure_or_set(
 }
 
 @target(javascript)
-pub fn ensure_sequence(
+pub fn ensure_sequence_crdt(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.SequenceChannel),
-  done: fn(Result(SharedSequence, String)) -> Nil,
+  field: ChannelField(s, schema.SequenceCrdtChannel),
+  done: fn(Result(SequenceCrdt, String)) -> Nil,
 ) -> Nil {
   ensure_channel(
     document,
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use sequence <- result.try(create_sequence(document))
-      set_sequence_field(typed_map, field, sequence)
+      use sequence <- result.try(create_sequence_crdt(document))
+      set_sequence_crdt_field(typed_map, field, sequence)
     },
-    fn() { resolve_sequence_field(document, typed_map, field) },
+    fn() { resolve_sequence_crdt_field(document, typed_map, field) },
     done,
   )
 }
@@ -1804,21 +1805,21 @@ pub fn ensure_sequence(
 @target(javascript)
 /// Make sure that a text channel exists under `field`. If the slot is empty,
 /// the function creates one.
-pub fn ensure_text(
+pub fn ensure_text_crdt(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.TextChannel),
-  done: fn(Result(SharedText, String)) -> Nil,
+  field: ChannelField(s, schema.TextCrdtChannel),
+  done: fn(Result(TextCrdt, String)) -> Nil,
 ) -> Nil {
   ensure_channel(
     document,
     typed_map,
     schema.channel_field_key(field),
     fn() {
-      use text <- result.try(create_text(document))
-      set_text_field(typed_map, field, text)
+      use text <- result.try(create_text_crdt(document))
+      set_text_crdt_field(typed_map, field, text)
     },
-    fn() { resolve_text_field(document, typed_map, field) },
+    fn() { resolve_text_crdt_field(document, typed_map, field) },
     done,
   )
 }
@@ -2244,9 +2245,9 @@ pub fn subscribe_counter(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -2388,9 +2389,9 @@ pub fn subscribe_or_map(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -2468,9 +2469,9 @@ pub fn subscribe_or_set(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -2480,61 +2481,65 @@ pub fn subscribe_or_set(
 // ── Shared sequences ──────────────────────────────────────────────────────────
 
 @target(javascript)
-pub fn create_sequence(
+pub fn create_sequence_crdt(
   document: Document(root),
-) -> Result(SharedSequence, String) {
-  runtime.create_sequence(document.runtime)
+) -> Result(SequenceCrdt, String) {
+  runtime.create_sequence_crdt(document.runtime)
   |> result.map(fn(address) {
-    SharedSequence(runtime: document.runtime, address: address)
+    SequenceCrdt(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
-pub fn sequence_handle_of(sequence: SharedSequence) -> Json {
+pub fn sequence_crdt_handle_of(sequence: SequenceCrdt) -> Json {
   handle.encode_handle(sequence.address)
 }
 
 @target(javascript)
-pub fn resolve_sequence(
+pub fn resolve_sequence_crdt(
   document: Document(root),
   value: Json,
-) -> Result(SharedSequence, String) {
-  runtime.resolve_typed_handle(document.runtime, value, channel.SequenceChannel)
+) -> Result(SequenceCrdt, String) {
+  runtime.resolve_typed_handle(
+    document.runtime,
+    value,
+    channel.SequenceCrdtChannel,
+  )
   |> result.map(fn(address) {
-    SharedSequence(runtime: document.runtime, address: address)
+    SequenceCrdt(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
 /// Insert `value` at `index`, counted from zero, in the range `0` to the length
 /// of the sequence.
-pub fn sequence_insert(
-  sequence: SharedSequence,
+pub fn sequence_crdt_insert(
+  sequence: SequenceCrdt,
   index: Int,
   value: Json,
 ) -> Result(Nil, String) {
-  runtime.sequence_insert(sequence.runtime, sequence.address, index, value)
+  runtime.sequence_crdt_insert(sequence.runtime, sequence.address, index, value)
 }
 
 @target(javascript)
 /// Delete the value at `index`, counted from zero, in the range `0` to
 /// `length - 1`.
-pub fn sequence_delete(
-  sequence: SharedSequence,
+pub fn sequence_crdt_delete(
+  sequence: SequenceCrdt,
   index: Int,
 ) -> Result(Nil, String) {
-  runtime.sequence_delete(sequence.runtime, sequence.address, index)
+  runtime.sequence_crdt_delete(sequence.runtime, sequence.address, index)
 }
 
 @target(javascript)
 /// Move a value between two indexes, counted from zero. The function reads the
 /// destination index after it removes the value from the source index.
-pub fn sequence_move(
-  sequence: SharedSequence,
+pub fn sequence_crdt_move(
+  sequence: SequenceCrdt,
   from_index: Int,
   to_index: Int,
 ) -> Result(Nil, String) {
-  runtime.sequence_move(
+  runtime.sequence_crdt_move(
     sequence.runtime,
     sequence.address,
     from_index,
@@ -2545,33 +2550,38 @@ pub fn sequence_move(
 @target(javascript)
 /// Replace the value at `index`, counted from zero, as one collaborative
 /// operation.
-pub fn sequence_replace(
-  sequence: SharedSequence,
+pub fn sequence_crdt_replace(
+  sequence: SequenceCrdt,
   index: Int,
   value: Json,
 ) -> Result(Nil, String) {
-  runtime.sequence_replace(sequence.runtime, sequence.address, index, value)
+  runtime.sequence_crdt_replace(
+    sequence.runtime,
+    sequence.address,
+    index,
+    value,
+  )
 }
 
 @target(javascript)
-pub fn sequence_values(sequence: SharedSequence) -> List(Json) {
-  runtime.sequence_values(sequence.runtime, sequence.address)
+pub fn sequence_crdt_values(sequence: SequenceCrdt) -> List(Json) {
+  runtime.sequence_crdt_values(sequence.runtime, sequence.address)
 }
 
 @target(javascript)
-pub fn sequence_length(sequence: SharedSequence) -> Int {
-  runtime.sequence_length(sequence.runtime, sequence.address)
+pub fn sequence_crdt_length(sequence: SequenceCrdt) -> Int {
+  runtime.sequence_crdt_length(sequence.runtime, sequence.address)
 }
 
 @target(javascript)
-pub fn subscribe_sequence(
-  sequence: SharedSequence,
-  handler: fn(sequence_kernel.SequenceEvent) -> Nil,
+pub fn subscribe_sequence_crdt(
+  sequence: SequenceCrdt,
+  handler: fn(sequence_crdt_kernel.SequenceCrdtEvent) -> Nil,
 ) -> SubscriptionToken {
   use event <- subscribe_narrowed(sequence.runtime, sequence.address, handler)
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
-    channel.SequenceEvent(inner) -> Some(inner)
+    channel.SequenceCrdtEvent(inner) -> Some(inner)
     channel.MapEvent(_)
     | channel.CounterEvent(_)
     | channel.PnCounterEvent(_)
@@ -2589,7 +2599,7 @@ pub fn subscribe_sequence(
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -2599,159 +2609,159 @@ pub fn subscribe_sequence(
 // ── Shared text ───────────────────────────────────────────────────────────────
 
 @target(javascript)
-pub fn create_text(document: Document(root)) -> Result(SharedText, String) {
-  runtime.create_text(document.runtime)
+pub fn create_text_crdt(document: Document(root)) -> Result(TextCrdt, String) {
+  runtime.create_text_crdt(document.runtime)
   |> result.map(fn(address) {
-    SharedText(runtime: document.runtime, address: address)
+    TextCrdt(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
-pub fn text_handle_of(text: SharedText) -> Json {
+pub fn text_crdt_handle_of(text: TextCrdt) -> Json {
   handle.encode_handle(text.address)
 }
 
 @target(javascript)
-pub fn resolve_text(
+pub fn resolve_text_crdt(
   document: Document(root),
   value: Json,
-) -> Result(SharedText, String) {
-  runtime.resolve_typed_handle(document.runtime, value, channel.TextChannel)
+) -> Result(TextCrdt, String) {
+  runtime.resolve_typed_handle(document.runtime, value, channel.TextCrdtChannel)
   |> result.map(fn(address) {
-    SharedText(runtime: document.runtime, address: address)
+    TextCrdt(runtime: document.runtime, address: address)
   })
 }
 
 @target(javascript)
 /// Insert `value` at the optimistic grapheme `index`, in the range `0` to the
 /// length of the text. An empty `value` at a valid index changes nothing.
-pub fn text_insert(
-  text: SharedText,
+pub fn text_crdt_insert(
+  text: TextCrdt,
   index: Int,
   value: String,
 ) -> Result(Nil, String) {
-  runtime.text_insert(text.runtime, text.address, index, value)
+  runtime.text_crdt_insert(text.runtime, text.address, index, value)
 }
 
 @target(javascript)
 /// Delete the graphemes in `[start, end)`. An empty range with valid bounds
 /// changes nothing.
-pub fn text_delete_range(
-  text: SharedText,
+pub fn text_crdt_delete_range(
+  text: TextCrdt,
   start: Int,
   end: Int,
 ) -> Result(Nil, String) {
-  runtime.text_delete_range(text.runtime, text.address, start, end)
+  runtime.text_crdt_delete_range(text.runtime, text.address, start, end)
 }
 
 @target(javascript)
 /// Replace the graphemes in `[start, end)` with `value`, as one collaborative
 /// operation. Only an empty range that you replace with `""` changes
 /// nothing.
-pub fn text_replace_range(
-  text: SharedText,
+pub fn text_crdt_replace_range(
+  text: TextCrdt,
   start: Int,
   end: Int,
   value: String,
 ) -> Result(Nil, String) {
-  runtime.text_replace_range(text.runtime, text.address, start, end, value)
+  runtime.text_crdt_replace_range(text.runtime, text.address, start, end, value)
 }
 
 @target(javascript)
 /// Insert `value` at the end of the text. An empty `value` changes nothing.
-pub fn text_append(text: SharedText, value: String) -> Result(Nil, String) {
-  runtime.text_append(text.runtime, text.address, value)
+pub fn text_crdt_append(text: TextCrdt, value: String) -> Result(Nil, String) {
+  runtime.text_crdt_append(text.runtime, text.address, value)
 }
 
 @target(javascript)
 /// The current visible optimistic string of the text.
-pub fn text_value(text: SharedText) -> String {
-  runtime.text_value(text.runtime, text.address)
+pub fn text_crdt_value(text: TextCrdt) -> String {
+  runtime.text_crdt_value(text.runtime, text.address)
 }
 
 @target(javascript)
 /// The current optimistic grapheme count of the text.
-pub fn text_length(text: SharedText) -> Int {
-  runtime.text_length(text.runtime, text.address)
+pub fn text_crdt_length(text: TextCrdt) -> Int {
+  runtime.text_crdt_length(text.runtime, text.address)
 }
 
 @target(javascript)
 /// The graphemes in `[start, end)` of the optimistic string of the text. The
 /// result is an error string when the range `start..end` is invalid.
-pub fn text_substring(
-  text: SharedText,
+pub fn text_crdt_substring(
+  text: TextCrdt,
   start: Int,
   end: Int,
 ) -> Result(String, String) {
-  runtime.text_substring(text.runtime, text.address, start, end)
+  runtime.text_crdt_substring(text.runtime, text.address, start, end)
 }
 
 @target(javascript)
 /// Create a stable anchor at the gap before the optimistic grapheme at `index`.
 /// `bias_before` and `bias_after` set the bias. The result is an error string
 /// when the index is out of bounds.
-pub fn text_anchor_at(
-  text: SharedText,
+pub fn text_crdt_anchor_at(
+  text: TextCrdt,
   index: Int,
   bias: Bias,
-) -> Result(TextAnchor, String) {
-  runtime.text_anchor_at(text.runtime, text.address, index, bias)
+) -> Result(TextCrdtAnchor, String) {
+  runtime.text_crdt_anchor_at(text.runtime, text.address, index, bias)
 }
 
 @target(javascript)
 /// Resolve an anchor to a current optimistic grapheme index. The result is an
 /// error string when the anchor target is stale or unknown.
-pub fn text_resolve_anchor(
-  text: SharedText,
-  anchor: TextAnchor,
+pub fn text_crdt_resolve_anchor(
+  text: TextCrdt,
+  anchor: TextCrdtAnchor,
 ) -> Result(Int, String) {
-  runtime.text_resolve_anchor(text.runtime, text.address, anchor)
+  runtime.text_crdt_resolve_anchor(text.runtime, text.address, anchor)
 }
 
 @target(javascript)
 /// An anchor at the start of the text. It always resolves to 0. The function is
-/// pure. It needs no `SharedText` value, because the anchor carries no document
+/// pure. It needs no `TextCrdt` value, because the anchor carries no document
 /// state.
-pub fn text_start_anchor() -> TextAnchor {
-  runtime.text_start_anchor()
+pub fn text_crdt_start_anchor() -> TextCrdtAnchor {
+  runtime.text_crdt_start_anchor()
 }
 
 @target(javascript)
 /// An anchor at the end of the text. It always resolves to the current grapheme
 /// count, and it moves as the text becomes longer. The function is pure, the
-/// same as `text_start_anchor`.
-pub fn text_end_anchor() -> TextAnchor {
-  runtime.text_end_anchor()
+/// same as `text_crdt_start_anchor`.
+pub fn text_crdt_end_anchor() -> TextCrdtAnchor {
+  runtime.text_crdt_end_anchor()
 }
 
 @target(javascript)
 /// Encode an anchor as a self-describing JSON value, for example to send it
 /// through presence for a shared cursor.
-pub fn text_anchor_to_json(anchor: TextAnchor) -> Json {
-  runtime.text_anchor_to_json(anchor)
+pub fn text_crdt_anchor_to_json(anchor: TextCrdtAnchor) -> Json {
+  runtime.text_crdt_anchor_to_json(anchor)
 }
 
 @target(javascript)
-/// Decode an anchor from a JSON string that `text_anchor_to_json` produced. The
+/// Decode an anchor from a JSON string that `text_crdt_anchor_to_json` produced. The
 /// result is an error string for malformed JSON.
-pub fn text_anchor_from_json(
+pub fn text_crdt_anchor_from_json(
   json_string: String,
-) -> Result(TextAnchor, String) {
-  runtime.text_anchor_from_json(json_string)
+) -> Result(TextCrdtAnchor, String) {
+  runtime.text_crdt_anchor_from_json(json_string)
 }
 
 @target(javascript)
 /// Register a callback for every local change and remote change to this text
-/// channel. The handler receives a `text_kernel.TextEvent` value, and it
+/// channel. The handler receives a `text_crdt_kernel.TextCrdtEvent` value, and it
 /// receives no other kind of event.
-pub fn subscribe_text(
-  text: SharedText,
-  handler: fn(text_kernel.TextEvent) -> Nil,
+pub fn subscribe_text_crdt(
+  text: TextCrdt,
+  handler: fn(text_crdt_kernel.TextCrdtEvent) -> Nil,
 ) -> SubscriptionToken {
   use event <- subscribe_narrowed(text.runtime, text.address, handler)
   case event {
     channel.LwwRegisterEvent(_) | channel.LwwMapEvent(_) -> None
-    channel.TextEvent(inner) -> Some(inner)
+    channel.TextCrdtEvent(inner) -> Some(inner)
     channel.MapEvent(_)
     | channel.CounterEvent(_)
     | channel.PnCounterEvent(_)
@@ -2768,7 +2778,7 @@ pub fn subscribe_text(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
@@ -2875,9 +2885,9 @@ pub fn subscribe_register_map(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -2962,9 +2972,9 @@ pub fn subscribe_claims(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3063,9 +3073,9 @@ pub fn subscribe_task_manager(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3149,9 +3159,9 @@ pub fn subscribe_pn_counter(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3230,9 +3240,9 @@ pub fn subscribe_g_counter(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3363,9 +3373,9 @@ pub fn subscribe_lww_map(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3453,9 +3463,9 @@ pub fn subscribe_lww_register(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3549,9 +3559,9 @@ pub fn subscribe_pact_map(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3750,9 +3760,9 @@ pub fn subscribe_fifo_work_queue(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3832,9 +3842,9 @@ pub fn subscribe_json_ot(
     | channel.PactMapEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -3921,8 +3931,8 @@ pub fn subscribe_rich_text(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
-    | channel.TextEvent(_)
+    | channel.SequenceCrdtEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -4005,9 +4015,9 @@ pub fn subscribe_g_set(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -4100,9 +4110,9 @@ pub fn subscribe_two_p_set(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -4280,9 +4290,9 @@ pub fn subscribe_directory(
     | channel.PactMapEvent(_)
     | channel.JsonOtEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -4602,9 +4612,9 @@ pub fn subscribe(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -4660,9 +4670,9 @@ fn field_change(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None
@@ -4826,9 +4836,9 @@ pub fn subscribe_mv_register(
     | channel.JsonOtEvent(_)
     | channel.DirectoryEvent(_)
     | channel.FifoWorkQueueEvent(_)
-    | channel.SequenceEvent(_)
+    | channel.SequenceCrdtEvent(_)
     | channel.RichTextEvent(_)
-    | channel.TextEvent(_)
+    | channel.TextCrdtEvent(_)
     | channel.TreeEvent(_)
     | channel.TreeCommitApplied(_, _, _, _)
     | channel.TreeCommitSettled(_, _) -> None

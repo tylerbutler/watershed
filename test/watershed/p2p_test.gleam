@@ -30,9 +30,9 @@ fn channel_cases() -> List(#(channel.ChannelType, Bool)) {
     #(channel.JsonOtChannel, False),
     #(channel.DirectoryChannel, False),
     #(channel.FifoWorkQueueChannel, False),
-    #(channel.SequenceChannel, True),
+    #(channel.SequenceCrdtChannel, True),
     #(channel.RichTextChannel, False),
-    #(channel.TextChannel, True),
+    #(channel.TextCrdtChannel, True),
   ]
 }
 
@@ -61,8 +61,8 @@ fn supported_inits() -> List(channel.ChannelInit) {
     channel.InitOrSet,
     channel.InitGSet,
     channel.InitTwoPSet,
-    channel.InitSequence,
-    channel.InitText,
+    channel.InitSequenceCrdt,
+    channel.InitTextCrdt,
   ]
 }
 
@@ -93,8 +93,8 @@ pub fn typed_root_constructors_cover_every_eligible_kind_test() -> Nil {
     p2p.or_set_root() |> p2p.kind_type,
     p2p.g_set_root() |> p2p.kind_type,
     p2p.two_p_set_root() |> p2p.kind_type,
-    p2p.sequence_root() |> p2p.kind_type,
-    p2p.text_root() |> p2p.kind_type,
+    p2p.sequence_crdt_root() |> p2p.kind_type,
+    p2p.text_crdt_root() |> p2p.kind_type,
   ]
   |> expect.to_equal([
     channel.PnCounterChannel,
@@ -109,8 +109,8 @@ pub fn typed_root_constructors_cover_every_eligible_kind_test() -> Nil {
     channel.OrSetChannel,
     channel.GSetChannel,
     channel.TwoPSetChannel,
-    channel.SequenceChannel,
-    channel.TextChannel,
+    channel.SequenceCrdtChannel,
+    channel.TextCrdtChannel,
   ])
 }
 

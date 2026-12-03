@@ -183,7 +183,7 @@ so a document's nested structure is an `effect.batch` in `init`:
 `ensure_register_map` / `ensure_claims` / `ensure_task_manager` /
 `ensure_pn_counter` / `ensure_pact_map` / `ensure_fifo_work_queue` /
 `ensure_mv_register` /
-`ensure_sequence` / `ensure_text` / `ensure_rich_text` / `ensure_json_ot` /
+`ensure_sequence_crdt` / `ensure_text_crdt` / `ensure_rich_text` / `ensure_json_ot` /
 `ensure_child`, and `ensure_field` (synchronous set-if-absent).
 
 Channel ensures may start as soon as the document handle is available: they
@@ -273,7 +273,7 @@ synchronously from inside a running `update` can never clobber it.
 
 Pure configuration (`crdt_js.config`, `with_transport_policy`,
 `with_sequencer`, `with_ice_servers`), synchronous reads (`pn_counter_value`,
-`mv_register_values`, `or_set_values`, `text_value`, …), channel registration (`create_channel`,
+`mv_register_values`, `or_set_values`, `text_crdt_value`, …), channel registration (`create_channel`,
 `root`), and diagnostics (`peer_count`, `policy`, `effective_path`, …) stay on
 `crdt_js` and are called directly: they need no scheduling, and wrapping them
 would only duplicate a pure API. The transport policy is chosen with
@@ -346,7 +346,7 @@ real browsers.
 Where the effects above wrap watershed's callbacks, these wrap a whole
 DDS↔widget bridge — the part every app would otherwise copy by hand.
 
-**`watershed_lustre/textarea`** — a `<textarea>` bound to a `SharedText`, as a
+**`watershed_lustre/textarea`** — a `<textarea>` bound to a `TextCrdt`, as a
 nested MVU triple. `init(channel)` takes the resolved channel and subscribes;
 the parent routes `Msg` through `update` and `element.map`s the `view`:
 
@@ -367,7 +367,7 @@ into `textarea.error`. Read `value` / `length` / `error` / `selection` /
 
 It also keeps the caret still. A remote edit rewrites the element's value, and
 the browser leaves the caret at a code-unit offset into a string that no longer
-exists; the component holds the selection as `TextAnchor`s instead, resolves
+exists; the component holds the selection as `TextCrdtAnchor`s instead, resolves
 them after each remote edit, and writes the caret back from
 `effect.before_paint` — after the DOM is patched, before the browser paints, so
 there is no visible jump. `selection(model)` exposes the tracked range as

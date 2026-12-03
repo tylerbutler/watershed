@@ -3,10 +3,10 @@
 //// Markdown formatting is characters in the document, so every action is a
 //// list of plain inserts against the current text and selection — no channel
 //// in sight, which is what makes these testable with no harness. The app
-//// applies each `#(index, text)` with `text_insert`, in order.
+//// applies each `#(index, text)` with `text_crdt_insert`, in order.
 ////
 //// Indices are grapheme indices throughout: `textarea.selection` hands out a
-//// half-open grapheme range, which is exactly the unit `text_insert` takes,
+//// half-open grapheme range, which is exactly the unit `text_crdt_insert` takes,
 //// so no offset conversion exists anywhere in this app.
 ////
 //// Buttons apply formatting; they do not toggle it. Pressing bold on

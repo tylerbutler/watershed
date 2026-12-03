@@ -1,4 +1,4 @@
-# watershed playlist — SharedSequence demo
+# watershed playlist — SequenceCrdt demo
 
 A collaborative, reorderable playlist as a Lustre single-page app. Where
 [`dice_lustre`](../dice_lustre) edits one key on a map and
@@ -11,7 +11,7 @@ example exists to exercise the one operation no other watershed DDS offers:
 You can fake an ordered list on a `SharedMap` by storing an index or a sort key
 per entry, and it works right up until two clients reorder concurrently — then
 you get duplicated positions, lost entries, or an order the two tabs disagree
-about. A `SharedSequence` converges: two tabs dragging the same track to
+about. A `SequenceCrdt` converges: two tabs dragging the same track to
 different places land on the *same* order, with every track still present
 exactly once.
 
@@ -28,12 +28,12 @@ All four sequence mutations, against a single channel:
 
 | UI            | Call                       | Note                                            |
 | ------------- | -------------------------- | ----------------------------------------------- |
-| **Add**       | `sequence_insert(seq, n, v)` | Appends: the insert index may equal the length (`0..length`) |
-| **↑ / ↓**     | `sequence_move(seq, i, j)` | **Destination is interpreted after removal** — down one is `to = from + 1`, up one is `to = from - 1` |
-| **Rename**    | `sequence_replace(seq, i, v)` | One watershed op composed from lattice delete + insert deltas, not a native lattice primitive |
-| **✕**         | `sequence_delete(seq, i)`  | |
+| **Add**       | `sequence_crdt_insert(seq, n, v)` | Appends: the insert index may equal the length (`0..length`) |
+| **↑ / ↓**     | `sequence_crdt_move(seq, i, j)` | **Destination is interpreted after removal** — down one is `to = from + 1`, up one is `to = from - 1` |
+| **Rename**    | `sequence_crdt_replace(seq, i, v)` | One watershed op composed from lattice delete + insert deltas, not a native lattice primitive |
+| **✕**         | `sequence_crdt_delete(seq, i)`  | |
 
-Plus `subscribe_sequence`, which delivers a `SequenceChanged` carrying the full
+Plus `subscribe_sequence_crdt`, which delivers a `SequenceCrdtChanged` carrying the full
 post-edit value list for local and remote edits alike.
 
 ### Edits return `Result`, and that matters
@@ -53,10 +53,10 @@ with one plain field and one channel field:
 
 ```text
 root ─┬─ "title"  = "watershed shared playlist"
-      └─ "tracks" = handle ──▶ SharedSequence of track objects
+      └─ "tracks" = handle ──▶ SequenceCrdt of track objects
 ```
 
-Every tab calls `watershed_lustre.ensure_sequence` unconditionally on connect;
+Every tab calls `watershed_lustre.ensure_sequence_crdt` unconditionally on connect;
 it creates and attaches a sequence only when the slot is empty, so tabs don't
 race to duplicate one.
 

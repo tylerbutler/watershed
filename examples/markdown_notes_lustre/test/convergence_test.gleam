@@ -38,7 +38,8 @@ import watershed/or_map_kernel
 import watershed/persist_js
 @target(javascript)
 import watershed/schema.{
-  type OrMapChannel, type OrSetChannel, type SequenceChannel, type TextChannel,
+  type OrMapChannel, type OrSetChannel, type SequenceCrdtChannel,
+  type TextCrdtChannel,
 }
 @target(javascript)
 import watershed/transport_js.{type Cell}
@@ -55,7 +56,7 @@ type Channels {
   Channels(
     root: Handle(OrMapChannel),
     tags: Handle(OrSetChannel),
-    order: Handle(SequenceChannel),
+    order: Handle(SequenceCrdtChannel),
   )
 }
 
@@ -191,15 +192,15 @@ fn create_note(
   document: CrdtDocument(OrMapChannel),
   channels: Channels,
   name: String,
-) -> Handle(TextChannel) {
+) -> Handle(TextCrdtChannel) {
   let assert Ok(text) =
     crdt_js.create_channel(document, document_schema.text_kind())
-  let assert Ok(Nil) = crdt_js.text_append(text, "# " <> name <> "\n")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text, "# " <> name <> "\n")
   let assert Ok(Nil) =
     crdt_js.or_map_set(channels.root, key: name, value: crdt_js.address(text))
-  let assert Ok(values) = crdt_js.sequence_values(channels.order)
+  let assert Ok(values) = crdt_js.sequence_crdt_values(channels.order)
   let assert Ok(Nil) =
-    crdt_js.sequence_insert(
+    crdt_js.sequence_crdt_insert(
       channels.order,
       index: list.length(values),
       value: json.string(name),
@@ -211,7 +212,7 @@ fn open_note(
   document: CrdtDocument(OrMapChannel),
   channels: Channels,
   name: String,
-) -> Handle(TextChannel) {
+) -> Handle(TextCrdtChannel) {
   let assert Ok(Ok(or_map_kernel.Register(address))) =
     crdt_js.or_map_value(channels.root, key: name)
   let assert Ok(text) =
@@ -223,8 +224,8 @@ fn open_note(
   text
 }
 
-fn text_value(text: Handle(TextChannel)) -> String {
-  let assert Ok(value) = crdt_js.text_value(text)
+fn text_crdt_value(text: Handle(TextCrdtChannel)) -> String {
+  let assert Ok(value) = crdt_js.text_crdt_value(text)
   value
 }
 
@@ -247,7 +248,7 @@ fn note_names(channels: Channels) -> List(String) {
 }
 
 fn order_names(channels: Channels) -> List(String) {
-  let assert Ok(values) = crdt_js.sequence_values(channels.order)
+  let assert Ok(values) = crdt_js.sequence_crdt_values(channels.order)
   values
   |> list.filter_map(fn(value) {
     json.parse(json.to_string(value), decode.string)
@@ -319,8 +320,8 @@ pub fn created_note_opens_identically_on_the_other_client_test() -> Nil {
 
   note_names(channels_b) |> should.equal(["meeting notes"])
   let text_b = open_note(beta.document, channels_b, "meeting notes")
-  text_value(text_b) |> should.equal(text_value(text_a))
-  text_value(text_b) |> should.equal("# meeting notes\n")
+  text_crdt_value(text_b) |> should.equal(text_crdt_value(text_a))
+  text_crdt_value(text_b) |> should.equal("# meeting notes\n")
 }
 
 // ── MN3: concurrent typing in one note ───────────────────────────────────────
@@ -333,12 +334,12 @@ pub fn concurrent_typing_in_one_note_converges_test() -> Nil {
   p2p_fake.settle(world)
   let text_b = open_note(beta.document, channels_b, "draft")
 
-  let assert Ok(Nil) = crdt_js.text_append(text_a, "alpha from a\n")
-  let assert Ok(Nil) = crdt_js.text_insert(text_b, 2, "shared ")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text_a, "alpha from a\n")
+  let assert Ok(Nil) = crdt_js.text_crdt_insert(text_b, 2, "shared ")
   p2p_fake.settle(world)
 
-  text_value(text_a) |> should.equal(text_value(text_b))
-  text_value(text_a) |> should.equal("# shared draft\nalpha from a\n")
+  text_crdt_value(text_a) |> should.equal(text_crdt_value(text_b))
+  text_crdt_value(text_a) |> should.equal("# shared draft\nalpha from a\n")
 }
 
 // ── MN4: race 1, toolbar vs. typing inside a word ───────────────────────────
@@ -348,20 +349,21 @@ pub fn race_one_bold_vs_concurrent_typing_inside_word_test() -> Nil {
   let #(world, alpha, beta, channels_a, channels_b) = room("mn4-race-one")
 
   let text_a = create_note(alpha.document, channels_a, "fmt")
-  let assert Ok(Nil) = crdt_js.text_append(text_a, "meet the deadline now\n")
+  let assert Ok(Nil) =
+    crdt_js.text_crdt_append(text_a, "meet the deadline now\n")
   p2p_fake.settle(world)
   let text_b = open_note(beta.document, channels_b, "fmt")
 
   let assert Ok(Nil) =
     list.try_each(
-      toolbar.edits(toolbar.Bold, text_value(text_a), #(15, 23)),
-      fn(edit) { crdt_js.text_insert(text_a, edit.0, edit.1) },
+      toolbar.edits(toolbar.Bold, text_crdt_value(text_a), #(15, 23)),
+      fn(edit) { crdt_js.text_crdt_insert(text_a, edit.0, edit.1) },
     )
-  let assert Ok(Nil) = crdt_js.text_insert(text_b, 19, "LATE")
+  let assert Ok(Nil) = crdt_js.text_crdt_insert(text_b, 19, "LATE")
   p2p_fake.settle(world)
 
-  text_value(text_a) |> should.equal(text_value(text_b))
-  text_value(text_a)
+  text_crdt_value(text_a) |> should.equal(text_crdt_value(text_b))
+  text_crdt_value(text_a)
   |> should.equal("# fmt\nmeet the **deadLATEline** now\n")
 }
 
@@ -373,22 +375,22 @@ pub fn race_two_divergent_offline_edits_reconverge_test() -> Nil {
 
   let text_a = create_note(alpha.document, channels_a, "field notes")
   let assert Ok(Nil) =
-    crdt_js.text_append(text_a, "first paragraph\n\nsecond paragraph\n")
+    crdt_js.text_crdt_append(text_a, "first paragraph\n\nsecond paragraph\n")
   p2p_fake.settle(world)
   let text_b = open_note(beta.document, channels_b, "field notes")
 
   p2p_fake.sever(world, alpha.replica, beta.replica)
   p2p_fake.settle(world)
 
-  let assert Ok(Nil) = crdt_js.text_insert(text_a, 29, " (checked)")
-  let assert Ok(Nil) = crdt_js.text_append(text_b, "\nthird, from b\n")
+  let assert Ok(Nil) = crdt_js.text_crdt_insert(text_a, 29, " (checked)")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text_b, "\nthird, from b\n")
   p2p_fake.settle(world)
 
-  text_value(text_a)
+  text_crdt_value(text_a)
   |> should.equal(
     "# field notes\nfirst paragraph (checked)\n\nsecond paragraph\n",
   )
-  text_value(text_b)
+  text_crdt_value(text_b)
   |> should.equal(
     "# field notes\nfirst paragraph\n\nsecond paragraph\n\nthird, from b\n",
   )
@@ -396,8 +398,8 @@ pub fn race_two_divergent_offline_edits_reconverge_test() -> Nil {
   p2p_fake.reconnect(world, alpha.replica, beta.replica)
   p2p_fake.settle(world)
 
-  text_value(text_a) |> should.equal(text_value(text_b))
-  text_value(text_a)
+  text_crdt_value(text_a) |> should.equal(text_crdt_value(text_b))
+  text_crdt_value(text_a)
   |> should.equal(
     "# field notes\nfirst paragraph (checked)\n\nsecond paragraph\n\nthird, from b\n",
   )
@@ -418,10 +420,10 @@ pub fn race_four_delete_while_editing_keeps_the_channel_working_test() -> Nil {
   note_names(channels_a) |> should.equal([])
   note_names(channels_b) |> should.equal([])
 
-  let assert Ok(Nil) = crdt_js.text_append(text_b, "still here\n")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text_b, "still here\n")
   p2p_fake.settle(world)
-  text_value(text_a) |> should.equal(text_value(text_b))
-  text_value(text_b) |> should.equal("# doomed\nstill here\n")
+  text_crdt_value(text_a) |> should.equal(text_crdt_value(text_b))
+  text_crdt_value(text_b) |> should.equal("# doomed\nstill here\n")
 }
 
 @target(javascript)
@@ -443,8 +445,8 @@ pub fn race_four_concurrent_reset_beats_remove_test() -> Nil {
 
   note_names(channels_a) |> should.equal(["contested"])
   note_names(channels_b) |> should.equal(["contested"])
-  text_value(open_note(alpha.document, channels_a, "contested"))
-  |> should.equal(text_value(text_a))
+  text_crdt_value(open_note(alpha.document, channels_a, "contested"))
+  |> should.equal(text_crdt_value(text_a))
 }
 
 // ── MN7: race 5, re-tag vs. untag ───────────────────────────────────────────
@@ -480,7 +482,8 @@ pub fn race_six_create_vs_reorder_converges_test() -> Nil {
   p2p_fake.settle(world)
 
   let _ = create_note(alpha.document, channels_a, "three")
-  let assert Ok(Nil) = crdt_js.sequence_move(channels_b.order, from: 0, to: 1)
+  let assert Ok(Nil) =
+    crdt_js.sequence_crdt_move(channels_b.order, from: 0, to: 1)
   p2p_fake.settle(world)
 
   order_names(channels_a) |> should.equal(order_names(channels_b))
@@ -520,8 +523,8 @@ pub fn concurrent_create_same_name_converges_on_one_handle_test() -> Nil {
 
   let text_a = open_note(alpha.document, channels_a, "shared")
   let text_b = open_note(beta.document, channels_b, "shared")
-  text_value(text_a) |> should.equal(text_value(text_b))
-  text_value(text_a) |> should.equal("# shared\n")
+  text_crdt_value(text_a) |> should.equal(text_crdt_value(text_b))
+  text_crdt_value(text_a) |> should.equal("# shared\n")
 }
 
 // ── Persistence: save, drop, load, edit, attach ─────────────────────────────
@@ -544,7 +547,7 @@ pub fn save_drop_load_edit_and_attach_converges_test() -> Nil {
   crdt_js.close(alpha.connection)
   p2p_fake.settle(world)
 
-  let assert Ok(Nil) = crdt_js.text_append(text_b, "live beta\n")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text_b, "live beta\n")
   p2p_fake.settle(world)
 
   let loaded = transport_js.new_cell(None)
@@ -560,7 +563,7 @@ pub fn save_drop_load_edit_and_attach_converges_test() -> Nil {
 
   let restored_channels = channels_of(restored)
   let restored_text = open_note(restored, restored_channels, "archive")
-  let assert Ok(Nil) = crdt_js.text_append(restored_text, "offline disk\n")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(restored_text, "offline disk\n")
   let _ =
     crdt_js.attach_with_rtc(
       restored,
@@ -570,10 +573,10 @@ pub fn save_drop_load_edit_and_attach_converges_test() -> Nil {
     )
   p2p_fake.settle(world)
 
-  text_value(restored_text) |> should.equal(text_value(text_b))
-  { string.contains(text_value(restored_text), "live beta") }
+  text_crdt_value(restored_text) |> should.equal(text_crdt_value(text_b))
+  { string.contains(text_crdt_value(restored_text), "live beta") }
   |> should.equal(True)
-  { string.contains(text_value(restored_text), "offline disk") }
+  { string.contains(text_crdt_value(restored_text), "offline disk") }
   |> should.equal(True)
   crdt_js.digest(restored) |> should.equal(crdt_js.digest(beta.document))
 }

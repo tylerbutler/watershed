@@ -40,7 +40,7 @@ pub type Item {
 pub opaque type Running {
   Running(
     config: Config,
-    items: transport_js.Cell(watershed.SharedSequence),
+    items: transport_js.Cell(watershed.SequenceCrdt),
     completed: transport_js.Cell(watershed.OrSet),
     items_subscription: transport_js.Cell(watershed.SubscriptionToken),
     completed_subscription: transport_js.Cell(watershed.SubscriptionToken),
@@ -50,7 +50,10 @@ pub opaque type Running {
   )
 }
 
-fn items_field() -> schema.ChannelField(ChecklistSchema, schema.SequenceChannel) {
+fn items_field() -> schema.ChannelField(
+  ChecklistSchema,
+  schema.SequenceCrdtChannel,
+) {
   schema.channel_field("items")
 }
 
@@ -95,9 +98,9 @@ pub fn initialize(
 ) -> Result(Nil, String) {
   let typed_subtree: watershed.TypedMap(ChecklistSchema) =
     watershed.typed(subtree)
-  use items <- result.try(watershed.create_sequence(document))
+  use items <- result.try(watershed.create_sequence_crdt(document))
   use completed <- result.try(watershed.create_or_set(document))
-  use _ <- result.try(watershed.set_sequence_field(
+  use _ <- result.try(watershed.set_sequence_crdt_field(
     typed_subtree,
     items_field(),
     items,
@@ -119,58 +122,70 @@ pub fn start(
 ) -> Nil {
   let typed_subtree: watershed.TypedMap(ChecklistSchema) =
     watershed.typed(subtree)
-  watershed.ensure_sequence(document, typed_subtree, items_field(), fn(items) {
-    case items {
-      Error(reason) ->
-        done(Error("checklist items bootstrap failed: " <> reason))
-      Ok(items) ->
-        watershed.ensure_or_set(
-          document,
-          typed_subtree,
-          completed_field(),
-          fn(completed) {
-            case completed {
-              Error(reason) ->
-                done(Error("checklist completion bootstrap failed: " <> reason))
-              Ok(completed) -> {
-                let items_cell = transport_js.new_cell(items)
-                let completed_cell = transport_js.new_cell(completed)
-                let items_subscription =
-                  transport_js.new_cell(
-                    watershed.subscribe_sequence(items, fn(_) { invalidate() }),
-                  )
-                let completed_subscription =
-                  transport_js.new_cell(
-                    watershed.subscribe_or_set(completed, fn(_) { invalidate() }),
-                  )
-                let running_cell = transport_js.new_cell(None)
-                let subtree_subscription =
-                  watershed.subscribe(subtree, fn(_) {
-                    case transport_js.get_cell(running_cell) {
-                      Some(running) -> rebind(document, typed_subtree, running)
-                      None -> Nil
-                    }
-                  })
-                let running =
-                  Running(
-                    config:,
-                    items: items_cell,
-                    completed: completed_cell,
-                    items_subscription:,
-                    completed_subscription:,
-                    subtree_subscription:,
-                    draft: transport_js.new_cell(""),
-                    invalidate:,
-                  )
-                transport_js.set_cell(running_cell, Some(running))
-                rebind(document, typed_subtree, running)
-                done(Ok(running))
+  watershed.ensure_sequence_crdt(
+    document,
+    typed_subtree,
+    items_field(),
+    fn(items) {
+      case items {
+        Error(reason) ->
+          done(Error("checklist items bootstrap failed: " <> reason))
+        Ok(items) ->
+          watershed.ensure_or_set(
+            document,
+            typed_subtree,
+            completed_field(),
+            fn(completed) {
+              case completed {
+                Error(reason) ->
+                  done(Error(
+                    "checklist completion bootstrap failed: " <> reason,
+                  ))
+                Ok(completed) -> {
+                  let items_cell = transport_js.new_cell(items)
+                  let completed_cell = transport_js.new_cell(completed)
+                  let items_subscription =
+                    transport_js.new_cell(
+                      watershed.subscribe_sequence_crdt(items, fn(_) {
+                        invalidate()
+                      }),
+                    )
+                  let completed_subscription =
+                    transport_js.new_cell(
+                      watershed.subscribe_or_set(completed, fn(_) {
+                        invalidate()
+                      }),
+                    )
+                  let running_cell = transport_js.new_cell(None)
+                  let subtree_subscription =
+                    watershed.subscribe(subtree, fn(_) {
+                      case transport_js.get_cell(running_cell) {
+                        Some(running) ->
+                          rebind(document, typed_subtree, running)
+                        None -> Nil
+                      }
+                    })
+                  let running =
+                    Running(
+                      config:,
+                      items: items_cell,
+                      completed: completed_cell,
+                      items_subscription:,
+                      completed_subscription:,
+                      subtree_subscription:,
+                      draft: transport_js.new_cell(""),
+                      invalidate:,
+                    )
+                  transport_js.set_cell(running_cell, Some(running))
+                  rebind(document, typed_subtree, running)
+                  done(Ok(running))
+                }
               }
-            }
-          },
-        )
-    }
-  })
+            },
+          )
+      }
+    },
+  )
 }
 
 fn rebind(
@@ -178,11 +193,11 @@ fn rebind(
   subtree: watershed.TypedMap(ChecklistSchema),
   running: Running,
 ) -> Nil {
-  case watershed.resolve_sequence_field(document, subtree, items_field()) {
+  case watershed.resolve_sequence_crdt_field(document, subtree, items_field()) {
     Ok(Some(current)) -> {
       case
-        watershed.sequence_handle_of(current)
-        == watershed.sequence_handle_of(items_sequence(running))
+        watershed.sequence_crdt_handle_of(current)
+        == watershed.sequence_crdt_handle_of(items_sequence(running))
       {
         True -> Nil
         False -> {
@@ -192,7 +207,9 @@ fn rebind(
           transport_js.set_cell(running.items, current)
           transport_js.set_cell(
             running.items_subscription,
-            watershed.subscribe_sequence(current, fn(_) { running.invalidate() }),
+            watershed.subscribe_sequence_crdt(current, fn(_) {
+              running.invalidate()
+            }),
           )
           running.invalidate()
         }
@@ -229,7 +246,7 @@ pub fn config(running: Running) -> Config {
 }
 
 pub fn items(running: Running) -> List(Item) {
-  watershed.sequence_values(items_sequence(running))
+  watershed.sequence_crdt_values(items_sequence(running))
   |> list.filter_map(decode_item)
   |> unique_items([], [])
 }
@@ -269,9 +286,9 @@ pub fn add_label(
     "" -> Error("checklist item label must not be empty")
     _ -> {
       let item = Item(id: id.uuid_v4(), label:)
-      use _ <- result.try(watershed.sequence_insert(
+      use _ <- result.try(watershed.sequence_crdt_insert(
         items_sequence(running),
-        watershed.sequence_length(items_sequence(running)),
+        watershed.sequence_crdt_length(items_sequence(running)),
         encode_item(item),
       ))
       running.invalidate()
@@ -293,11 +310,11 @@ pub fn rename(
         find_item_index(running, item_id)
         |> result.map_error(fn(_) { "checklist item does not exist" }),
       )
-      use _ <- result.try(watershed.sequence_delete(
+      use _ <- result.try(watershed.sequence_crdt_delete(
         items_sequence(running),
         index,
       ))
-      use _ <- result.try(watershed.sequence_insert(
+      use _ <- result.try(watershed.sequence_crdt_insert(
         items_sequence(running),
         index,
         encode_item(Item(..item, label: label)),
@@ -348,7 +365,7 @@ pub fn stop(running: Running) -> Result(Nil, String) {
   Ok(Nil)
 }
 
-fn items_sequence(running: Running) -> watershed.SharedSequence {
+fn items_sequence(running: Running) -> watershed.SequenceCrdt {
   transport_js.get_cell(running.items)
 }
 
@@ -364,7 +381,7 @@ fn find_item_index(
   running: Running,
   item_id: String,
 ) -> Result(#(Int, Item), Nil) {
-  watershed.sequence_values(items_sequence(running))
+  watershed.sequence_crdt_values(items_sequence(running))
   |> list.index_fold(Error(Nil), fn(found, value, index) {
     case found, decode_item(value) {
       Ok(_), _ -> found
@@ -375,7 +392,7 @@ fn find_item_index(
 }
 
 fn matching_indexes(running: Running, item_id: String) -> List(Int) {
-  watershed.sequence_values(items_sequence(running))
+  watershed.sequence_crdt_values(items_sequence(running))
   |> list.index_fold([], fn(indexes, value, index) {
     case decode_item(value) {
       Ok(item) if item.id == item_id -> [index, ..indexes]
@@ -385,13 +402,13 @@ fn matching_indexes(running: Running, item_id: String) -> List(Int) {
 }
 
 fn delete_indexes(
-  sequence: watershed.SharedSequence,
+  sequence: watershed.SequenceCrdt,
   indexes: List(Int),
 ) -> Result(Nil, String) {
   case indexes {
     [] -> Ok(Nil)
     [index, ..rest] -> {
-      use _ <- result.try(watershed.sequence_delete(sequence, index))
+      use _ <- result.try(watershed.sequence_crdt_delete(sequence, index))
       delete_indexes(sequence, rest)
     }
   }

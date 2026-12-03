@@ -37,8 +37,8 @@ pub fn metadata_round_trips_with_and_without_activity_test() -> Nil {
 
 fn start_cursor() -> textarea.Cursor {
   let anchor =
-    watershed.text_start_anchor()
-    |> watershed.text_anchor_to_json
+    watershed.text_crdt_start_anchor()
+    |> watershed.text_crdt_anchor_to_json
     |> json.to_string
     |> json.string
   let encoded = json.object([#("start", anchor), #("end", anchor)])

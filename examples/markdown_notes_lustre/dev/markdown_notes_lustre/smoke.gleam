@@ -19,7 +19,8 @@ import watershed/or_map_kernel
 import watershed/persist_js
 @target(javascript)
 import watershed/schema.{
-  type OrMapChannel, type OrSetChannel, type SequenceChannel, type TextChannel,
+  type OrMapChannel, type OrSetChannel, type SequenceCrdtChannel,
+  type TextCrdtChannel,
 }
 @target(javascript)
 import watershed/transport_js.{type Cell}
@@ -48,7 +49,7 @@ type Channels {
   Channels(
     root: Handle(OrMapChannel),
     tags: Handle(OrSetChannel),
-    order: Handle(SequenceChannel),
+    order: Handle(SequenceCrdtChannel),
   )
 }
 
@@ -82,12 +83,12 @@ pub fn main() -> Nil {
   log("  severing peers and editing both sides")
   p2p_fake.sever(world, alpha.replica, beta.replica)
   p2p_fake.settle(world)
-  let assert Ok(Nil) = crdt_js.text_insert(text_a, 29, " (checked)")
-  let assert Ok(Nil) = crdt_js.text_append(text_b, "\nthird, from b\n")
+  let assert Ok(Nil) = crdt_js.text_crdt_insert(text_a, 29, " (checked)")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text_b, "\nthird, from b\n")
   p2p_fake.settle(world)
 
-  let assert Ok(alpha_offline) = crdt_js.text_value(text_a)
-  let assert Ok(beta_offline) = crdt_js.text_value(text_b)
+  let assert Ok(alpha_offline) = crdt_js.text_crdt_value(text_a)
+  let assert Ok(beta_offline) = crdt_js.text_crdt_value(text_b)
   case alpha_offline == beta_offline {
     True -> fail("partitioned peers should diverge before reconnect")
     False -> Nil
@@ -97,7 +98,7 @@ pub fn main() -> Nil {
   p2p_fake.reconnect(world, alpha.replica, beta.replica)
   p2p_fake.settle(world)
   assert_text_equal(text_a, text_b, "reconnect convergence")
-  let assert Ok(converged) = crdt_js.text_value(text_a)
+  let assert Ok(converged) = crdt_js.text_crdt_value(text_a)
   assert_contains(converged, "(checked)", "A offline edit survived")
   assert_contains(converged, "third, from b", "B offline edit survived")
 
@@ -117,7 +118,7 @@ pub fn main() -> Nil {
   crdt_js.close(alpha.connection)
   p2p_fake.settle(world)
 
-  let assert Ok(Nil) = crdt_js.text_append(text_b, "fourth, from beta\n")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(text_b, "fourth, from beta\n")
   p2p_fake.settle(world)
 
   let loaded = transport_js.new_cell(None)
@@ -131,7 +132,8 @@ pub fn main() -> Nil {
 
   let restored_channels = channels_of(restored)
   let restored_text = open_note(restored, restored_channels, note_name)
-  let assert Ok(Nil) = crdt_js.text_append(restored_text, "fifth, from disk\n")
+  let assert Ok(Nil) =
+    crdt_js.text_crdt_append(restored_text, "fifth, from disk\n")
   let _connection =
     crdt_js.attach_with_rtc(
       restored,
@@ -142,7 +144,7 @@ pub fn main() -> Nil {
   p2p_fake.settle(world)
 
   assert_text_equal(restored_text, text_b, "persistence attach convergence")
-  let assert Ok(final_text) = crdt_js.text_value(restored_text)
+  let assert Ok(final_text) = crdt_js.text_crdt_value(restored_text)
   assert_contains(final_text, "fourth, from beta", "live beta edit merged")
   assert_contains(final_text, "fifth, from disk", "disk edit merged")
   assert_digest_equal(restored, beta.document, "persistence attach digest")
@@ -260,19 +262,19 @@ fn create_note(
   document: CrdtDocument(OrMapChannel),
   channels: Channels,
   name: String,
-) -> Handle(TextChannel) {
+) -> Handle(TextCrdtChannel) {
   let assert Ok(text) =
     crdt_js.create_channel(document, document_schema.text_kind())
   let assert Ok(Nil) =
-    crdt_js.text_append(
+    crdt_js.text_crdt_append(
       text,
       "# " <> name <> "\nfirst paragraph\n\nsecond paragraph\n",
     )
   let assert Ok(Nil) =
     crdt_js.or_map_set(channels.root, key: name, value: crdt_js.address(text))
-  let assert Ok(values) = crdt_js.sequence_values(channels.order)
+  let assert Ok(values) = crdt_js.sequence_crdt_values(channels.order)
   let assert Ok(Nil) =
-    crdt_js.sequence_insert(
+    crdt_js.sequence_crdt_insert(
       channels.order,
       index: list.length(values),
       value: json.string(name),
@@ -284,7 +286,7 @@ fn open_note(
   document: CrdtDocument(OrMapChannel),
   channels: Channels,
   name: String,
-) -> Handle(TextChannel) {
+) -> Handle(TextCrdtChannel) {
   let assert Ok(Ok(or_map_kernel.Register(address))) =
     crdt_js.or_map_value(channels.root, key: name)
   let assert Ok(text) =
@@ -346,12 +348,12 @@ fn memory_storage(memory: Memory) -> persist_js.Storage {
 }
 
 fn assert_text_equal(
-  left: Handle(TextChannel),
-  right: Handle(TextChannel),
+  left: Handle(TextCrdtChannel),
+  right: Handle(TextCrdtChannel),
   label: String,
 ) -> Nil {
-  let assert Ok(left_text) = crdt_js.text_value(left)
-  let assert Ok(right_text) = crdt_js.text_value(right)
+  let assert Ok(left_text) = crdt_js.text_crdt_value(left)
+  let assert Ok(right_text) = crdt_js.text_crdt_value(right)
   case left_text == right_text {
     True -> log("  " <> label <> " ok")
     False -> fail(label <> " diverged")

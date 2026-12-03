@@ -7,7 +7,7 @@ import lattice_core/replica_id
 import lattice_text/text.{type Text}
 import qcheck
 import watershed/fuzz/kernel_fuzz.{type KernelModel, Capabilities, KernelModel}
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 
 pub type TextCommand {
   InsertCommand(index_seed: Int, value: String, delta: Option(Text))
@@ -161,15 +161,15 @@ fn operation_generator() -> qcheck.Generator(TextCommand) {
 fn command_to_kernel_operation(
   command: TextCommand,
   context: String,
-) -> text_kernel.TextOperation {
+) -> text_crdt_kernel.TextCrdtOperation {
   case command {
     InsertCommand(index, value, Some(delta)) ->
-      text_kernel.Insert(index, value, delta)
+      text_crdt_kernel.Insert(index, value, delta)
     DeleteRangeCommand(start, end, Some(delta)) ->
-      text_kernel.DeleteRange(start, end, delta)
+      text_crdt_kernel.DeleteRange(start, end, delta)
     ReplaceRangeCommand(start, end, value, Some(delta)) ->
-      text_kernel.ReplaceRange(start, end, value, delta)
-    AppendCommand(value, Some(delta)) -> text_kernel.Append(value, delta)
+      text_crdt_kernel.ReplaceRange(start, end, value, delta)
+    AppendCommand(value, Some(delta)) -> text_crdt_kernel.Append(value, delta)
     InsertCommand(_, _, None)
     | DeleteRangeCommand(_, _, None)
     | ReplaceRangeCommand(_, _, _, None)
@@ -182,28 +182,28 @@ fn command_to_kernel_operation(
 }
 
 fn submit_insert(
-  state: text_kernel.TextState,
+  state: text_crdt_kernel.TextCrdtState,
   index_seed: Int,
   value: String,
-) -> #(text_kernel.TextState, Option(TextCommand)) {
-  let index = index_seed % { text_kernel.length(state) + 1 }
+) -> #(text_crdt_kernel.TextCrdtState, Option(TextCommand)) {
+  let index = index_seed % { text_crdt_kernel.length(state) + 1 }
   let assert Ok(#(state, _events, submission)) =
-    text_kernel.insert(state, index, value)
+    text_crdt_kernel.insert(state, index, value)
   case submission {
     None -> #(state, None)
-    Some(text_kernel.Submission(operation, _message_id)) -> {
-      let assert text_kernel.Insert(index, value, delta) = operation
+    Some(text_crdt_kernel.Submission(operation, _message_id)) -> {
+      let assert text_crdt_kernel.Insert(index, value, delta) = operation
       #(state, Some(InsertCommand(index, value, Some(delta))))
     }
   }
 }
 
 fn submit(
-  state: text_kernel.TextState,
+  state: text_crdt_kernel.TextCrdtState,
   command: TextCommand,
   _meta: kernel_fuzz.SubmitMeta,
-) -> #(text_kernel.TextState, Option(TextCommand)) {
-  let length = text_kernel.length(state)
+) -> #(text_crdt_kernel.TextCrdtState, Option(TextCommand)) {
+  let length = text_crdt_kernel.length(state)
   case command {
     InsertCommand(index_seed, value, _) ->
       submit_insert(state, index_seed, value)
@@ -213,11 +213,11 @@ fn submit(
       let start = int.min(a, b)
       let end = int.max(a, b)
       let assert Ok(#(state, _events, submission)) =
-        text_kernel.delete_range(state, start, end)
+        text_crdt_kernel.delete_range(state, start, end)
       case submission {
         None -> #(state, None)
-        Some(text_kernel.Submission(operation, _message_id)) -> {
-          let assert text_kernel.DeleteRange(start, end, delta) = operation
+        Some(text_crdt_kernel.Submission(operation, _message_id)) -> {
+          let assert text_crdt_kernel.DeleteRange(start, end, delta) = operation
           #(state, Some(DeleteRangeCommand(start, end, Some(delta))))
         }
       }
@@ -230,11 +230,11 @@ fn submit(
       submit_replace(state, start, end, value)
     }
     AppendCommand(value, _) -> {
-      let #(state, _events, submission) = text_kernel.append(state, value)
+      let #(state, _events, submission) = text_crdt_kernel.append(state, value)
       case submission {
         None -> #(state, None)
-        Some(text_kernel.Submission(operation, _message_id)) -> {
-          let assert text_kernel.Append(value, delta) = operation
+        Some(text_crdt_kernel.Submission(operation, _message_id)) -> {
+          let assert text_crdt_kernel.Append(value, delta) = operation
           #(state, Some(AppendCommand(value, Some(delta))))
         }
       }
@@ -243,29 +243,30 @@ fn submit(
 }
 
 fn submit_replace(
-  state: text_kernel.TextState,
+  state: text_crdt_kernel.TextCrdtState,
   start: Int,
   end: Int,
   value: String,
-) -> #(text_kernel.TextState, Option(TextCommand)) {
+) -> #(text_crdt_kernel.TextCrdtState, Option(TextCommand)) {
   let assert Ok(#(state, _events, submission)) =
-    text_kernel.replace_range(state, start, end, value)
+    text_crdt_kernel.replace_range(state, start, end, value)
   case submission {
     None -> #(state, None)
-    Some(text_kernel.Submission(operation, _message_id)) -> {
-      let assert text_kernel.ReplaceRange(start, end, value, delta) = operation
+    Some(text_crdt_kernel.Submission(operation, _message_id)) -> {
+      let assert text_crdt_kernel.ReplaceRange(start, end, value, delta) =
+        operation
       #(state, Some(ReplaceRangeCommand(start, end, value, Some(delta))))
     }
   }
 }
 
 fn apply_remote(
-  state: text_kernel.TextState,
+  state: text_crdt_kernel.TextCrdtState,
   command: TextCommand,
   _meta: kernel_fuzz.SequencedMeta,
-) -> Result(text_kernel.TextState, String) {
+) -> Result(text_crdt_kernel.TextCrdtState, String) {
   let #(state, _events) =
-    text_kernel.apply_remote(
+    text_crdt_kernel.apply_remote(
       state,
       command_to_kernel_operation(command, "apply_remote"),
     )
@@ -273,31 +274,31 @@ fn apply_remote(
 }
 
 fn ack_local(
-  state: text_kernel.TextState,
+  state: text_crdt_kernel.TextCrdtState,
   command: TextCommand,
   _meta: kernel_fuzz.SequencedMeta,
-) -> Result(text_kernel.TextState, String) {
+) -> Result(text_crdt_kernel.TextCrdtState, String) {
   case
-    text_kernel.ack_local(
+    text_crdt_kernel.ack_local(
       state,
       command_to_kernel_operation(command, "ack_local"),
     )
   {
     Ok(state) -> Ok(state)
-    Error(text_kernel.UnexpectedAck(detail))
-    | Error(text_kernel.UnexpectedRollback(detail)) -> Error(detail)
+    Error(text_crdt_kernel.UnexpectedAck(detail))
+    | Error(text_crdt_kernel.UnexpectedRollback(detail)) -> Error(detail)
   }
 }
 
 fn rollback(
-  state: text_kernel.TextState,
+  state: text_crdt_kernel.TextCrdtState,
   command: TextCommand,
-) -> text_kernel.TextState {
+) -> text_crdt_kernel.TextCrdtState {
   case list.last(state.pending) {
     Error(_) -> state
-    Ok(text_kernel.PendingOperation(_, message_id)) ->
+    Ok(text_crdt_kernel.PendingOperation(_, message_id)) ->
       case
-        text_kernel.rollback(
+        text_crdt_kernel.rollback(
           state,
           command_to_kernel_operation(command, "rollback"),
           message_id,
@@ -310,17 +311,17 @@ fn rollback(
 }
 
 fn apply_stashed(
-  state: text_kernel.TextState,
+  state: text_crdt_kernel.TextCrdtState,
   command: TextCommand,
   meta: kernel_fuzz.SubmitMeta,
-) -> #(text_kernel.TextState, TextCommand) {
+) -> #(text_crdt_kernel.TextCrdtState, TextCommand) {
   case command {
     InsertCommand(_, _, Some(_))
     | DeleteRangeCommand(_, _, Some(_))
     | ReplaceRangeCommand(_, _, _, Some(_))
     | AppendCommand(_, Some(_)) -> {
       let #(state, _events, _operation, _message_id) =
-        text_kernel.apply_stashed_operation(
+        text_crdt_kernel.apply_stashed_operation(
           state,
           command_to_kernel_operation(command, "apply_stashed"),
         )
@@ -339,10 +340,10 @@ fn apply_stashed(
           // back to a guaranteed non-empty append rather than routing
           // nothing — `apply_stashed`'s signature always returns an operation.
           let #(state, _events, submission) =
-            text_kernel.append(state, fallback_value(1))
-          let assert Some(text_kernel.Submission(operation, _message_id)) =
+            text_crdt_kernel.append(state, fallback_value(1))
+          let assert Some(text_crdt_kernel.Submission(operation, _message_id)) =
             submission
-          let assert text_kernel.Append(value, delta) = operation
+          let assert text_crdt_kernel.Append(value, delta) = operation
           #(state, AppendCommand(value, Some(delta)))
         }
       }
@@ -350,30 +351,34 @@ fn apply_stashed(
 }
 
 fn load_from_synced(
-  state: text_kernel.TextState,
+  state: text_crdt_kernel.TextCrdtState,
   id: Int,
-) -> text_kernel.TextState {
-  let raw = json.to_string(text_kernel.summary(state))
+) -> text_crdt_kernel.TextCrdtState {
+  let raw = json.to_string(text_crdt_kernel.summary(state))
   let assert Ok(loaded) =
-    text_kernel.from_summary(
+    text_crdt_kernel.from_summary(
       raw,
       replica_id.new("client-" <> int.to_string(id)),
     )
   loaded
 }
 
-pub fn model() -> KernelModel(text_kernel.TextState, TextCommand, String) {
+pub fn model() -> KernelModel(
+  text_crdt_kernel.TextCrdtState,
+  TextCommand,
+  String,
+) {
   KernelModel(
-    name: "text",
+    name: "text_crdt",
     init: fn(id) {
-      text_kernel.new(replica_id.new("client-" <> int.to_string(id)))
+      text_crdt_kernel.new(replica_id.new("client-" <> int.to_string(id)))
     },
     submit: submit,
     apply_remote: apply_remote,
     ack_local: ack_local,
-    observe: text_kernel.value,
+    observe: text_crdt_kernel.value,
     gen_operation: operation_generator(),
-    check: Some(text_kernel.check_cache_coherence),
+    check: Some(text_crdt_kernel.check_cache_coherence),
     canonicalize: None,
     ack_preserves_view: True,
     operation_to_json: operation_to_json,

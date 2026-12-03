@@ -368,13 +368,13 @@ pub fn move_collapses_stale_layout_copy_test() -> Nil {
       workspace_field(),
     )
   let assert Ok(Some(layout)) =
-    watershed_beam.resolve_sequence_field(
+    watershed_beam.resolve_sequence_crdt_field(
       document,
       map,
       workspace.layout_field(),
     )
   let assert Ok(Nil) =
-    watershed_beam.sequence_insert(layout, 2, json.string("tasks-1"))
+    watershed_beam.sequence_crdt_insert(layout, 2, json.string("tasks-1"))
 
   workspace_beam.move_instance(store, catalog(), "tasks-1", 2)
   |> expect.to_equal(Ok(Nil))

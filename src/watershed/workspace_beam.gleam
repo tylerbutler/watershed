@@ -43,8 +43,8 @@ pub opaque type Workspace(root) {
     document: watershed_beam.Document(root),
     map: watershed_beam.TypedMap(workspace.WorkspaceSchema),
     manifest: watershed_beam.SharedMap,
-    layout: watershed_beam.SharedSequence,
-    connections: watershed_beam.SharedSequence,
+    layout: watershed_beam.SequenceCrdt,
+    connections: watershed_beam.SequenceCrdt,
   )
 }
 
@@ -91,7 +91,7 @@ fn open(
     |> require("workspace manifest is missing"),
   )
   use layout <- result.try(
-    watershed_beam.resolve_sequence_field(
+    watershed_beam.resolve_sequence_crdt_field(
       document,
       map,
       workspace.layout_field(),
@@ -99,7 +99,7 @@ fn open(
     |> require("workspace layout is missing"),
   )
   use connections <- result.try(
-    watershed_beam.resolve_sequence_field(
+    watershed_beam.resolve_sequence_crdt_field(
       document,
       map,
       workspace.connections_field(),
@@ -117,8 +117,8 @@ pub fn read(
 ) -> workspace.Snapshot {
   workspace.snapshot(
     manifest: watershed_beam.entries(store.manifest),
-    layout: watershed_beam.sequence_values(store.layout),
-    connections: watershed_beam.sequence_values(store.connections),
+    layout: watershed_beam.sequence_crdt_values(store.layout),
+    connections: watershed_beam.sequence_crdt_values(store.connections),
     catalog: catalog,
   )
 }
@@ -177,9 +177,9 @@ pub fn add_instance(
         workspace.encode_manifest(entry),
       )
       use _ <- result.try(
-        watershed_beam.sequence_insert(
+        watershed_beam.sequence_crdt_insert(
           store.layout,
-          watershed_beam.sequence_length(store.layout),
+          watershed_beam.sequence_crdt_length(store.layout),
           json.string(instance_id),
         )
         |> result.map_error(StorageError),
@@ -204,7 +204,11 @@ pub fn move_instance(
       case from_index == target_index {
         True -> Ok(Nil)
         False ->
-          watershed_beam.sequence_move(store.layout, from_index, target_index)
+          watershed_beam.sequence_crdt_move(
+            store.layout,
+            from_index,
+            target_index,
+          )
           |> result.map_error(StorageError)
       }
     }
@@ -222,9 +226,9 @@ pub fn add_connection(
     workspace.validate_connection(read(store, catalog), connection, catalog)
     |> result.map_error(ConnectionRejected),
   )
-  watershed_beam.sequence_insert(
+  watershed_beam.sequence_crdt_insert(
     store.connections,
-    watershed_beam.sequence_length(store.connections),
+    watershed_beam.sequence_crdt_length(store.connections),
     workspace.encode_connection(connection),
   )
   |> result.map_error(StorageError)
@@ -284,11 +288,11 @@ fn create(
     |> result.map_error(StorageError),
   )
   use layout <- result.try(
-    watershed_beam.create_sequence(document)
+    watershed_beam.create_sequence_crdt(document)
     |> result.map_error(StorageError),
   )
   use connections <- result.try(
-    watershed_beam.create_sequence(document)
+    watershed_beam.create_sequence_crdt(document)
     |> result.map_error(StorageError),
   )
   let map: watershed_beam.TypedMap(workspace.WorkspaceSchema) =
@@ -298,11 +302,15 @@ fn create(
     |> result.map_error(StorageError),
   )
   use _ <- result.try(
-    watershed_beam.set_sequence_field(map, workspace.layout_field(), layout)
+    watershed_beam.set_sequence_crdt_field(
+      map,
+      workspace.layout_field(),
+      layout,
+    )
     |> result.map_error(StorageError),
   )
   use _ <- result.try(
-    watershed_beam.set_sequence_field(
+    watershed_beam.set_sequence_crdt_field(
       map,
       workspace.connections_field(),
       connections,
@@ -329,11 +337,11 @@ fn require(
 
 @target(erlang)
 fn delete_indices(
-  sequence: watershed_beam.SharedSequence,
+  sequence: watershed_beam.SequenceCrdt,
   indices: List(Int),
 ) -> Result(Nil, WorkspaceError) {
   list.try_fold(indices, Nil, fn(_, index) {
-    watershed_beam.sequence_delete(sequence, index)
+    watershed_beam.sequence_crdt_delete(sequence, index)
     |> result.map_error(StorageError)
   })
 }

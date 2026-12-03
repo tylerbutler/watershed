@@ -9,7 +9,7 @@ import {
 declare const state: pactMap.PactMapState;
 declare const setResult: ReturnType<typeof pactMap.set>;
 declare const deleteResult: ReturnType<typeof pactMap.delete$>;
-declare const textResult: ReturnType<typeof watershed.create_text>;
+declare const textResult: ReturnType<typeof watershed.create_text_crdt>;
 declare const option: Option$<string>;
 
 const acceptedResult = pactMap.get_with_details(state, "datum-grid");
@@ -19,7 +19,7 @@ const accepted: pactMap.Accepted$ | null = resultValue(acceptedResult);
 resultValue(pendingResult);
 resultValue(setResult);
 resultValue(deleteResult);
-const text: watershed.SharedText$ | null = resultValue(textResult);
+const text: watershed.TextCrdt$ | null = resultValue(textResult);
 const value: string | null = optionValue(option);
 
 void accepted;

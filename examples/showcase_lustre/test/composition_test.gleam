@@ -181,15 +181,15 @@ pub fn playlist_converges_inside_its_child_map_test() -> Nil {
   let #(tracks_a, tracks_b) = playlist_channels(sluice, document_a, document_b)
 
   let assert Ok(_) =
-    watershed.sequence_insert(tracks_a, 0, json.string("first"))
+    watershed.sequence_crdt_insert(tracks_a, 0, json.string("first"))
   let assert Ok(_) =
-    watershed.sequence_insert(tracks_b, 0, json.string("second"))
+    watershed.sequence_crdt_insert(tracks_b, 0, json.string("second"))
   sluice_js.settle(sluice)
 
-  watershed.sequence_values(tracks_a)
+  watershed.sequence_crdt_values(tracks_a)
   |> list.map(json.to_string)
   |> should.equal(
-    watershed.sequence_values(tracks_b) |> list.map(json.to_string),
+    watershed.sequence_crdt_values(tracks_b) |> list.map(json.to_string),
   )
 }
 
@@ -232,10 +232,10 @@ pub fn offline_partitions_every_panel_test() -> Nil {
   // A writes to two different panels while partitioned; B writes to both too.
   watershed.or_map_set(pixels_a, grid.encode(5, 5), "7")
   let assert Ok(_) =
-    watershed.sequence_insert(tracks_a, 0, json.string("offline-track"))
+    watershed.sequence_crdt_insert(tracks_a, 0, json.string("offline-track"))
   watershed.or_map_set(pixels_b, grid.encode(9, 9), "2")
   let assert Ok(_) =
-    watershed.sequence_insert(tracks_b, 0, json.string("online-track"))
+    watershed.sequence_crdt_insert(tracks_b, 0, json.string("online-track"))
   sluice_js.settle(sluice)
 
   // The partition is document-wide: neither panel saw the other side. Each
@@ -254,7 +254,7 @@ pub fn offline_partitions_every_panel_test() -> Nil {
   |> list.key_find(grid.encode(5, 5))
   |> should.be_error
   // Same for the playlist: A holds only its own row while partitioned.
-  watershed.sequence_values(tracks_a)
+  watershed.sequence_crdt_values(tracks_a)
   |> list.length
   |> should.equal(1)
 
@@ -264,10 +264,10 @@ pub fn offline_partitions_every_panel_test() -> Nil {
   // And so is the reconciliation: every panel converges, in one reconnect.
   picture(pixels_a) |> should.equal(picture(pixels_b))
   picture(pixels_a) |> list.length |> should.equal(2)
-  watershed.sequence_values(tracks_a)
+  watershed.sequence_crdt_values(tracks_a)
   |> list.map(json.to_string)
   |> should.equal(
-    watershed.sequence_values(tracks_b) |> list.map(json.to_string),
+    watershed.sequence_crdt_values(tracks_b) |> list.map(json.to_string),
   )
 }
 
@@ -330,7 +330,7 @@ fn playlist_channels(
   sluice: Sluice,
   document_a: Document(document_schema.Showcase),
   document_b: Document(document_schema.Showcase),
-) -> #(watershed.SharedSequence, watershed.SharedSequence) {
+) -> #(watershed.SequenceCrdt, watershed.SequenceCrdt) {
   let assert Ok(Some(map_a)) =
     watershed.resolve_child(
       document_a,
@@ -343,11 +343,11 @@ fn playlist_channels(
       watershed.root_typed(document_b),
       document_schema.playlist(),
     )
-  let assert Ok(seed) = watershed.create_sequence(document_a)
+  let assert Ok(seed) = watershed.create_sequence_crdt(document_a)
   watershed.set(
     watershed.untyped(map_a),
     "tracks",
-    watershed.sequence_handle_of(seed),
+    watershed.sequence_crdt_handle_of(seed),
   )
   sluice_js.settle(sluice)
   #(sequence_of(document_a, map_a), sequence_of(document_b, map_b))
@@ -356,9 +356,9 @@ fn playlist_channels(
 fn sequence_of(
   document: Document(document_schema.Showcase),
   map: TypedMap(playlist_schema.PlaylistDocument),
-) -> watershed.SharedSequence {
+) -> watershed.SequenceCrdt {
   let assert Ok(handle) = watershed.get(watershed.untyped(map), "tracks")
-  let assert Ok(sequence) = watershed.resolve_sequence(document, handle)
+  let assert Ok(sequence) = watershed.resolve_sequence_crdt(document, handle)
   sequence
 }
 

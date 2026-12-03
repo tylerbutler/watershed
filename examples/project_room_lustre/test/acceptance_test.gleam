@@ -149,7 +149,8 @@ pub fn two_clients_inspect_independently_and_complete_collaboratively_test() -> 
   let assert Ok(notes_a) =
     component_runtime_js.running(runtime_a, catalog.notes_instance_id)
     |> result_then(catalog.as_notes)
-  let assert Ok(Nil) = watershed.text_append(notes.text(notes_a), "Decision")
+  let assert Ok(Nil) =
+    watershed.text_crdt_append(notes.text(notes_a), "Decision")
   settle_runtime(sluice)
 
   component_runtime_js.stop(runtime_b) |> should.equal([])
@@ -172,7 +173,7 @@ pub fn two_clients_inspect_independently_and_complete_collaboratively_test() -> 
   let assert Ok(reopened_notes) =
     component_runtime_js.running(reopened, catalog.notes_instance_id)
     |> result_then(catalog.as_notes)
-  watershed.text_value(notes.text(reopened_notes))
+  watershed.text_crdt_value(notes.text(reopened_notes))
   |> should.equal("Decision")
 }
 

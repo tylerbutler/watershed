@@ -23,7 +23,7 @@
 //// - no difference     → `NoChange`
 ////
 //// Every index is a grapheme index into the *old* string, which is what
-//// `watershed.text_insert`, `text_delete_range`, and `text_replace_range`
+//// `watershed.text_crdt_insert`, `text_crdt_delete_range`, and `text_crdt_replace_range`
 //// need. The result is deterministic. It is never a whole-document replace
 //// when a smaller operation is possible.
 
@@ -100,7 +100,7 @@ pub fn diff(old old: String, new new: String) -> Edit {
 /// An input method editor (IME) composition needs this function. The component
 /// recovers the edit of a composition against the value that the element held
 /// when the session opened. The edit thus arrives in the coordinates of a
-/// string that can be several remote keystrokes out of date. A `TextAnchor` on
+/// string that can be several remote keystrokes out of date. A `TextCrdtAnchor` on
 /// the composition site gives the distance that the site moved, and this
 /// function moves the edit by that distance.
 ///

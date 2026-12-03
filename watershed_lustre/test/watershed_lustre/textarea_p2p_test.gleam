@@ -30,13 +30,13 @@ fn solo_signaling() -> Signaling {
   )
 }
 
-fn text_document() -> CrdtDocument(schema.TextChannel) {
+fn text_document() -> CrdtDocument(schema.TextCrdtChannel) {
   let assert Ok(document) =
     crdt_js.new_document(crdt_js.config(
       room_id: "textarea-p2p-test",
       replica_label: "tab",
       compatibility_tag: "textarea-p2p/v1",
-      root: p2p.text_root(),
+      root: p2p.text_crdt_root(),
       signaling: solo_signaling(),
     ))
   document
@@ -93,13 +93,13 @@ fn flush() -> Promise(Nil) {
 pub fn init_crdt_snapshots_existing_text_and_exposes_a_typed_handle_test() -> Nil {
   let document = text_document()
   let handle = crdt_js.root(document)
-  let assert Ok(Nil) = crdt_js.text_append(handle, "hello")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(handle, "hello")
 
   let #(model, _effect) = textarea.init_crdt(handle)
 
   assert textarea.value(model) == "hello"
   assert textarea.length(model) == 5
-  let assert Ok(value) = crdt_js.text_value(textarea.channel(model))
+  let assert Ok(value) = crdt_js.text_crdt_value(textarea.channel(model))
   assert value == "hello"
 }
 
@@ -115,7 +115,7 @@ pub fn init_crdt_subscribes_and_replays_text_events_test() -> Promise(Nil) {
   use _ <- promise.await(flush())
   let model = drain(model, sink)
 
-  let assert Ok(Nil) = crdt_js.text_append(textarea.channel(model), "p2p")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(textarea.channel(model), "p2p")
   let assert [] = messages(sink)
 
   use _ <- promise.await(flush())

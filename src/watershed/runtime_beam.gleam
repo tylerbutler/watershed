@@ -198,9 +198,9 @@ import watershed/channel.{
   AcquireResolved, ClaimResolved, InitClaims, InitCounter, InitDirectory,
   InitFifoWorkQueue, InitGCounter, InitGSet, InitJsonOt, InitLwwMap,
   InitLwwRegister, InitMap, InitMvRegister, InitOrMap, InitOrSet, InitPactMap,
-  InitPnCounter, InitRegisterMap, InitRichText, InitSequence, InitTaskManager,
-  InitText, InitTwoPSet, MapChannel, SequenceChannel, TextChannel,
-  TreeCommitApplied, TreeCommitSettled, TreeEvent,
+  InitPnCounter, InitRegisterMap, InitRichText, InitSequenceCrdt,
+  InitTaskManager, InitTextCrdt, InitTwoPSet, MapChannel, SequenceCrdtChannel,
+  TextCrdtChannel, TreeCommitApplied, TreeCommitSettled, TreeEvent,
 } as _watershed_channel
 @target(erlang)
 import watershed/claims_kernel
@@ -234,7 +234,7 @@ import watershed/summary_policy
 @target(erlang)
 import watershed/task_manager_kernel
 @target(erlang)
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 @target(erlang)
 import watershed/tree as tree_api
 @target(erlang)
@@ -590,10 +590,10 @@ pub type Msg {
   /// Create a new detached FifoWorkQueue channel. The lifecycle
   /// is the same as for `CreateMap`.
   CreateFifoWorkQueue(reply: Subject(Result(String, String)))
-  CreateSequence(reply: Subject(Result(String, String)))
+  CreateSequenceCrdt(reply: Subject(Result(String, String)))
   /// Create a new detached text channel. The lifecycle is the same as for
   /// `CreateMap`.
-  CreateText(reply: Subject(Result(String, String)))
+  CreateTextCrdt(reply: Subject(Result(String, String)))
   /// Create a new detached OR-map channel in the requested value mode.
   CreateOrMap(mode: OrMapMode, reply: Subject(Result(String, String)))
   CreateOrSet(reply: Subject(Result(String, String)))
@@ -641,8 +641,8 @@ pub type Msg {
     reply: Subject(Result(Nil, String)),
   )
   BindHandle(source: Json, value: Json, reply: Subject(Result(Json, String)))
-  ResolveSequence(address: String, reply: Subject(Result(Nil, String)))
-  ResolveText(address: String, reply: Subject(Result(Nil, String)))
+  ResolveSequenceCrdt(address: String, reply: Subject(Result(Nil, String)))
+  ResolveTextCrdt(address: String, reply: Subject(Result(Nil, String)))
   ResolveRoot(reply: Subject(Result(String, String)))
   ConnectionObservationRequested(
     reply: Subject(runtime_core.ConnectionObservation),
@@ -1062,19 +1062,19 @@ pub type Msg {
   /// at `index`, as `bias` selects. The reply is an error string when the
   /// index is out of bounds, when the address does not exist, and when the
   /// address does not name a text channel.
-  TextAnchorAt(
+  TextCrdtAnchorAt(
     address: String,
     index: Int,
-    bias: text_kernel.Bias,
-    reply: Subject(Result(text_kernel.TextAnchor, String)),
+    bias: text_crdt_kernel.Bias,
+    reply: Subject(Result(text_crdt_kernel.TextCrdtAnchor, String)),
   )
   /// Resolve an anchor to its current optimistic grapheme index. The reply is
   /// an error string when the anchor target is stale or unknown, when the
   /// address does not exist, and when the address does not name a text
   /// channel.
-  TextResolveAnchor(
+  TextCrdtResolveAnchor(
     address: String,
-    anchor: text_kernel.TextAnchor,
+    anchor: text_crdt_kernel.TextCrdtAnchor,
     reply: Subject(Result(Int, String)),
   )
   TwoPSetContains(address: String, element: String, reply: Subject(Bool))
@@ -2674,26 +2674,26 @@ pub fn tree_upgrade_schema_on(
 }
 
 @target(erlang)
-pub fn resolve_sequence(
+pub fn resolve_sequence_crdt(
   runtime: Subject(Msg),
   address: String,
 ) -> Result(Nil, String) {
   process.call(
     runtime,
     waiting: connect_timeout_milliseconds,
-    sending: fn(reply) { ResolveSequence(address, reply) },
+    sending: fn(reply) { ResolveSequenceCrdt(address, reply) },
   )
 }
 
 @target(erlang)
-pub fn resolve_text(
+pub fn resolve_text_crdt(
   runtime: Subject(Msg),
   address: String,
 ) -> Result(Nil, String) {
   process.call(
     runtime,
     waiting: connect_timeout_milliseconds,
-    sending: fn(reply) { ResolveText(address, reply) },
+    sending: fn(reply) { ResolveTextCrdt(address, reply) },
   )
 }
 
@@ -2701,32 +2701,34 @@ pub fn resolve_text(
 /// An anchor at the start of the text. It always resolves to `0`. The function
 /// is pure. It needs no message to the actor, because the anchor carries no
 /// document state.
-pub fn text_start_anchor() -> text_kernel.TextAnchor {
-  runtime_core.text_start_anchor()
+pub fn text_crdt_start_anchor() -> text_crdt_kernel.TextCrdtAnchor {
+  runtime_core.text_crdt_start_anchor()
 }
 
 @target(erlang)
 /// An anchor at the end of the text. It always resolves to the current grapheme
 /// count, and it moves as the text becomes longer. The function is pure, the
-/// same as `text_start_anchor`.
-pub fn text_end_anchor() -> text_kernel.TextAnchor {
-  runtime_core.text_end_anchor()
+/// same as `text_crdt_start_anchor`.
+pub fn text_crdt_end_anchor() -> text_crdt_kernel.TextCrdtAnchor {
+  runtime_core.text_crdt_end_anchor()
 }
 
 @target(erlang)
 /// Encode an anchor as a self-describing JSON value, for example to send it
 /// through presence for a shared cursor. The function is pure.
-pub fn text_anchor_to_json(anchor: text_kernel.TextAnchor) -> Json {
-  runtime_core.text_anchor_to_json(anchor)
+pub fn text_crdt_anchor_to_json(
+  anchor: text_crdt_kernel.TextCrdtAnchor,
+) -> Json {
+  runtime_core.text_crdt_anchor_to_json(anchor)
 }
 
 @target(erlang)
-/// Decode an anchor from a JSON string that `text_anchor_to_json` produced. The
+/// Decode an anchor from a JSON string that `text_crdt_anchor_to_json` produced. The
 /// result is an error string for malformed JSON. The function is pure.
-pub fn text_anchor_from_json(
+pub fn text_crdt_anchor_from_json(
   json_string: String,
-) -> Result(text_kernel.TextAnchor, String) {
-  runtime_core.text_anchor_from_json(json_string)
+) -> Result(text_crdt_kernel.TextCrdtAnchor, String) {
+  runtime_core.text_crdt_anchor_from_json(json_string)
 }
 
 @target(erlang)
@@ -3215,7 +3217,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | GetTextValue(_, _)
     | GetTextLength(_, _)
     | GetTextSubstring(_, _, _, _)
-    | TextResolveAnchor(_, _, _)
+    | TextCrdtResolveAnchor(_, _, _)
     | TwoPSetContains(_, _, _)
     | GetTwoPSetValues(_, _)
     | DirectoryGet(_, _, _, _)
@@ -3231,8 +3233,8 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     AwaitReady(reply)
     | ResolveAddress(_, reply)
     | CheckLiveTreeOwner(_, _, reply)
-    | ResolveSequence(_, reply)
-    | ResolveText(_, reply) -> {
+    | ResolveSequenceCrdt(_, reply)
+    | ResolveTextCrdt(_, reply) -> {
       process.send(reply, Error("runtime is closing"))
       actor.continue(state)
     }
@@ -3258,8 +3260,8 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | CreateLwwMap(reply)
     | CreatePactMap(reply)
     | CreateFifoWorkQueue(reply)
-    | CreateSequence(reply)
-    | CreateText(reply)
+    | CreateSequenceCrdt(reply)
+    | CreateTextCrdt(reply)
     | CreateOrMap(_, reply)
     | CreateOrSet(reply)
     | CreateGSet(reply)
@@ -3312,7 +3314,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       process.send(reply, "")
       actor.continue(state)
     }
-    TextAnchorAt(_, _, _, reply) -> {
+    TextCrdtAnchorAt(_, _, _, reply) -> {
       process.send(reply, Error("runtime is closing"))
       actor.continue(state)
     }
@@ -4718,7 +4720,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     Put(address, key, value) ->
       edit(state, fn(core) { runtime_core.set(core, address, key, value) })
     PutChecked(address, key, value, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) { runtime_core.set(core, address, key, value) },
@@ -4727,7 +4729,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     Remove(address, key) ->
       edit(state, fn(core) { runtime_core.delete(core, address, key) })
     RemoveChecked(address, key, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) { runtime_core.delete(core, address, key) },
@@ -4742,7 +4744,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         runtime_core.pn_counter_update(core, address, amount)
       })
     IncrementGCounter(address, amount, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) { runtime_core.g_counter_increment(core, address, amount) },
@@ -4753,7 +4755,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         runtime_core.mv_register_set(core, address, value)
       })
     SetLwwRegister(address, value, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) {
@@ -4767,7 +4769,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         "LWW-register set",
       )
     SetLwwMap(address, key, value, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) {
@@ -4782,7 +4784,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         "LWW-map set",
       )
     RemoveLwwMap(address, key, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) {
@@ -4818,63 +4820,69 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         runtime_core.fifo_work_queue_release(core, address, acquire_id)
       })
     InsertSequenceItem(address, index, value, reply) ->
-      edit_sequence_with_result(
-        state,
-        reply,
-        fn(core) { runtime_core.sequence_insert(core, address, index, value) },
-        "sequence insert",
-      )
-    DeleteSequenceItem(address, index, reply) ->
-      edit_sequence_with_result(
-        state,
-        reply,
-        fn(core) { runtime_core.sequence_delete(core, address, index) },
-        "sequence delete",
-      )
-    MoveSequenceItem(address, from_index, to_index, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) {
-          runtime_core.sequence_move(core, address, from_index, to_index)
+          runtime_core.sequence_crdt_insert(core, address, index, value)
+        },
+        "sequence insert",
+      )
+    DeleteSequenceItem(address, index, reply) ->
+      edit_sequence_crdt_with_result(
+        state,
+        reply,
+        fn(core) { runtime_core.sequence_crdt_delete(core, address, index) },
+        "sequence delete",
+      )
+    MoveSequenceItem(address, from_index, to_index, reply) ->
+      edit_sequence_crdt_with_result(
+        state,
+        reply,
+        fn(core) {
+          runtime_core.sequence_crdt_move(core, address, from_index, to_index)
         },
         "sequence move",
       )
     ReplaceSequenceItem(address, index, value, reply) ->
-      edit_sequence_with_result(
-        state,
-        reply,
-        fn(core) { runtime_core.sequence_replace(core, address, index, value) },
-        "sequence replace",
-      )
-    InsertText(address, index, value, reply) ->
-      edit_text_with_result(
-        state,
-        reply,
-        fn(core) { runtime_core.text_insert(core, address, index, value) },
-        "text insert",
-      )
-    DeleteRangeText(address, start, end, reply) ->
-      edit_text_with_result(
-        state,
-        reply,
-        fn(core) { runtime_core.text_delete_range(core, address, start, end) },
-        "text delete_range",
-      )
-    ReplaceRangeText(address, start, end, value, reply) ->
-      edit_text_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) {
-          runtime_core.text_replace_range(core, address, start, end, value)
+          runtime_core.sequence_crdt_replace(core, address, index, value)
+        },
+        "sequence replace",
+      )
+    InsertText(address, index, value, reply) ->
+      edit_text_crdt_with_result(
+        state,
+        reply,
+        fn(core) { runtime_core.text_crdt_insert(core, address, index, value) },
+        "text insert",
+      )
+    DeleteRangeText(address, start, end, reply) ->
+      edit_text_crdt_with_result(
+        state,
+        reply,
+        fn(core) {
+          runtime_core.text_crdt_delete_range(core, address, start, end)
+        },
+        "text delete_range",
+      )
+    ReplaceRangeText(address, start, end, value, reply) ->
+      edit_text_crdt_with_result(
+        state,
+        reply,
+        fn(core) {
+          runtime_core.text_crdt_replace_range(core, address, start, end, value)
         },
         "text replace_range",
       )
     AppendText(address, value, reply) ->
-      edit_text_with_result(
+      edit_text_crdt_with_result(
         state,
         reply,
-        fn(core) { runtime_core.text_append(core, address, value) },
+        fn(core) { runtime_core.text_crdt_append(core, address, value) },
         "text append",
       )
     SubmitJsonOt(address, components) ->
@@ -4900,14 +4908,14 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     RemoveOrMapKey(address, key) ->
       edit(state, fn(core) { runtime_core.or_map_remove(core, address, key) })
     AddOrMapMember(address, key, member, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) { runtime_core.or_map_add_member(core, address, key, member) },
         "OR-map member add",
       )
     RemoveOrMapMember(address, key, member, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) {
@@ -4916,7 +4924,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         "OR-map member removal",
       )
     RemoveOrMapKeyWithResult(address, key, reply) ->
-      edit_sequence_with_result(
+      edit_sequence_crdt_with_result(
         state,
         reply,
         fn(core) { runtime_core.or_map_remove(core, address, key) },
@@ -4981,9 +4989,10 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     CreateOrSet(reply) ->
       create_channel(state, reply, InitOrSet, "create_or_set")
     CreateGSet(reply) -> create_channel(state, reply, InitGSet, "create_g_set")
-    CreateSequence(reply) ->
-      create_channel(state, reply, InitSequence, "create_sequence")
-    CreateText(reply) -> create_channel(state, reply, InitText, "create_text")
+    CreateSequenceCrdt(reply) ->
+      create_channel(state, reply, InitSequenceCrdt, "create_sequence_crdt")
+    CreateTextCrdt(reply) ->
+      create_channel(state, reply, InitTextCrdt, "create_text_crdt")
     CreateDirectory(reply) ->
       create_channel(state, reply, InitDirectory, "create_directory")
     DirectorySet(address, path, key, value) ->
@@ -5125,12 +5134,12 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       })
       actor.continue(state)
     }
-    ResolveSequence(address, reply) -> {
-      process.send(reply, resolve_sequence_address(state, address))
+    ResolveSequenceCrdt(address, reply) -> {
+      process.send(reply, resolve_sequence_crdt_address(state, address))
       actor.continue(state)
     }
-    ResolveText(address, reply) -> {
-      process.send(reply, resolve_text_address(state, address))
+    ResolveTextCrdt(address, reply) -> {
+      process.send(reply, resolve_text_crdt_address(state, address))
       actor.continue(state)
     }
 
@@ -5331,23 +5340,29 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     GetSequenceValues(address, reply) -> {
       process.send(
         reply,
-        read(state, [], runtime_core.sequence_values(_, address)),
+        read(state, [], runtime_core.sequence_crdt_values(_, address)),
       )
       actor.continue(state)
     }
     GetSequenceLength(address, reply) -> {
       process.send(
         reply,
-        read(state, 0, runtime_core.sequence_length(_, address)),
+        read(state, 0, runtime_core.sequence_crdt_length(_, address)),
       )
       actor.continue(state)
     }
     GetTextValue(address, reply) -> {
-      process.send(reply, read(state, "", runtime_core.text_value(_, address)))
+      process.send(
+        reply,
+        read(state, "", runtime_core.text_crdt_value(_, address)),
+      )
       actor.continue(state)
     }
     GetTextLength(address, reply) -> {
-      process.send(reply, read(state, 0, runtime_core.text_length(_, address)))
+      process.send(
+        reply,
+        read(state, 0, runtime_core.text_crdt_length(_, address)),
+      )
       actor.continue(state)
     }
     GetTextSubstring(address, start, end, reply) -> {
@@ -5355,30 +5370,30 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         reply,
         read(
           state,
-          Error("text substring requires a ready document connection"),
-          runtime_core.text_substring(_, address, start, end),
+          Error("text_crdt_substring requires a ready document connection"),
+          runtime_core.text_crdt_substring(_, address, start, end),
         ),
       )
       actor.continue(state)
     }
-    TextAnchorAt(address, index, bias, reply) -> {
+    TextCrdtAnchorAt(address, index, bias, reply) -> {
       process.send(
         reply,
         read(
           state,
-          Error("text anchor_at requires a ready document connection"),
-          runtime_core.text_anchor_at(_, address, index, bias),
+          Error("text_crdt_anchor_at requires a ready document connection"),
+          runtime_core.text_crdt_anchor_at(_, address, index, bias),
         ),
       )
       actor.continue(state)
     }
-    TextResolveAnchor(address, anchor, reply) -> {
+    TextCrdtResolveAnchor(address, anchor, reply) -> {
       process.send(
         reply,
         read(
           state,
-          Error("text resolve_anchor requires a ready document connection"),
-          runtime_core.text_resolve_anchor(_, address, anchor),
+          Error("text_crdt_resolve_anchor requires a ready document connection"),
+          runtime_core.text_crdt_resolve_anchor(_, address, anchor),
         ),
       )
       actor.continue(state)
@@ -6701,27 +6716,30 @@ fn lifecycle_caller(
 }
 
 @target(erlang)
-fn resolve_sequence_address(
+fn resolve_sequence_crdt_address(
   state: State,
   address: String,
 ) -> Result(Nil, String) {
   case state.phase {
     Ready(core, _) | Reconnecting(core) | SuspendedPendingTree(core, _) ->
-      runtime_core.require_channel_type(core, address, SequenceChannel)
+      runtime_core.require_channel_type(core, address, SequenceCrdtChannel)
       |> result.map_error(string.inspect)
     Connecting(_) | Failed(_) ->
-      Error("resolve_sequence requires a ready document connection")
+      Error("resolve_sequence_crdt requires a ready document connection")
   }
 }
 
 @target(erlang)
-fn resolve_text_address(state: State, address: String) -> Result(Nil, String) {
+fn resolve_text_crdt_address(
+  state: State,
+  address: String,
+) -> Result(Nil, String) {
   case state.phase {
     Ready(core, _) | Reconnecting(core) | SuspendedPendingTree(core, _) ->
-      runtime_core.require_channel_type(core, address, TextChannel)
+      runtime_core.require_channel_type(core, address, TextCrdtChannel)
       |> result.map_error(string.inspect)
     Connecting(_) | Failed(_) ->
-      Error("resolve_text requires a ready document connection")
+      Error("resolve_text_crdt requires a ready document connection")
   }
 }
 
@@ -7700,7 +7718,7 @@ fn edit(
 }
 
 @target(erlang)
-fn edit_sequence_with_result(
+fn edit_sequence_crdt_with_result(
   state: State,
   reply: Subject(Result(Nil, String)),
   operate: fn(runtime_core.Core) ->
@@ -7723,7 +7741,7 @@ fn edit_sequence_with_result(
           process.send(reply, outcome)
           actor.continue(fan_out(state, events))
         }
-        Error(runtime_core.SequenceOperationFailed(_, detail)) -> {
+        Error(runtime_core.SequenceCrdtOperationFailed(_, detail)) -> {
           process.send(reply, Error(detail))
           actor.continue(state)
         }
@@ -7744,7 +7762,7 @@ fn edit_sequence_with_result(
             events,
           ))
         }
-        Error(runtime_core.SequenceOperationFailed(_, detail)) -> {
+        Error(runtime_core.SequenceCrdtOperationFailed(_, detail)) -> {
           process.send(reply, Error(detail))
           actor.continue(state)
         }
@@ -7767,7 +7785,7 @@ fn edit_sequence_with_result(
 }
 
 @target(erlang)
-fn edit_text_with_result(
+fn edit_text_crdt_with_result(
   state: State,
   reply: Subject(Result(Nil, String)),
   operate: fn(runtime_core.Core) ->
@@ -7790,7 +7808,7 @@ fn edit_text_with_result(
           process.send(reply, outcome)
           actor.continue(fan_out(state, events))
         }
-        Error(runtime_core.TextOperationFailed(_, detail)) -> {
+        Error(runtime_core.TextCrdtOperationFailed(_, detail)) -> {
           process.send(reply, Error(detail))
           actor.continue(state)
         }
@@ -7811,7 +7829,7 @@ fn edit_text_with_result(
             events,
           ))
         }
-        Error(runtime_core.TextOperationFailed(_, detail)) -> {
+        Error(runtime_core.TextCrdtOperationFailed(_, detail)) -> {
           process.send(reply, Error(detail))
           actor.continue(state)
         }

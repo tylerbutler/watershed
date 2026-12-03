@@ -94,7 +94,7 @@ import watershed/summary_policy
 @target(javascript)
 import watershed/task_manager_kernel
 @target(javascript)
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 @target(javascript)
 import watershed/transport_js.{type Cell}
 @target(javascript)
@@ -806,7 +806,7 @@ pub fn set_checked(
   key: String,
   value: Json,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
     runtime_core.set(core, address, key, value)
   })
 }
@@ -822,7 +822,7 @@ pub fn delete_checked(
   address: String,
   key: String,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
     runtime_core.delete(core, address, key)
   })
 }
@@ -903,7 +903,7 @@ pub fn g_counter_increment(
   address: String,
   amount: Int,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
     runtime_core.g_counter_increment(core, address, amount)
   })
 }
@@ -924,7 +924,7 @@ pub fn lww_register_set(
   address: String,
   value: String,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
     runtime_core.lww_register_set(
       core,
       address,
@@ -956,7 +956,7 @@ pub fn lww_map_set(
   key: String,
   value: String,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
     runtime_core.lww_map_set(
       core,
       address,
@@ -973,7 +973,7 @@ pub fn lww_map_remove(
   address: String,
   key: String,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
     runtime_core.lww_map_remove(
       core,
       address,
@@ -1349,7 +1349,7 @@ pub fn or_map_add_member(
   key: String,
   member: String,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
     runtime_core.or_map_add_member(core, address, key, member)
   })
 }
@@ -1373,7 +1373,7 @@ pub fn or_map_remove_member(
   key: String,
   member: String,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
     runtime_core.or_map_remove_member(core, address, key, member)
   })
 }
@@ -1384,7 +1384,7 @@ pub fn or_map_remove_key(
   address: String,
   key: String,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
     runtime_core.or_map_remove(core, address, key)
   })
 }
@@ -1472,117 +1472,117 @@ pub fn g_set_values(runtime: Runtime, address: String) -> List(String) {
 }
 
 @target(javascript)
-pub fn sequence_insert(
+pub fn sequence_crdt_insert(
   runtime: Runtime,
   address: String,
   index: Int,
   value: Json,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
-    runtime_core.sequence_insert(core, address, index, value)
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
+    runtime_core.sequence_crdt_insert(core, address, index, value)
   })
 }
 
 @target(javascript)
-pub fn sequence_delete(
+pub fn sequence_crdt_delete(
   runtime: Runtime,
   address: String,
   index: Int,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
-    runtime_core.sequence_delete(core, address, index)
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
+    runtime_core.sequence_crdt_delete(core, address, index)
   })
 }
 
 @target(javascript)
-pub fn sequence_move(
+pub fn sequence_crdt_move(
   runtime: Runtime,
   address: String,
   from_index: Int,
   to_index: Int,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
-    runtime_core.sequence_move(core, address, from_index, to_index)
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
+    runtime_core.sequence_crdt_move(core, address, from_index, to_index)
   })
 }
 
 @target(javascript)
-pub fn sequence_replace(
+pub fn sequence_crdt_replace(
   runtime: Runtime,
   address: String,
   index: Int,
   value: Json,
 ) -> Result(Nil, String) {
-  edit_sequence_with_result(runtime.cell, fn(core) {
-    runtime_core.sequence_replace(core, address, index, value)
+  edit_sequence_crdt_with_result(runtime.cell, fn(core) {
+    runtime_core.sequence_crdt_replace(core, address, index, value)
   })
 }
 
 @target(javascript)
-pub fn sequence_values(runtime: Runtime, address: String) -> List(Json) {
-  read(runtime.cell, [], runtime_core.sequence_values(_, address))
+pub fn sequence_crdt_values(runtime: Runtime, address: String) -> List(Json) {
+  read(runtime.cell, [], runtime_core.sequence_crdt_values(_, address))
 }
 
 @target(javascript)
-pub fn sequence_length(runtime: Runtime, address: String) -> Int {
-  read(runtime.cell, 0, runtime_core.sequence_length(_, address))
+pub fn sequence_crdt_length(runtime: Runtime, address: String) -> Int {
+  read(runtime.cell, 0, runtime_core.sequence_crdt_length(_, address))
 }
 
-// ── SharedText ───────────────────────────────────────────────────────────────
+// ── TextCrdt ───────────────────────────────────────────────────────────────
 
 @target(javascript)
 /// Insert `value` at the optimistic grapheme `index`. An empty `value` at a
 /// valid index changes nothing. The result is `Ok(Nil)`, and the runtime sends
-/// no operation. See the module docs of `text_kernel`.
-pub fn text_insert(
+/// no operation. See the module docs of `text_crdt_kernel`.
+pub fn text_crdt_insert(
   runtime: Runtime,
   address: String,
   index: Int,
   value: String,
 ) -> Result(Nil, String) {
-  edit_text_with_result(runtime.cell, fn(core) {
-    runtime_core.text_insert(core, address, index, value)
+  edit_text_crdt_with_result(runtime.cell, fn(core) {
+    runtime_core.text_crdt_insert(core, address, index, value)
   })
 }
 
 @target(javascript)
 /// Delete the graphemes in `[start, end)`. An empty range with valid bounds
 /// changes nothing.
-pub fn text_delete_range(
+pub fn text_crdt_delete_range(
   runtime: Runtime,
   address: String,
   start: Int,
   end: Int,
 ) -> Result(Nil, String) {
-  edit_text_with_result(runtime.cell, fn(core) {
-    runtime_core.text_delete_range(core, address, start, end)
+  edit_text_crdt_with_result(runtime.cell, fn(core) {
+    runtime_core.text_crdt_delete_range(core, address, start, end)
   })
 }
 
 @target(javascript)
 /// Replace the graphemes in `[start, end)` with `value`. Only an empty range
 /// that you replace with `""` changes nothing.
-pub fn text_replace_range(
+pub fn text_crdt_replace_range(
   runtime: Runtime,
   address: String,
   start: Int,
   end: Int,
   value: String,
 ) -> Result(Nil, String) {
-  edit_text_with_result(runtime.cell, fn(core) {
-    runtime_core.text_replace_range(core, address, start, end, value)
+  edit_text_crdt_with_result(runtime.cell, fn(core) {
+    runtime_core.text_crdt_replace_range(core, address, start, end, value)
   })
 }
 
 @target(javascript)
 /// Insert `value` at the end of the text. An empty `value` changes nothing.
-pub fn text_append(
+pub fn text_crdt_append(
   runtime: Runtime,
   address: String,
   value: String,
 ) -> Result(Nil, String) {
-  edit_text_with_result(runtime.cell, fn(core) {
-    runtime_core.text_append(core, address, value)
+  edit_text_crdt_with_result(runtime.cell, fn(core) {
+    runtime_core.text_crdt_append(core, address, value)
   })
 }
 
@@ -1590,22 +1590,22 @@ pub fn text_append(
 /// The current visible optimistic string of the text channel. The result is
 /// `""` when the address does not exist, and when it does not name a text
 /// channel.
-pub fn text_value(runtime: Runtime, address: String) -> String {
-  read(runtime.cell, "", runtime_core.text_value(_, address))
+pub fn text_crdt_value(runtime: Runtime, address: String) -> String {
+  read(runtime.cell, "", runtime_core.text_crdt_value(_, address))
 }
 
 @target(javascript)
 /// The current optimistic grapheme count of the text channel. The result is `0`
 /// when the address does not exist, and when it does not name a text
 /// channel.
-pub fn text_length(runtime: Runtime, address: String) -> Int {
-  read(runtime.cell, 0, runtime_core.text_length(_, address))
+pub fn text_crdt_length(runtime: Runtime, address: String) -> Int {
+  read(runtime.cell, 0, runtime_core.text_crdt_length(_, address))
 }
 
 @target(javascript)
 /// The graphemes in `[start, end)` of the optimistic string of the text
 /// channel.
-pub fn text_substring(
+pub fn text_crdt_substring(
   runtime: Runtime,
   address: String,
   start: Int,
@@ -1613,8 +1613,8 @@ pub fn text_substring(
 ) -> Result(String, String) {
   read(
     runtime.cell,
-    Error("text_substring requires a ready document connection"),
-    runtime_core.text_substring(_, address, start, end),
+    Error("text_crdt_substring requires a ready document connection"),
+    runtime_core.text_crdt_substring(_, address, start, end),
   )
 }
 
@@ -1622,30 +1622,30 @@ pub fn text_substring(
 /// Create a stable anchor at the gap at `index`. `bias` selects the adjacent
 /// grapheme that the anchor binds to. `Before` binds it to the grapheme after
 /// the gap, and `After` binds it to the grapheme before the gap.
-pub fn text_anchor_at(
+pub fn text_crdt_anchor_at(
   runtime: Runtime,
   address: String,
   index: Int,
-  bias: text_kernel.Bias,
-) -> Result(text_kernel.TextAnchor, String) {
+  bias: text_crdt_kernel.Bias,
+) -> Result(text_crdt_kernel.TextCrdtAnchor, String) {
   read(
     runtime.cell,
-    Error("text_anchor_at requires a ready document connection"),
-    runtime_core.text_anchor_at(_, address, index, bias),
+    Error("text_crdt_anchor_at requires a ready document connection"),
+    runtime_core.text_crdt_anchor_at(_, address, index, bias),
   )
 }
 
 @target(javascript)
 /// Resolve an anchor to a current optimistic grapheme index.
-pub fn text_resolve_anchor(
+pub fn text_crdt_resolve_anchor(
   runtime: Runtime,
   address: String,
-  anchor: text_kernel.TextAnchor,
+  anchor: text_crdt_kernel.TextCrdtAnchor,
 ) -> Result(Int, String) {
   read(
     runtime.cell,
-    Error("text_resolve_anchor requires a ready document connection"),
-    runtime_core.text_resolve_anchor(_, address, anchor),
+    Error("text_crdt_resolve_anchor requires a ready document connection"),
+    runtime_core.text_crdt_resolve_anchor(_, address, anchor),
   )
 }
 
@@ -1653,31 +1653,33 @@ pub fn text_resolve_anchor(
 /// An anchor at the start of the text. It always resolves to 0. The function is
 /// pure. It needs no `Runtime` value and no address, because the anchor carries
 /// no document state.
-pub fn text_start_anchor() -> text_kernel.TextAnchor {
-  runtime_core.text_start_anchor()
+pub fn text_crdt_start_anchor() -> text_crdt_kernel.TextCrdtAnchor {
+  runtime_core.text_crdt_start_anchor()
 }
 
 @target(javascript)
 /// An anchor at the end of the text. It always resolves to the current grapheme
 /// count, and it moves as the text becomes longer. The function is pure, the
-/// same as `text_start_anchor`.
-pub fn text_end_anchor() -> text_kernel.TextAnchor {
-  runtime_core.text_end_anchor()
+/// same as `text_crdt_start_anchor`.
+pub fn text_crdt_end_anchor() -> text_crdt_kernel.TextCrdtAnchor {
+  runtime_core.text_crdt_end_anchor()
 }
 
 @target(javascript)
 /// Encode an anchor as a self-describing JSON value, for example to send it
 /// through presence for a shared cursor.
-pub fn text_anchor_to_json(anchor: text_kernel.TextAnchor) -> Json {
-  runtime_core.text_anchor_to_json(anchor)
+pub fn text_crdt_anchor_to_json(
+  anchor: text_crdt_kernel.TextCrdtAnchor,
+) -> Json {
+  runtime_core.text_crdt_anchor_to_json(anchor)
 }
 
 @target(javascript)
-/// Decode an anchor from a JSON string produced by `text_anchor_to_json`.
-pub fn text_anchor_from_json(
+/// Decode an anchor from a JSON string produced by `text_crdt_anchor_to_json`.
+pub fn text_crdt_anchor_from_json(
   json_string: String,
-) -> Result(text_kernel.TextAnchor, String) {
-  runtime_core.text_anchor_from_json(json_string)
+) -> Result(text_crdt_kernel.TextCrdtAnchor, String) {
+  runtime_core.text_crdt_anchor_from_json(json_string)
 }
 
 // ── SharedDirectory ─────────────────────────────────────────────────────────
@@ -2263,15 +2265,15 @@ pub fn create_g_set(runtime: Runtime) -> Result(String, String) {
 }
 
 @target(javascript)
-pub fn create_sequence(runtime: Runtime) -> Result(String, String) {
-  create_channel(runtime, channel.InitSequence, "create_sequence")
+pub fn create_sequence_crdt(runtime: Runtime) -> Result(String, String) {
+  create_channel(runtime, channel.InitSequenceCrdt, "create_sequence_crdt")
 }
 
 @target(javascript)
 /// Create a new detached text channel. The lifecycle is the same as for
 /// `create_map`.
-pub fn create_text(runtime: Runtime) -> Result(String, String) {
-  create_channel(runtime, channel.InitText, "create_text")
+pub fn create_text_crdt(runtime: Runtime) -> Result(String, String) {
+  create_channel(runtime, channel.InitTextCrdt, "create_text_crdt")
 }
 
 @target(javascript)
@@ -3977,7 +3979,7 @@ pub fn bind_handle(
 }
 
 @target(javascript)
-pub fn resolve_sequence(
+pub fn resolve_sequence_crdt(
   runtime: Runtime,
   address: String,
 ) -> Result(Nil, String) {
@@ -3988,30 +3990,37 @@ pub fn resolve_sequence(
         runtime_core.require_channel_type(
           core,
           address,
-          channel.SequenceChannel,
+          channel.SequenceCrdtChannel,
         )
       {
         Ok(Nil) -> Ok(Nil)
         Error(error) -> Error(string.inspect(error))
       }
     Connecting | Failed(_) ->
-      Error("resolve_sequence requires a ready document connection")
+      Error("resolve_sequence_crdt requires a ready document connection")
   }
 }
 
 @target(javascript)
-pub fn resolve_text(runtime: Runtime, address: String) -> Result(Nil, String) {
+pub fn resolve_text_crdt(
+  runtime: Runtime,
+  address: String,
+) -> Result(Nil, String) {
   let state = cell_get(runtime.cell)
   case state.phase {
     Ready(core, _) | Reconnecting(core) | SuspendedPendingTree(core, _) ->
       case
-        runtime_core.require_channel_type(core, address, channel.TextChannel)
+        runtime_core.require_channel_type(
+          core,
+          address,
+          channel.TextCrdtChannel,
+        )
       {
         Ok(Nil) -> Ok(Nil)
         Error(error) -> Error(string.inspect(error))
       }
     Connecting | Failed(_) ->
-      Error("resolve_text requires a ready document connection")
+      Error("resolve_text_crdt requires a ready document connection")
   }
 }
 
@@ -5977,7 +5986,7 @@ fn edit(
 }
 
 @target(javascript)
-fn edit_sequence_with_result(
+fn edit_sequence_crdt_with_result(
   cell: Cell(State),
   operate: fn(runtime_core.Core) ->
     Result(
@@ -6007,7 +6016,7 @@ fn edit_sequence_with_result(
           )
           Ok(Nil)
         }
-        Error(runtime_core.SequenceOperationFailed(_, detail))
+        Error(runtime_core.SequenceCrdtOperationFailed(_, detail))
         | Error(runtime_core.GCounterOperationFailed(_, detail)) ->
           Error(detail)
         Error(error) -> Error(string.inspect(error))
@@ -6024,18 +6033,18 @@ fn edit_sequence_with_result(
           )
           Ok(Nil)
         }
-        Error(runtime_core.SequenceOperationFailed(_, detail))
+        Error(runtime_core.SequenceCrdtOperationFailed(_, detail))
         | Error(runtime_core.GCounterOperationFailed(_, detail)) ->
           Error(detail)
         Error(error) -> Error(string.inspect(error))
       }
     Connecting | Failed(_) | SuspendedPendingTree(_, _) ->
-      Error("sequence edit before the document connection is ready")
+      Error("sequence CRDT edit before the document connection is ready")
   }
 }
 
 @target(javascript)
-fn edit_text_with_result(
+fn edit_text_crdt_with_result(
   cell: Cell(State),
   operate: fn(runtime_core.Core) ->
     Result(
@@ -6065,7 +6074,7 @@ fn edit_text_with_result(
           )
           Ok(Nil)
         }
-        Error(runtime_core.TextOperationFailed(_, detail)) -> Error(detail)
+        Error(runtime_core.TextCrdtOperationFailed(_, detail)) -> Error(detail)
         Error(error) -> Error(string.inspect(error))
       }
     Reconnecting(core) ->
@@ -6080,11 +6089,11 @@ fn edit_text_with_result(
           )
           Ok(Nil)
         }
-        Error(runtime_core.TextOperationFailed(_, detail)) -> Error(detail)
+        Error(runtime_core.TextCrdtOperationFailed(_, detail)) -> Error(detail)
         Error(error) -> Error(string.inspect(error))
       }
     Connecting | Failed(_) | SuspendedPendingTree(_, _) ->
-      Error("text edit before the document connection is ready")
+      Error("text CRDT edit before the document connection is ready")
   }
 }
 

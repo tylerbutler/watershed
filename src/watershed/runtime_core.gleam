@@ -55,10 +55,10 @@ import watershed/pn_counter_kernel
 import watershed/register_map_kernel
 import watershed/rich_text
 import watershed/rich_text_kernel
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 import watershed/summary_policy.{type Policy}
 import watershed/task_manager_kernel
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 import watershed/tree/branch as tree_branch
 import watershed/tree/change as tree_change
 import watershed/tree/codec as tree_codec
@@ -320,7 +320,7 @@ pub type CoreError {
   /// subdirectory name is invalid. This is incorrect use of the API, and the
   /// caller can retry. The document is not corrupt.
   DirectoryOperationFailed(address: String, detail: String)
-  SequenceOperationFailed(address: String, detail: String)
+  SequenceCrdtOperationFailed(address: String, detail: String)
   /// The kernel refused a local grow-only counter edit, because the amount is
   /// negative. This is incorrect use of the API, and the caller can retry. The
   /// document is not corrupt, and no operation goes out.
@@ -331,8 +331,8 @@ pub type CoreError {
   /// bounds, or the delete range or replace range is invalid. This is
   /// incorrect use of the API, and the caller can retry. The document is not
   /// corrupt. A valid empty edit never reaches this path. The kernel reports
-  /// such an edit as a success that changes nothing. See `text_kernel`.
-  TextOperationFailed(address: String, detail: String)
+  /// such an edit as a success that changes nothing. See `text_crdt_kernel`.
+  TextCrdtOperationFailed(address: String, detail: String)
   TreeOperationFailed(address: String, error: tree_types.TreeError)
   EmptyTreeEditBatch
   /// A channel snapshot in the summary does not describe a channel that this
@@ -5574,11 +5574,11 @@ pub fn live_core_error(error: CoreError) -> tree_error.Error {
     | OrMapOperationFailed(_, _)
     | TaskNotAssigned(_, _)
     | DirectoryOperationFailed(_, _)
-    | SequenceOperationFailed(_, _)
+    | SequenceCrdtOperationFailed(_, _)
     | GCounterOperationFailed(_, _)
     | LwwRegisterOperationFailed(_, _)
     | LwwMapOperationFailed(_, _)
-    | TextOperationFailed(_, _)
+    | TextCrdtOperationFailed(_, _)
     | EmptyTreeEditBatch
     | BadSummaryChannel(_, _) ->
       tree_error.RuntimeFailure(string.inspect(error))
@@ -10199,38 +10199,42 @@ pub fn or_set_remove(
   }
 }
 
-fn mutate_sequence(
+fn mutate_sequence_crdt(
   core: Core,
   address: String,
   dependencies: Option(Json),
-  mutate: fn(sequence_kernel.SequenceState) ->
+  mutate: fn(sequence_crdt_kernel.SequenceCrdtState) ->
     Result(
       #(
-        sequence_kernel.SequenceState,
-        List(sequence_kernel.SequenceEvent),
-        sequence_kernel.SequenceOperation,
+        sequence_crdt_kernel.SequenceCrdtState,
+        List(sequence_crdt_kernel.SequenceCrdtEvent),
+        sequence_crdt_kernel.SequenceCrdtOperation,
         Int,
       ),
-      sequence_kernel.EditError,
+      sequence_crdt_kernel.EditError,
     ),
 ) -> Result(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  case locate_sequence(core, address) {
+  case locate_sequence_crdt(core, address) {
     Error(error) -> Error(error)
     Ok(Detached(kernel)) ->
       case mutate(kernel) {
         Error(error) ->
-          Error(SequenceOperationFailed(
+          Error(SequenceCrdtOperationFailed(
             address,
-            sequence_kernel.edit_error_detail(error),
+            sequence_crdt_kernel.edit_error_detail(error),
           ))
         Ok(#(kernel, events, _operation, _message_id)) ->
           Ok(
             #(
-              put_detached_channel(core, address, channel.SequenceState(kernel)),
-              tag_sequence_events(address, events),
+              put_detached_channel(
+                core,
+                address,
+                channel.SequenceCrdtState(kernel),
+              ),
+              tag_sequence_crdt_events(address, events),
               [],
             ),
           )
@@ -10238,9 +10242,9 @@ fn mutate_sequence(
     Ok(Attached(kernel)) ->
       case mutate(kernel) {
         Error(error) ->
-          Error(SequenceOperationFailed(
+          Error(SequenceCrdtOperationFailed(
             address,
-            sequence_kernel.edit_error_detail(error),
+            sequence_crdt_kernel.edit_error_detail(error),
           ))
         Ok(#(kernel, events, operation, message_id)) -> {
           use #(core, attach_outbound) <- result.try(case dependencies {
@@ -10250,10 +10254,10 @@ fn mutate_sequence(
           use #(core, events, outbound) <- result.try(stamp_attached(
             core,
             address,
-            channel.SequenceState(kernel),
-            tag_sequence_events(address, events),
-            channel.SequenceOperation(operation),
-            channel.SequenceMeta(message_id),
+            channel.SequenceCrdtState(kernel),
+            tag_sequence_crdt_events(address, events),
+            channel.SequenceCrdtOperation(operation),
+            channel.SequenceCrdtMeta(message_id),
           ))
           Ok(#(core, events, list.append(attach_outbound, outbound)))
         }
@@ -10261,7 +10265,7 @@ fn mutate_sequence(
   }
 }
 
-pub fn sequence_insert(
+pub fn sequence_crdt_insert(
   core: Core,
   address: String,
   index: Int,
@@ -10270,14 +10274,14 @@ pub fn sequence_insert(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  mutate_sequence(core, address, Some(value), sequence_kernel.insert(
+  mutate_sequence_crdt(core, address, Some(value), sequence_crdt_kernel.insert(
     _,
     index,
     value,
   ))
 }
 
-pub fn sequence_delete(
+pub fn sequence_crdt_delete(
   core: Core,
   address: String,
   index: Int,
@@ -10285,10 +10289,13 @@ pub fn sequence_delete(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  mutate_sequence(core, address, None, sequence_kernel.delete(_, index))
+  mutate_sequence_crdt(core, address, None, sequence_crdt_kernel.delete(
+    _,
+    index,
+  ))
 }
 
-pub fn sequence_move(
+pub fn sequence_crdt_move(
   core: Core,
   address: String,
   from_index: Int,
@@ -10297,14 +10304,14 @@ pub fn sequence_move(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  mutate_sequence(core, address, None, sequence_kernel.move(
+  mutate_sequence_crdt(core, address, None, sequence_crdt_kernel.move(
     _,
     from_index,
     to_index,
   ))
 }
 
-pub fn sequence_replace(
+pub fn sequence_crdt_replace(
   core: Core,
   address: String,
   index: Int,
@@ -10313,49 +10320,49 @@ pub fn sequence_replace(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  mutate_sequence(core, address, Some(value), sequence_kernel.replace(
+  mutate_sequence_crdt(core, address, Some(value), sequence_crdt_kernel.replace(
     _,
     index,
     value,
   ))
 }
 
-/// A text mutation returns an `Option(text_kernel.Submission)` value, and it
+/// A text mutation returns an `Option(text_crdt_kernel.Submission)` value, and it
 /// does not always produce an operation. A valid empty edit changes nothing.
-/// See the module docs of `text_kernel`. A `Some` result updates the state,
+/// See the module docs of `text_crdt_kernel`. A `Some` result updates the state,
 /// emits the events, and, on an attached channel, stamps and submits one
 /// channel operation. A `None` result changes no state and no submission
 /// counter of the runtime, and it produces no event and no outbound operation.
-fn mutate_text(
+fn mutate_text_crdt(
   core: Core,
   address: String,
-  mutate: fn(text_kernel.TextState) ->
+  mutate: fn(text_crdt_kernel.TextCrdtState) ->
     Result(
       #(
-        text_kernel.TextState,
-        List(text_kernel.TextEvent),
-        Option(text_kernel.Submission),
+        text_crdt_kernel.TextCrdtState,
+        List(text_crdt_kernel.TextCrdtEvent),
+        Option(text_crdt_kernel.Submission),
       ),
-      text_kernel.EditError,
+      text_crdt_kernel.EditError,
     ),
 ) -> Result(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  case locate_text(core, address) {
+  case locate_text_crdt(core, address) {
     Error(error) -> Error(error)
     Ok(Detached(kernel)) ->
       case mutate(kernel) {
         Error(error) ->
-          Error(TextOperationFailed(
+          Error(TextCrdtOperationFailed(
             address,
-            text_kernel.edit_error_detail(error),
+            text_crdt_kernel.edit_error_detail(error),
           ))
         Ok(#(kernel, events, _submission)) ->
           Ok(
             #(
-              put_detached_channel(core, address, channel.TextState(kernel)),
-              tag_text_events(address, events),
+              put_detached_channel(core, address, channel.TextCrdtState(kernel)),
+              tag_text_crdt_events(address, events),
               [],
             ),
           )
@@ -10363,28 +10370,28 @@ fn mutate_text(
     Ok(Attached(kernel)) ->
       case mutate(kernel) {
         Error(error) ->
-          Error(TextOperationFailed(
+          Error(TextCrdtOperationFailed(
             address,
-            text_kernel.edit_error_detail(error),
+            text_crdt_kernel.edit_error_detail(error),
           ))
         Ok(#(
           kernel,
           events,
-          Some(text_kernel.Submission(operation, message_id)),
+          Some(text_crdt_kernel.Submission(operation, message_id)),
         )) ->
           stamp_attached(
             core,
             address,
-            channel.TextState(kernel),
-            tag_text_events(address, events),
-            channel.TextOperation(operation),
-            channel.TextMeta(message_id),
+            channel.TextCrdtState(kernel),
+            tag_text_crdt_events(address, events),
+            channel.TextCrdtOperation(operation),
+            channel.TextCrdtMeta(message_id),
           )
         Ok(#(kernel, events, None)) ->
           Ok(
             #(
-              put_attached_channel(core, address, channel.TextState(kernel)),
-              tag_text_events(address, events),
+              put_attached_channel(core, address, channel.TextCrdtState(kernel)),
+              tag_text_crdt_events(address, events),
               [],
             ),
           )
@@ -10392,7 +10399,7 @@ fn mutate_text(
   }
 }
 
-pub fn text_insert(
+pub fn text_crdt_insert(
   core: Core,
   address: String,
   index: Int,
@@ -10401,10 +10408,10 @@ pub fn text_insert(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  mutate_text(core, address, text_kernel.insert(_, index, value))
+  mutate_text_crdt(core, address, text_crdt_kernel.insert(_, index, value))
 }
 
-pub fn text_delete_range(
+pub fn text_crdt_delete_range(
   core: Core,
   address: String,
   start: Int,
@@ -10413,10 +10420,10 @@ pub fn text_delete_range(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  mutate_text(core, address, text_kernel.delete_range(_, start, end))
+  mutate_text_crdt(core, address, text_crdt_kernel.delete_range(_, start, end))
 }
 
-pub fn text_replace_range(
+pub fn text_crdt_replace_range(
   core: Core,
   address: String,
   start: Int,
@@ -10426,10 +10433,15 @@ pub fn text_replace_range(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  mutate_text(core, address, text_kernel.replace_range(_, start, end, value))
+  mutate_text_crdt(core, address, text_crdt_kernel.replace_range(
+    _,
+    start,
+    end,
+    value,
+  ))
 }
 
-pub fn text_append(
+pub fn text_crdt_append(
   core: Core,
   address: String,
   value: String,
@@ -10437,8 +10449,8 @@ pub fn text_append(
   #(Core, List(#(String, ChannelEvent)), List(wire.OutboundOperation)),
   CoreError,
 ) {
-  mutate_text(core, address, fn(kernel) {
-    Ok(text_kernel.append(kernel, value))
+  mutate_text_crdt(core, address, fn(kernel) {
+    Ok(text_crdt_kernel.append(kernel, value))
   })
 }
 
@@ -11071,35 +11083,35 @@ fn locate_or_set(
   }
 }
 
-fn locate_sequence(
+fn locate_sequence_crdt(
   core: Core,
   address: String,
-) -> Result(Located(sequence_kernel.SequenceState), CoreError) {
+) -> Result(Located(sequence_crdt_kernel.SequenceCrdtState), CoreError) {
   use located <- result.try(locate_channel(core, address))
   case located {
-    Detached(channel.SequenceState(kernel)) -> Ok(Detached(kernel))
-    Attached(channel.SequenceState(kernel)) -> Ok(Attached(kernel))
+    Detached(channel.SequenceCrdtState(kernel)) -> Ok(Detached(kernel))
+    Attached(channel.SequenceCrdtState(kernel)) -> Ok(Attached(kernel))
     Detached(other) | Attached(other) ->
       Error(WrongChannelType(
         address,
-        expected: channel.SequenceChannel,
+        expected: channel.SequenceCrdtChannel,
         actual: channel.channel_type(other),
       ))
   }
 }
 
-fn locate_text(
+fn locate_text_crdt(
   core: Core,
   address: String,
-) -> Result(Located(text_kernel.TextState), CoreError) {
+) -> Result(Located(text_crdt_kernel.TextCrdtState), CoreError) {
   use located <- result.try(locate_channel(core, address))
   case located {
-    Detached(channel.TextState(kernel)) -> Ok(Detached(kernel))
-    Attached(channel.TextState(kernel)) -> Ok(Attached(kernel))
+    Detached(channel.TextCrdtState(kernel)) -> Ok(Detached(kernel))
+    Attached(channel.TextCrdtState(kernel)) -> Ok(Attached(kernel))
     Detached(other) | Attached(other) ->
       Error(WrongChannelType(
         address,
-        expected: channel.TextChannel,
+        expected: channel.TextCrdtChannel,
         actual: channel.channel_type(other),
       ))
   }
@@ -12297,18 +12309,18 @@ fn tag_or_set_events(
   list.map(events, fn(event) { #(address, channel.OrSetEvent(event)) })
 }
 
-fn tag_sequence_events(
+fn tag_sequence_crdt_events(
   address: String,
-  events: List(sequence_kernel.SequenceEvent),
+  events: List(sequence_crdt_kernel.SequenceCrdtEvent),
 ) -> List(#(String, ChannelEvent)) {
-  list.map(events, fn(event) { #(address, channel.SequenceEvent(event)) })
+  list.map(events, fn(event) { #(address, channel.SequenceCrdtEvent(event)) })
 }
 
-fn tag_text_events(
+fn tag_text_crdt_events(
   address: String,
-  events: List(text_kernel.TextEvent),
+  events: List(text_crdt_kernel.TextCrdtEvent),
 ) -> List(#(String, ChannelEvent)) {
-  list.map(events, fn(event) { #(address, channel.TextEvent(event)) })
+  list.map(events, fn(event) { #(address, channel.TextCrdtEvent(event)) })
 }
 
 fn tag_g_set_events(
@@ -12556,16 +12568,16 @@ pub fn or_set_values(core: Core, address: String) -> List(String) {
   }
 }
 
-pub fn sequence_values(core: Core, address: String) -> List(Json) {
+pub fn sequence_crdt_values(core: Core, address: String) -> List(Json) {
   case find_channel(core, address) {
-    Ok(channel.SequenceState(kernel)) -> sequence_kernel.values(kernel)
+    Ok(channel.SequenceCrdtState(kernel)) -> sequence_crdt_kernel.values(kernel)
     Ok(_) | Error(Nil) -> []
   }
 }
 
-pub fn sequence_length(core: Core, address: String) -> Int {
+pub fn sequence_crdt_length(core: Core, address: String) -> Int {
   case find_channel(core, address) {
-    Ok(channel.SequenceState(kernel)) -> sequence_kernel.length(kernel)
+    Ok(channel.SequenceCrdtState(kernel)) -> sequence_crdt_kernel.length(kernel)
     Ok(_) | Error(Nil) -> 0
   }
 }
@@ -12573,9 +12585,9 @@ pub fn sequence_length(core: Core, address: String) -> Int {
 /// The current visible optimistic string of the text channel. The result is `""`
 /// when the address does not exist, and when it does not name a text
 /// channel.
-pub fn text_value(core: Core, address: String) -> String {
+pub fn text_crdt_value(core: Core, address: String) -> String {
   case find_channel(core, address) {
-    Ok(channel.TextState(kernel)) -> text_kernel.value(kernel)
+    Ok(channel.TextCrdtState(kernel)) -> text_crdt_kernel.value(kernel)
     Ok(_) | Error(Nil) -> ""
   }
 }
@@ -12583,9 +12595,9 @@ pub fn text_value(core: Core, address: String) -> String {
 /// The current optimistic grapheme count of the text channel. The result is `0`
 /// when the address does not exist, and when it does not name a text
 /// channel.
-pub fn text_length(core: Core, address: String) -> Int {
+pub fn text_crdt_length(core: Core, address: String) -> Int {
   case find_channel(core, address) {
-    Ok(channel.TextState(kernel)) -> text_kernel.length(kernel)
+    Ok(channel.TextCrdtState(kernel)) -> text_crdt_kernel.length(kernel)
     Ok(_) | Error(Nil) -> 0
   }
 }
@@ -12594,21 +12606,21 @@ pub fn text_length(core: Core, address: String) -> Int {
 /// The result is an error string when the range `start..end` is invalid, when
 /// the address does not exist, and when the address does not name a text
 /// channel.
-pub fn text_substring(
+pub fn text_crdt_substring(
   core: Core,
   address: String,
   start: Int,
   end: Int,
 ) -> Result(String, String) {
   case find_channel(core, address) {
-    Ok(channel.TextState(kernel)) ->
-      case text_kernel.substring(kernel, start, end) {
+    Ok(channel.TextCrdtState(kernel)) ->
+      case text_crdt_kernel.substring(kernel, start, end) {
         Ok(value) -> Ok(value)
-        Error(error) -> Error(text_kernel.edit_error_detail(error))
+        Error(error) -> Error(text_crdt_kernel.edit_error_detail(error))
       }
     Ok(_) | Error(Nil) ->
       Error(
-        "text substring requires a text channel at "
+        "text_crdt_substring requires a TextCrdt channel at "
         <> address
         <> ", found none",
       )
@@ -12618,24 +12630,24 @@ pub fn text_substring(
 /// Create a stable anchor at the gap at `index`. `bias` selects the adjacent
 /// grapheme that the anchor binds to. `Before` binds it to the grapheme after
 /// the gap, and `After` binds it to the grapheme before the gap. See
-/// `text_kernel.Bias`. The result is an error string when the index is out of
+/// `text_crdt_kernel.Bias`. The result is an error string when the index is out of
 /// bounds, when the address does not exist, and when the address does not name a
 /// text channel.
-pub fn text_anchor_at(
+pub fn text_crdt_anchor_at(
   core: Core,
   address: String,
   index: Int,
-  bias: text_kernel.Bias,
-) -> Result(text_kernel.TextAnchor, String) {
+  bias: text_crdt_kernel.Bias,
+) -> Result(text_crdt_kernel.TextCrdtAnchor, String) {
   case find_channel(core, address) {
-    Ok(channel.TextState(kernel)) ->
-      case text_kernel.anchor_at(kernel, index, bias) {
+    Ok(channel.TextCrdtState(kernel)) ->
+      case text_crdt_kernel.anchor_at(kernel, index, bias) {
         Ok(anchor) -> Ok(anchor)
-        Error(error) -> Error(text_kernel.anchor_error_detail(error))
+        Error(error) -> Error(text_crdt_kernel.anchor_error_detail(error))
       }
     Ok(_) | Error(Nil) ->
       Error(
-        "text anchor_at requires a text channel at "
+        "text_crdt_anchor_at requires a TextCrdt channel at "
         <> address
         <> ", found none",
       )
@@ -12645,20 +12657,20 @@ pub fn text_anchor_at(
 /// Resolve an anchor to a current optimistic grapheme index. The result is an
 /// error string when the anchor target is stale or unknown, when the address
 /// does not exist, and when the address does not name a text channel.
-pub fn text_resolve_anchor(
+pub fn text_crdt_resolve_anchor(
   core: Core,
   address: String,
-  anchor: text_kernel.TextAnchor,
+  anchor: text_crdt_kernel.TextCrdtAnchor,
 ) -> Result(Int, String) {
   case find_channel(core, address) {
-    Ok(channel.TextState(kernel)) ->
-      case text_kernel.resolve_anchor(kernel, anchor) {
+    Ok(channel.TextCrdtState(kernel)) ->
+      case text_crdt_kernel.resolve_anchor(kernel, anchor) {
         Ok(index) -> Ok(index)
-        Error(error) -> Error(text_kernel.anchor_error_detail(error))
+        Error(error) -> Error(text_crdt_kernel.anchor_error_detail(error))
       }
     Ok(_) | Error(Nil) ->
       Error(
-        "text resolve_anchor requires a text channel at "
+        "text_crdt_resolve_anchor requires a TextCrdt channel at "
         <> address
         <> ", found none",
       )
@@ -12668,29 +12680,31 @@ pub fn text_resolve_anchor(
 /// An anchor at the start of the text. It always resolves to 0. The function is
 /// pure. It needs no `Core` value and no address, because the anchor carries no
 /// document state.
-pub fn text_start_anchor() -> text_kernel.TextAnchor {
-  text_kernel.start_anchor()
+pub fn text_crdt_start_anchor() -> text_crdt_kernel.TextCrdtAnchor {
+  text_crdt_kernel.start_anchor()
 }
 
 /// An anchor at the end of the text. It always resolves to the current grapheme
 /// count, and it moves as the text becomes longer. The function is pure, the
-/// same as `text_start_anchor`.
-pub fn text_end_anchor() -> text_kernel.TextAnchor {
-  text_kernel.end_anchor()
+/// same as `text_crdt_start_anchor`.
+pub fn text_crdt_end_anchor() -> text_crdt_kernel.TextCrdtAnchor {
+  text_crdt_kernel.end_anchor()
 }
 
 /// Encode an anchor as a self-describing JSON value, for example to send it
 /// through presence for a shared cursor.
-pub fn text_anchor_to_json(anchor: text_kernel.TextAnchor) -> Json {
-  text_kernel.anchor_to_json(anchor)
+pub fn text_crdt_anchor_to_json(
+  anchor: text_crdt_kernel.TextCrdtAnchor,
+) -> Json {
+  text_crdt_kernel.anchor_to_json(anchor)
 }
 
-/// Decode an anchor from a JSON string that `text_anchor_to_json` produced. The
+/// Decode an anchor from a JSON string that `text_crdt_anchor_to_json` produced. The
 /// result is an error string for malformed JSON.
-pub fn text_anchor_from_json(
+pub fn text_crdt_anchor_from_json(
   json_string: String,
-) -> Result(text_kernel.TextAnchor, String) {
-  case text_kernel.anchor_from_json(json_string) {
+) -> Result(text_crdt_kernel.TextCrdtAnchor, String) {
+  case text_crdt_kernel.anchor_from_json(json_string) {
     Ok(anchor) -> Ok(anchor)
     Error(error) ->
       Error("invalid anchor JSON: " <> format_json_decode_error(error))

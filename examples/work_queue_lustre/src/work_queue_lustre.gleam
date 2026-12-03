@@ -7,7 +7,7 @@
 ////   *dispatcher* role generates jobs into it.
 //// - **In progress** is the collection's held-jobs table: each entry is a job
 ////   exactly one client acquired, labelled with its owner.
-//// - **Done** is an ordinary `SharedSequence` append log, because the
+//// - **Done** is an ordinary `SequenceCrdt` append log, because the
 ////   consensus kernels deliberately drop completed jobs.
 ////
 //// Two consensus stories play out here, and both are non-optimistic on
@@ -40,7 +40,7 @@ import lustre/element/html
 import lustre/event
 
 import watershed.{
-  type Document, type FifoWorkQueue, type SharedSequence, type TaskManager,
+  type Document, type FifoWorkQueue, type SequenceCrdt, type TaskManager,
 }
 import watershed/browser
 import watershed/client_id
@@ -48,7 +48,7 @@ import watershed/fifo_work_queue_kernel.{
   type AcquireOutcome, type FifoWorkQueueEvent,
 }
 import watershed/presence
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 import watershed/task_manager_kernel.{type TaskManagerEvent}
 import watershed_lustre
 
@@ -96,7 +96,7 @@ type Status {
 }
 
 type Shared {
-  Shared(queue: FifoWorkQueue, roles: TaskManager, done: SharedSequence)
+  Shared(queue: FifoWorkQueue, roles: TaskManager, done: SequenceCrdt)
 }
 
 /// The nested channels as they resolve during bootstrap. Each `ensure_*`
@@ -105,7 +105,7 @@ type PendingShared {
   PendingShared(
     queue: Option(FifoWorkQueue),
     roles: Option(TaskManager),
-    done: Option(SharedSequence),
+    done: Option(SequenceCrdt),
   )
 }
 
@@ -149,10 +149,10 @@ type Msg {
   Connected(Result(Nil, String))
   EnsuredQueue(Result(FifoWorkQueue, String))
   EnsuredRoles(Result(TaskManager, String))
-  EnsuredDone(Result(SharedSequence, String))
+  EnsuredDone(Result(SequenceCrdt, String))
   QueueEvent(FifoWorkQueueEvent)
   RoleEvent(TaskManagerEvent)
-  DoneEvent(sequence_kernel.SequenceEvent)
+  DoneEvent(sequence_crdt_kernel.SequenceCrdtEvent)
   BecomeDispatcherClicked
   AbandonDispatcherClicked
   GenerateTick
@@ -262,9 +262,9 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
       let model = case model.shared {
         Some(shared) -> {
           let _ =
-            watershed.sequence_insert(
+            watershed.sequence_crdt_insert(
               shared.done,
-              watershed.sequence_length(shared.done),
+              watershed.sequence_crdt_length(shared.done),
               value,
             )
           Model(..model, claim: Idle)
@@ -296,7 +296,7 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     | RoleEvent(task_manager_kernel.RolledBack(_)) ->
       maybe_start_generator(snapshot(model))
 
-    DoneEvent(sequence_kernel.SequenceChanged(_)) -> #(
+    DoneEvent(sequence_crdt_kernel.SequenceCrdtChanged(_)) -> #(
       snapshot(model),
       effect.none(),
     )
@@ -442,7 +442,7 @@ fn bootstrap_effect(
       document_schema.roles(),
       EnsuredRoles,
     ),
-    watershed_lustre.ensure_sequence(
+    watershed_lustre.ensure_sequence_crdt(
       document,
       root,
       document_schema.completed(),
@@ -469,7 +469,7 @@ fn assemble(model: Model) -> #(Model, Effect(Msg)) {
         effect.batch([
           watershed_lustre.subscribe_fifo_work_queue(queue, QueueEvent),
           watershed_lustre.subscribe_task_manager(roles, RoleEvent),
-          watershed_lustre.subscribe_sequence(done, DoneEvent),
+          watershed_lustre.subscribe_sequence_crdt(done, DoneEvent),
         ]),
       )
     }
@@ -503,7 +503,7 @@ fn snapshot(model: Model) -> Model {
               entry
             #(acquire_id, job.from_json(value), owner)
           }),
-        done: watershed.sequence_values(shared.done)
+        done: watershed.sequence_crdt_values(shared.done)
           |> list.map(job.from_json),
         role_assignee: role_assignee,
         volunteered: watershed.task_queued(shared.roles, dispatcher_role),

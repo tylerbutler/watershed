@@ -13,7 +13,7 @@ const clients = [
     <h2 id="text-demo-title">One shared string, live</h2>
     <p>
       Three <code>watershed</code> documents share one
-      <code>SharedText</code>, a collaboratively-typed string. One client
+      <code>TextCrdt</code>, a collaboratively-typed string. One client
       creates it and shares the handle; the others resolve it. They talk to one
       <code>sluice</code>, the in-memory server that ships in the library. It runs the production client runtime without a
       network backend. Type in any editor:
@@ -37,7 +37,7 @@ const clients = [
       <em>one</em> grapheme, one index; a cursor can never split it. The
       <strong>í</strong> in <span class="g-chip">río</span> is a letter plus a
       <strong>combining accent</strong>, again one grapheme. And
-      <span class="g-chip">🏞️</span> includes a variation selector. SharedText
+      <span class="g-chip">🏞️</span> includes a variation selector. TextCrdt
       indexes by grapheme, so none of these can be bisected by an edit.
     </p>
   </div>

@@ -278,7 +278,7 @@ test("claims-seeding contains seed_givens", () => {
 test("anchors-not-offsets contains refresh_anchor", () => {
   const s = snippets["anchors-not-offsets"];
   assert.ok(s.code.includes("fn refresh_anchor("));
-  assert.ok(s.code.includes("text_resolve_anchor("));
+  assert.ok(s.code.includes("text_crdt_resolve_anchor("));
 });
 
 test("authoritative-channel contains render_column", () => {

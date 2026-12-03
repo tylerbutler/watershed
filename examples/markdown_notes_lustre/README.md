@@ -8,7 +8,7 @@ The root document is a **register-mode OR-map**:
 
 | Root key | Value | Why |
 | --- | --- | --- |
-| `<note name>` | `TextChannel` address | note bodies are plain shared text; the address is stored directly |
+| `<note name>` | `TextCrdtChannel` address | note bodies are plain shared text; the address is stored directly |
 | `"\ttags"` | OR-set address | note/tag pairs live in one shared set |
 | `"\torder"` | sequence address | sidebar order is one shared sequence |
 

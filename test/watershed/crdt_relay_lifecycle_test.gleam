@@ -2296,23 +2296,24 @@ pub fn an_or_set_peer_converges_when_the_relay_drops_test() -> Nil {
 /// for, and the two agree.
 pub fn a_sequence_peer_converges_when_the_relay_drops_test() -> Nil {
   let environment = setup(Auto)
-  let #(alpha, _) = spawn_kind(environment, "alpha", Auto, p2p.sequence_root())
+  let #(alpha, _) =
+    spawn_kind(environment, "alpha", Auto, p2p.sequence_crdt_root())
   let #(carol, _) =
-    spawn_kind(environment, "carol", P2pOnly, p2p.sequence_root())
+    spawn_kind(environment, "carol", P2pOnly, p2p.sequence_crdt_root())
   settle(environment)
   crdt_js.relay_is_primary(alpha) |> expect.to_be_true()
 
   let assert Ok(Nil) =
-    crdt_js.sequence_insert(crdt_js.root(alpha), 0, json.string("harbour"))
+    crdt_js.sequence_crdt_insert(crdt_js.root(alpha), 0, json.string("harbour"))
   let assert Ok(Nil) =
-    crdt_js.sequence_insert(crdt_js.root(alpha), 1, json.string("ferry"))
+    crdt_js.sequence_crdt_insert(crdt_js.root(alpha), 1, json.string("ferry"))
   settle(environment)
-  let assert Ok(behind) = crdt_js.sequence_values(crdt_js.root(carol))
+  let assert Ok(behind) = crdt_js.sequence_crdt_values(crdt_js.root(carol))
   list.length(behind) |> expect.to_equal(0)
 
   relay_fake.stop(hub_of(environment))
   settle(environment)
-  let assert Ok(caught_up) = crdt_js.sequence_values(crdt_js.root(carol))
+  let assert Ok(caught_up) = crdt_js.sequence_crdt_values(crdt_js.root(carol))
   list.length(caught_up) |> expect.to_equal(2)
   checked.value(crdt_js.digest(carol))
   |> expect.to_equal(checked.value(crdt_js.digest(alpha)))
@@ -2323,18 +2324,19 @@ pub fn a_sequence_peer_converges_when_the_relay_drops_test() -> Nil {
 /// state has to end up with the same string rather than a plausible one.
 pub fn a_text_peer_converges_when_the_relay_drops_test() -> Nil {
   let environment = setup(Auto)
-  let #(alpha, _) = spawn_kind(environment, "alpha", Auto, p2p.text_root())
-  let #(carol, _) = spawn_kind(environment, "carol", P2pOnly, p2p.text_root())
+  let #(alpha, _) = spawn_kind(environment, "alpha", Auto, p2p.text_crdt_root())
+  let #(carol, _) =
+    spawn_kind(environment, "carol", P2pOnly, p2p.text_crdt_root())
   settle(environment)
   crdt_js.relay_is_primary(alpha) |> expect.to_be_true()
 
-  let assert Ok(Nil) = crdt_js.text_append(crdt_js.root(alpha), "harbour")
+  let assert Ok(Nil) = crdt_js.text_crdt_append(crdt_js.root(alpha), "harbour")
   settle(environment)
-  crdt_js.text_value(crdt_js.root(carol)) |> expect.to_equal(Ok(""))
+  crdt_js.text_crdt_value(crdt_js.root(carol)) |> expect.to_equal(Ok(""))
 
   relay_fake.stop(hub_of(environment))
   settle(environment)
-  crdt_js.text_value(crdt_js.root(carol)) |> expect.to_equal(Ok("harbour"))
+  crdt_js.text_crdt_value(crdt_js.root(carol)) |> expect.to_equal(Ok("harbour"))
   checked.value(crdt_js.digest(carol))
   |> expect.to_equal(checked.value(crdt_js.digest(alpha)))
 }

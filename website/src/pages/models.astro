@@ -47,7 +47,7 @@ const models = [
       "Watershed ships two OT kernels on the same single-op-in-flight client protocol. json_ot is a faithful port of the ottypes json0 algebra for structured JSON documents. SharedRichText runs that protocol over quill-delta's rich-text algebra (retain/insert/delete spans, attribute patches, embeds) for collaborative Quill editors. In both, concurrent ops have their positions transformed so every replica converges identically.",
     ],
     tradeoff:
-      "Minimal per-op metadata and a natural fit for ordered sequences and rich text (SharedSequence covers similar ground by merge). The cost: transform functions must be correct for every pair of op types.",
+      "Minimal per-op metadata and a natural fit for ordered sequences and rich text (SequenceCrdt covers similar ground by merge). The cost: transform functions must be correct for every pair of op types.",
     members: ot.map((s) => ({
       name: s.name,
       href: s.demoHref ?? `/structures/${s.slug}#${s.id}`,

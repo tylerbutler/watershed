@@ -51,14 +51,14 @@ fn attach_shared_task_collection_subtree(
   document: watershed.Document(Root),
 ) -> watershed.SharedMap {
   let assert Ok(subtree) = watershed.create_map(document)
-  let assert Ok(order) = watershed.create_sequence(document)
+  let assert Ok(order) = watershed.create_sequence_crdt(document)
   let assert Ok(records) = watershed.create_map(document)
   watershed.set(
     watershed.root(document),
     "shared",
     watershed.handle_of(subtree),
   )
-  watershed.set(subtree, "task_order", watershed.sequence_handle_of(order))
+  watershed.set(subtree, "task_order", watershed.sequence_crdt_handle_of(order))
   watershed.set(subtree, "task_records", watershed.handle_of(records))
   subtree
 }
@@ -201,8 +201,10 @@ pub fn bootstrap_twice_adopts_same_handles_and_data_test() -> Nil {
 
   let tasks_a = start_task_collection(room, tasks_tree, invalidations())
   let tasks_b = start_task_collection(room, tasks_tree, invalidations())
-  watershed.sequence_handle_of(task_collection.order(tasks_a))
-  |> should.equal(watershed.sequence_handle_of(task_collection.order(tasks_b)))
+  watershed.sequence_crdt_handle_of(task_collection.order(tasks_a))
+  |> should.equal(
+    watershed.sequence_crdt_handle_of(task_collection.order(tasks_b)),
+  )
   watershed.handle_of(task_collection.records(tasks_a))
   |> should.equal(watershed.handle_of(task_collection.records(tasks_b)))
   task_collection.tasks(tasks_a) |> should.equal(task_collection.tasks(tasks_b))
@@ -214,16 +216,16 @@ pub fn bootstrap_twice_adopts_same_handles_and_data_test() -> Nil {
 
   let notes_a = start_notes(room, notes_tree, invalidations())
   let notes_b = start_notes(room, notes_tree, invalidations())
-  watershed.text_handle_of(notes.text(notes_a))
-  |> should.equal(watershed.text_handle_of(notes.text(notes_b)))
-  watershed.text_value(notes.text(notes_a))
-  |> should.equal(watershed.text_value(notes.text(notes_b)))
+  watershed.text_crdt_handle_of(notes.text(notes_a))
+  |> should.equal(watershed.text_crdt_handle_of(notes.text(notes_b)))
+  watershed.text_crdt_value(notes.text(notes_a))
+  |> should.equal(watershed.text_crdt_value(notes.text(notes_b)))
 
   let activity_a = start_activity(room, activity_tree, invalidations())
   let activity_b = start_activity(room, activity_tree, invalidations())
-  watershed.sequence_handle_of(activity.entries_sequence(activity_a))
+  watershed.sequence_crdt_handle_of(activity.entries_sequence(activity_a))
   |> should.equal(
-    watershed.sequence_handle_of(activity.entries_sequence(activity_b)),
+    watershed.sequence_crdt_handle_of(activity.entries_sequence(activity_b)),
   )
   activity.entries(activity_a) |> should.equal(activity.entries(activity_b))
 
@@ -261,7 +263,8 @@ pub fn stop_and_restart_preserves_data_test() -> Nil {
   |> payload.decode
   |> should.equal(Ok(payload.TaskPayload(..first_task, completed: True)))
 
-  let assert Ok(Nil) = watershed.text_append(notes.text(notes_running), "Alpha")
+  let assert Ok(Nil) =
+    watershed.text_crdt_append(notes.text(notes_running), "Alpha")
   let assert Ok(#(next_activity, [])) =
     activity.append_entry(
       activity_running,
@@ -297,7 +300,8 @@ pub fn stop_and_restart_preserves_data_test() -> Nil {
       completed: True,
     )),
   )
-  let assert Ok(Nil) = watershed.text_append(notes.text(notes_running), " Beta")
+  let assert Ok(Nil) =
+    watershed.text_crdt_append(notes.text(notes_running), " Beta")
   let assert Ok(#(_, [])) =
     activity.append_entry(
       activity_running,
@@ -324,7 +328,7 @@ pub fn stop_and_restart_preserves_data_test() -> Nil {
       completed: True,
     )),
   )
-  watershed.text_value(notes.text(restarted_notes))
+  watershed.text_crdt_value(notes.text(restarted_notes))
   |> should.equal("Alpha Beta")
   activity.entries(restarted_activity)
   |> should.equal([
@@ -427,7 +431,7 @@ pub fn activity_append_writes_one_record_test() -> Nil {
   let assert Ok(#(next_running, events)) = activity.append_entry(running, entry)
 
   events |> should.equal([])
-  watershed.sequence_values(activity.entries_sequence(next_running))
+  watershed.sequence_crdt_values(activity.entries_sequence(next_running))
   |> list.length
   |> should.equal(1)
   activity.entries(next_running)
@@ -445,7 +449,7 @@ pub fn activity_reads_legacy_task_records_test() -> Nil {
     )
 
   let assert Ok(Nil) =
-    watershed.sequence_insert(
+    watershed.sequence_crdt_insert(
       activity.entries_sequence(running),
       0,
       payload.encode(entry),
@@ -767,7 +771,7 @@ pub fn concurrent_bootstrap_keeps_three_unique_task_ids_test() -> Nil {
   sluice_js.resume(sluice, document_b)
   sluice_js.settle(sluice)
 
-  watershed.sequence_values(task_collection.order(running_a))
+  watershed.sequence_crdt_values(task_collection.order(running_a))
   |> list.length
   |> should.equal(6)
   task_ids(task_collection.tasks(running_a))

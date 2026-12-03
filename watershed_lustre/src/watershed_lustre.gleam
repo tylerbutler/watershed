@@ -64,8 +64,8 @@ import watershed.{
   type Claims, type Document, type FifoWorkQueue, type GCounter, type GSet,
   type JsonOt, type LwwMap, type LwwRegister, type MvRegister, type OrMap,
   type OrSet, type PactMap, type PnCounter, type RegisterMap, type Ripple,
-  type SharedCounter, type SharedDirectory, type SharedMap, type SharedRichText,
-  type SharedSequence, type SharedText, type TaskManager, type TwoPSet,
+  type SequenceCrdt, type SharedCounter, type SharedDirectory, type SharedMap,
+  type SharedRichText, type TaskManager, type TextCrdt, type TwoPSet,
   type TypedMap, type WatershedConfig, WatershedConfig,
 }
 import watershed/claim_outcome_js
@@ -90,9 +90,9 @@ import watershed/runtime
 import watershed/schema.{
   type ChannelField, type ChildField, type Field, type FieldChange,
 }
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 import watershed/task_manager_kernel
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 import watershed/two_p_set_kernel
 
 @external(javascript, "./watershed_lustre_ffi.mjs", "queue_microtask")
@@ -520,34 +520,34 @@ pub fn subscribe_task_manager(
 }
 
 /// Subscribe to a sequence channel. `to_msg` receives every local and remote
-/// `sequence_kernel.SequenceEvent` value, which carries the full list of values
+/// `sequence_crdt_kernel.SequenceCrdtEvent` value, which carries the full list of values
 /// after the edit. An insert, a delete, a move, and a replace all arrive in the
 /// same form.
-pub fn subscribe_sequence(
-  sequence: SharedSequence,
-  to_msg to_msg: fn(sequence_kernel.SequenceEvent) -> msg,
+pub fn subscribe_sequence_crdt(
+  sequence: SequenceCrdt,
+  to_msg to_msg: fn(sequence_crdt_kernel.SequenceCrdtEvent) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
   let _ =
-    watershed.subscribe_sequence(sequence, fn(event) {
+    watershed.subscribe_sequence_crdt(sequence, fn(event) {
       queue_microtask(fn() { dispatch(to_msg(event)) })
     })
   Nil
 }
 
 /// Subscribe to a text channel. `to_msg` receives every local and remote
-/// `text_kernel.TextEvent` value, which is a `TextChanged` event that carries
+/// `text_crdt_kernel.TextCrdtEvent` value, which is a `TextCrdtChanged` event that carries
 /// the full optimistic string after the edit. An insert, a delete, a replace,
 /// and an append all arrive in the same form, and none of them carries a stale
 /// author index. Read the channel again on that event, to render the committed
 /// optimistic state.
-pub fn subscribe_text(
-  text: SharedText,
-  to_msg to_msg: fn(text_kernel.TextEvent) -> msg,
+pub fn subscribe_text_crdt(
+  text: TextCrdt,
+  to_msg to_msg: fn(text_crdt_kernel.TextCrdtEvent) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
   let _ =
-    watershed.subscribe_text(text, fn(event) {
+    watershed.subscribe_text_crdt(text, fn(event) {
       queue_microtask(fn() { dispatch(to_msg(event)) })
     })
   Nil
@@ -558,12 +558,16 @@ pub fn subscribe_text(
 /// Use this form when a nested component can bind to a different text channel
 /// during its lifetime. Call `watershed.unsubscribe` with the token before the
 /// component releases the old binding.
-pub fn subscribe_text_cancellable(
-  text: SharedText,
-  to_msg to_msg: fn(text_kernel.TextEvent) -> msg,
+pub fn subscribe_text_crdt_cancellable(
+  text: TextCrdt,
+  to_msg to_msg: fn(text_crdt_kernel.TextCrdtEvent) -> msg,
   subscribed subscribed: fn(watershed.SubscriptionToken) -> msg,
 ) -> Effect(msg) {
-  subscribe_cancellable(watershed.subscribe_text(text, _), to_msg, subscribed)
+  subscribe_cancellable(
+    watershed.subscribe_text_crdt(text, _),
+    to_msg,
+    subscribed,
+  )
 }
 
 /// Subscribe to a rich text channel. `to_msg` receives every local and remote
@@ -879,28 +883,28 @@ pub fn ensure_fifo_work_queue(
 
 /// Make sure that a sequence exists under `field`. If none exists, the effect
 /// creates an empty one.
-pub fn ensure_sequence(
+pub fn ensure_sequence_crdt(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.SequenceChannel),
-  to_msg to_msg: fn(Result(SharedSequence, String)) -> msg,
+  field: ChannelField(s, schema.SequenceCrdtChannel),
+  to_msg to_msg: fn(Result(SequenceCrdt, String)) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
-  watershed.ensure_sequence(document, typed_map, field, fn(result) {
+  watershed.ensure_sequence_crdt(document, typed_map, field, fn(result) {
     queue_microtask(fn() { dispatch(to_msg(result)) })
   })
 }
 
 /// Make sure that a text channel exists under `field`. If none exists, the
 /// effect creates an empty one.
-pub fn ensure_text(
+pub fn ensure_text_crdt(
   document: Document(root),
   typed_map: TypedMap(s),
-  field: ChannelField(s, schema.TextChannel),
-  to_msg to_msg: fn(Result(SharedText, String)) -> msg,
+  field: ChannelField(s, schema.TextCrdtChannel),
+  to_msg to_msg: fn(Result(TextCrdt, String)) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
-  watershed.ensure_text(document, typed_map, field, fn(result) {
+  watershed.ensure_text_crdt(document, typed_map, field, fn(result) {
     queue_microtask(fn() { dispatch(to_msg(result)) })
   })
 }

@@ -60,9 +60,9 @@ import watershed/pn_counter_kernel
 import watershed/register_map_kernel
 import watershed/rich_text
 import watershed/rich_text_kernel
-import watershed/sequence_kernel
+import watershed/sequence_crdt_kernel
 import watershed/task_manager_kernel
-import watershed/text_kernel
+import watershed/text_crdt_kernel
 import watershed/tree/history
 import watershed/tree/types as tree_types
 import watershed/tree_kernel
@@ -91,9 +91,9 @@ pub type ChannelType {
   JsonOtChannel
   DirectoryChannel
   FifoWorkQueueChannel
-  SequenceChannel
+  SequenceCrdtChannel
   RichTextChannel
-  TextChannel
+  TextCrdtChannel
   TreeChannel
 }
 
@@ -118,9 +118,9 @@ pub type ChannelInit {
   InitJsonOt
   InitDirectory
   InitFifoWorkQueue
-  InitSequence
+  InitSequenceCrdt
   InitRichText
-  InitText
+  InitTextCrdt
   InitTree(state: tree_kernel.TreeState)
 }
 
@@ -144,9 +144,9 @@ pub fn type_to_string(channel_type: ChannelType) -> String {
     JsonOtChannel -> wire.channel_type_json_ot
     DirectoryChannel -> wire.channel_type_directory
     FifoWorkQueueChannel -> wire.channel_type_fifo_work_queue
-    SequenceChannel -> wire.channel_type_sequence
+    SequenceCrdtChannel -> wire.channel_type_sequence_crdt
     RichTextChannel -> wire.channel_type_rich_text
-    TextChannel -> wire.channel_type_text
+    TextCrdtChannel -> wire.channel_type_text_crdt
     TreeChannel -> "tree"
   }
 }
@@ -210,9 +210,9 @@ pub fn string_to_type(raw: String) -> Result(ChannelType, Nil) {
     _ if raw == wire.channel_type_json_ot -> Ok(JsonOtChannel)
     _ if raw == wire.channel_type_directory -> Ok(DirectoryChannel)
     _ if raw == wire.channel_type_fifo_work_queue -> Ok(FifoWorkQueueChannel)
-    _ if raw == wire.channel_type_sequence -> Ok(SequenceChannel)
+    _ if raw == wire.channel_type_sequence_crdt -> Ok(SequenceCrdtChannel)
     _ if raw == wire.channel_type_rich_text -> Ok(RichTextChannel)
-    _ if raw == wire.channel_type_text -> Ok(TextChannel)
+    _ if raw == wire.channel_type_text_crdt -> Ok(TextCrdtChannel)
     "tree" -> Ok(TreeChannel)
     _ -> Error(Nil)
   }
@@ -238,9 +238,9 @@ pub fn init_type(init: ChannelInit) -> ChannelType {
     InitJsonOt -> JsonOtChannel
     InitDirectory -> DirectoryChannel
     InitFifoWorkQueue -> FifoWorkQueueChannel
-    InitSequence -> SequenceChannel
+    InitSequenceCrdt -> SequenceCrdtChannel
     InitRichText -> RichTextChannel
-    InitText -> TextChannel
+    InitTextCrdt -> TextCrdtChannel
     InitTree(_) -> TreeChannel
   }
 }
@@ -258,8 +258,8 @@ pub fn supports_p2p(channel_type: ChannelType) -> Bool {
     | OrSetChannel
     | GSetChannel
     | TwoPSetChannel
-    | SequenceChannel
-    | TextChannel -> True
+    | SequenceCrdtChannel
+    | TextCrdtChannel -> True
     MapChannel
     | CounterChannel
     | RegisterMapChannel
@@ -294,9 +294,9 @@ pub type ChannelState {
   JsonOtState(json_ot_kernel.JsonOtState)
   DirectoryState(directory_kernel.DirectoryState)
   FifoWorkQueueState(fifo_work_queue_kernel.FifoWorkQueueState)
-  SequenceState(sequence_kernel.SequenceState)
+  SequenceCrdtState(sequence_crdt_kernel.SequenceCrdtState)
   RichTextState(rich_text_kernel.RichTextState)
-  TextState(text_kernel.TextState)
+  TextCrdtState(text_crdt_kernel.TextCrdtState)
   TreeState(state: tree_kernel.TreeState)
 }
 
@@ -331,9 +331,9 @@ pub type ChannelOperation {
     message_id: Int,
   )
   FifoWorkQueueOperation(fifo_work_queue_kernel.FifoWorkQueueOperation)
-  SequenceOperation(sequence_kernel.SequenceOperation)
+  SequenceCrdtOperation(sequence_crdt_kernel.SequenceCrdtOperation)
   RichTextOperation(rich_text_kernel.RichTextWireOperation)
-  TextOperation(text_kernel.TextOperation)
+  TextCrdtOperation(text_crdt_kernel.TextCrdtOperation)
   TreeOperation(commit: history.Commit)
 }
 
@@ -361,14 +361,14 @@ pub type P2pEdit {
   GSetAddEdit(element: String)
   TwoPSetAddEdit(element: String)
   TwoPSetRemoveEdit(element: String)
-  SequenceInsertEdit(index: Int, value: Json)
-  SequenceDeleteEdit(index: Int)
-  SequenceMoveEdit(from_index: Int, to_index: Int)
-  SequenceReplaceEdit(index: Int, value: Json)
-  TextInsertEdit(index: Int, value: String)
-  TextDeleteRangeEdit(start: Int, end: Int)
-  TextReplaceRangeEdit(start: Int, end: Int, value: String)
-  TextAppendEdit(value: String)
+  SequenceCrdtInsertEdit(index: Int, value: Json)
+  SequenceCrdtDeleteEdit(index: Int)
+  SequenceCrdtMoveEdit(from_index: Int, to_index: Int)
+  SequenceCrdtReplaceEdit(index: Int, value: Json)
+  TextCrdtInsertEdit(index: Int, value: String)
+  TextCrdtDeleteRangeEdit(start: Int, end: Int)
+  TextCrdtReplaceRangeEdit(start: Int, end: Int, value: String)
+  TextCrdtAppendEdit(value: String)
 }
 
 /// A kernel event. The runtime adds the address to it before the fan-out.
@@ -391,9 +391,9 @@ pub type ChannelEvent {
   JsonOtEvent(json_ot_kernel.JsonOtEvent)
   DirectoryEvent(directory_kernel.DirectoryEvent)
   FifoWorkQueueEvent(fifo_work_queue_kernel.FifoWorkQueueEvent)
-  SequenceEvent(sequence_kernel.SequenceEvent)
+  SequenceCrdtEvent(sequence_crdt_kernel.SequenceCrdtEvent)
   RichTextEvent(rich_text_kernel.RichTextEvent)
-  TextEvent(text_kernel.TextEvent)
+  TextCrdtEvent(text_crdt_kernel.TextCrdtEvent)
   TreeEvent(event: tree_kernel.TreeEvent)
   TreeCommitApplied(
     revision: fluid_ids.StableId,
@@ -432,9 +432,9 @@ pub type Snapshot {
     queue: List(Json),
     jobs: List(#(String, fifo_work_queue_kernel.JobEntry)),
   )
-  SequenceSummary(state: Sequence(Json))
+  SequenceCrdtSummary(state: Sequence(Json))
   RichTextSnapshot(document: rich_text.Document)
-  TextSummary(state: Text)
+  TextCrdtSummary(state: Text)
   TreeSnapshot(snapshot: tree_kernel.TreeSnapshot)
 }
 
@@ -464,8 +464,8 @@ pub type LocalOperationMeta {
   TwoPSetMeta(message_id: Int)
   TaskManagerMeta(message_id: Int)
   DirectoryMeta(message_id: Int)
-  SequenceMeta(message_id: Int)
-  TextMeta(message_id: Int)
+  SequenceCrdtMeta(message_id: Int)
+  TextCrdtMeta(message_id: Int)
   TreeMeta(revision: fluid_ids.StableId)
 }
 
@@ -556,9 +556,9 @@ pub fn channel_type(state: ChannelState) -> ChannelType {
     JsonOtState(_) -> JsonOtChannel
     DirectoryState(_) -> DirectoryChannel
     FifoWorkQueueState(_) -> FifoWorkQueueChannel
-    SequenceState(_) -> SequenceChannel
+    SequenceCrdtState(_) -> SequenceCrdtChannel
     RichTextState(_) -> RichTextChannel
-    TextState(_) -> TextChannel
+    TextCrdtState(_) -> TextCrdtChannel
     TreeState(_) -> TreeChannel
   }
 }
@@ -583,9 +583,9 @@ pub fn snapshot_type(snapshot: Snapshot) -> ChannelType {
     JsonOtSnapshot(_) -> JsonOtChannel
     DirectorySnapshot(_) -> DirectoryChannel
     FifoWorkQueueSnapshot(_, _) -> FifoWorkQueueChannel
-    SequenceSummary(_) -> SequenceChannel
+    SequenceCrdtSummary(_) -> SequenceCrdtChannel
     RichTextSnapshot(_) -> RichTextChannel
-    TextSummary(_) -> TextChannel
+    TextCrdtSummary(_) -> TextCrdtChannel
     TreeSnapshot(_) -> TreeChannel
   }
 }
@@ -620,9 +620,10 @@ pub fn new(init: ChannelInit, replica replica: String) -> ChannelState {
     InitJsonOt -> JsonOtState(json_ot_kernel.new())
     InitDirectory -> DirectoryState(directory_kernel.new())
     InitFifoWorkQueue -> FifoWorkQueueState(fifo_work_queue_kernel.new())
-    InitSequence -> SequenceState(sequence_kernel.new(replica_id.new(replica)))
+    InitSequenceCrdt ->
+      SequenceCrdtState(sequence_crdt_kernel.new(replica_id.new(replica)))
     InitRichText -> RichTextState(rich_text_kernel.new())
-    InitText -> TextState(text_kernel.new(replica_id.new(replica)))
+    InitTextCrdt -> TextCrdtState(text_crdt_kernel.new(replica_id.new(replica)))
     InitTree(state) -> TreeState(state)
   }
 }
@@ -696,17 +697,22 @@ pub fn from_snapshot(
       Ok(DirectoryState(directory_kernel.from_summary(summary)))
     FifoWorkQueueSnapshot(queue, jobs) ->
       Ok(FifoWorkQueueState(fifo_work_queue_kernel.from_summary(queue, jobs)))
-    SequenceSummary(state) ->
+    SequenceCrdtSummary(state) ->
       Ok(
-        SequenceState(sequence_kernel.from_sequenced(
+        SequenceCrdtState(sequence_crdt_kernel.from_sequenced(
           state,
           replica_id.new(replica),
         )),
       )
     RichTextSnapshot(document) ->
       Ok(RichTextState(rich_text_kernel.from_summary(document)))
-    TextSummary(state) ->
-      Ok(TextState(text_kernel.from_sequenced(state, replica_id.new(replica))))
+    TextCrdtSummary(state) ->
+      Ok(
+        TextCrdtState(text_crdt_kernel.from_sequenced(
+          state,
+          replica_id.new(replica),
+        )),
+      )
     TreeSnapshot(_) -> Error("tree snapshot requires document context")
   }
 }
@@ -756,10 +762,10 @@ pub fn snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
         fifo_work_queue_kernel.summary_queue(kernel),
         fifo_work_queue_kernel.summary_jobs(kernel),
       ))
-    SequenceState(kernel) -> Ok(SequenceSummary(kernel.sequenced))
+    SequenceCrdtState(kernel) -> Ok(SequenceCrdtSummary(kernel.sequenced))
     RichTextState(kernel) ->
       Ok(RichTextSnapshot(rich_text_kernel.summary(kernel)))
-    TextState(kernel) -> Ok(TextSummary(kernel.sequenced))
+    TextCrdtState(kernel) -> Ok(TextCrdtSummary(kernel.sequenced))
     TreeState(kernel) ->
       tree_kernel.snapshot(kernel)
       |> result.map(TreeSnapshot)
@@ -820,13 +826,13 @@ pub fn attach_snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
         fifo_work_queue_kernel.summary_queue(kernel),
         fifo_work_queue_kernel.summary_jobs(kernel),
       ))
-    SequenceState(kernel) -> Ok(SequenceSummary(kernel.optimistic))
+    SequenceCrdtState(kernel) -> Ok(SequenceCrdtSummary(kernel.optimistic))
     RichTextState(kernel) ->
       case rich_text_kernel.view(kernel) {
         Ok(document) -> Ok(RichTextSnapshot(document))
         Error(_) -> Ok(RichTextSnapshot(rich_text_kernel.summary(kernel)))
       }
-    TextState(kernel) -> Ok(TextSummary(kernel.optimistic))
+    TextCrdtState(kernel) -> Ok(TextCrdtSummary(kernel.optimistic))
     TreeState(_) ->
       Error(UnsupportedTreeOperation("tree attach requires document context"))
   }
@@ -860,9 +866,10 @@ pub fn attach_state(
     GSetState(kernel) -> Ok(GSetState(g_set_kernel.promote_attach(kernel)))
     TwoPSetState(kernel) ->
       Ok(TwoPSetState(two_p_set_kernel.promote_attach(kernel)))
-    SequenceState(kernel) ->
-      Ok(SequenceState(sequence_kernel.promote_attach(kernel)))
-    TextState(kernel) -> Ok(TextState(text_kernel.promote_attach(kernel)))
+    SequenceCrdtState(kernel) ->
+      Ok(SequenceCrdtState(sequence_crdt_kernel.promote_attach(kernel)))
+    TextCrdtState(kernel) ->
+      Ok(TextCrdtState(text_crdt_kernel.promote_attach(kernel)))
     MapState(_)
     | CounterState(_)
     | PnCounterState(_)
@@ -1033,9 +1040,10 @@ pub fn apply_remote(
         #(FifoWorkQueueState(kernel), list.map(events, FifoWorkQueueEvent), []),
       )
     }
-    SequenceState(kernel), SequenceOperation(operation) -> {
-      let #(kernel, events) = sequence_kernel.apply_remote(kernel, operation)
-      Ok(#(SequenceState(kernel), list.map(events, SequenceEvent), []))
+    SequenceCrdtState(kernel), SequenceCrdtOperation(operation) -> {
+      let #(kernel, events) =
+        sequence_crdt_kernel.apply_remote(kernel, operation)
+      Ok(#(SequenceCrdtState(kernel), list.map(events, SequenceCrdtEvent), []))
     }
     RichTextState(kernel), RichTextOperation(operation) ->
       case
@@ -1053,9 +1061,9 @@ pub fn apply_remote(
         Error(rich_text_kernel.RichTextFailure(error)) ->
           Error(CorruptRemoteOperation(rich_text_error_detail(error)))
       }
-    TextState(kernel), TextOperation(operation) -> {
-      let #(kernel, events) = text_kernel.apply_remote(kernel, operation)
-      Ok(#(TextState(kernel), list.map(events, TextEvent), []))
+    TextCrdtState(kernel), TextCrdtOperation(operation) -> {
+      let #(kernel, events) = text_crdt_kernel.apply_remote(kernel, operation)
+      Ok(#(TextCrdtState(kernel), list.map(events, TextCrdtEvent), []))
     }
     LwwMapState(_), _
     | LwwRegisterState(_), _
@@ -1075,9 +1083,9 @@ pub fn apply_remote(
     | JsonOtState(_), _
     | DirectoryState(_), _
     | FifoWorkQueueState(_), _
-    | SequenceState(_), _
+    | SequenceCrdtState(_), _
     | RichTextState(_), _
-    | TextState(_), _
+    | TextCrdtState(_), _
     | TreeState(_), _
     -> Error(wrong_channel_type(state, "remote op"))
   }
@@ -1168,9 +1176,9 @@ pub fn applies_own_on_sequence(state: ChannelState) -> Bool {
     | JsonOtState(_)
     | DirectoryState(_)
     | FifoWorkQueueState(_)
-    | SequenceState(_)
+    | SequenceCrdtState(_)
     | RichTextState(_)
-    | TextState(_)
+    | TextCrdtState(_)
     | TreeState(_) -> False
   }
 }
@@ -1221,9 +1229,9 @@ pub fn on_leave(
     | ClaimsState(_)
     | JsonOtState(_)
     | DirectoryState(_)
-    | SequenceState(_)
+    | SequenceCrdtState(_)
     | RichTextState(_)
-    | TextState(_)
+    | TextCrdtState(_)
     | TreeState(_) -> #(state, [])
   }
 }
@@ -1311,9 +1319,10 @@ pub fn ack_local(
           Error(UnexpectedAck("counter ack has task-manager metadata"))
         DirectoryMeta(_) ->
           Error(UnexpectedAck("counter ack has directory metadata"))
-        SequenceMeta(_) ->
-          Error(UnexpectedAck("counter ack has sequence metadata"))
-        TextMeta(_) -> Error(UnexpectedAck("counter ack has text metadata"))
+        SequenceCrdtMeta(_) ->
+          Error(UnexpectedAck("counter ack has sequence CRDT metadata"))
+        TextCrdtMeta(_) ->
+          Error(UnexpectedAck("counter ack has text CRDT metadata"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
     PnCounterState(kernel), PnCounterOperation(operation) ->
@@ -1354,9 +1363,10 @@ pub fn ack_local(
           Error(UnexpectedAck("pn-counter ack has task-manager metadata"))
         DirectoryMeta(_) ->
           Error(UnexpectedAck("pn-counter ack has directory metadata"))
-        SequenceMeta(_) ->
-          Error(UnexpectedAck("pn-counter ack has sequence metadata"))
-        TextMeta(_) -> Error(UnexpectedAck("pn-counter ack has text metadata"))
+        SequenceCrdtMeta(_) ->
+          Error(UnexpectedAck("pn-counter ack has sequence CRDT metadata"))
+        TextCrdtMeta(_) ->
+          Error(UnexpectedAck("pn-counter ack has text CRDT metadata"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
     GCounterState(kernel), GCounterOperation(operation) ->
@@ -1386,8 +1396,8 @@ pub fn ack_local(
         | TwoPSetMeta(_)
         | TaskManagerMeta(_)
         | DirectoryMeta(_)
-        | SequenceMeta(_)
-        | TextMeta(_) ->
+        | SequenceCrdtMeta(_)
+        | TextCrdtMeta(_) ->
           Error(UnexpectedAck("g-counter ack is missing its local message id"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
@@ -1415,8 +1425,8 @@ pub fn ack_local(
         | TwoPSetMeta(_)
         | TaskManagerMeta(_)
         | DirectoryMeta(_)
-        | SequenceMeta(_)
-        | TextMeta(_) ->
+        | SequenceCrdtMeta(_)
+        | TextCrdtMeta(_) ->
           Error(UnexpectedAck(
             "LWW register ack is missing its local message id",
           ))
@@ -1446,8 +1456,8 @@ pub fn ack_local(
         | TwoPSetMeta(_)
         | TaskManagerMeta(_)
         | DirectoryMeta(_)
-        | SequenceMeta(_)
-        | TextMeta(_) ->
+        | SequenceCrdtMeta(_)
+        | TextCrdtMeta(_) ->
           Error(UnexpectedAck("LWW map ack is missing its local message id"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
@@ -1478,8 +1488,8 @@ pub fn ack_local(
         | TwoPSetMeta(_)
         | TaskManagerMeta(_)
         | DirectoryMeta(_)
-        | SequenceMeta(_)
-        | TextMeta(_) ->
+        | SequenceCrdtMeta(_)
+        | TextCrdtMeta(_) ->
           Error(UnexpectedAck("mv-register ack is missing its local message id"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
@@ -1521,9 +1531,10 @@ pub fn ack_local(
           Error(UnexpectedAck("or-map ack has task-manager metadata"))
         DirectoryMeta(_) ->
           Error(UnexpectedAck("or-map ack has directory metadata"))
-        SequenceMeta(_) ->
-          Error(UnexpectedAck("or-map ack has sequence metadata"))
-        TextMeta(_) -> Error(UnexpectedAck("or-map ack has text metadata"))
+        SequenceCrdtMeta(_) ->
+          Error(UnexpectedAck("or-map ack has sequence CRDT metadata"))
+        TextCrdtMeta(_) ->
+          Error(UnexpectedAck("or-map ack has text CRDT metadata"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
     OrSetState(kernel), OrSetOperation(operation) ->
@@ -1553,8 +1564,8 @@ pub fn ack_local(
         | TwoPSetMeta(_)
         | TaskManagerMeta(_)
         | DirectoryMeta(_)
-        | SequenceMeta(_)
-        | TextMeta(_) ->
+        | SequenceCrdtMeta(_)
+        | TextCrdtMeta(_) ->
           Error(UnexpectedAck("or-set ack is missing its local message id"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
@@ -1585,8 +1596,8 @@ pub fn ack_local(
         | TwoPSetMeta(_)
         | TaskManagerMeta(_)
         | DirectoryMeta(_)
-        | SequenceMeta(_)
-        | TextMeta(_) ->
+        | SequenceCrdtMeta(_)
+        | TextCrdtMeta(_) ->
           Error(UnexpectedAck("g-set ack is missing its local message id"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
@@ -1617,8 +1628,8 @@ pub fn ack_local(
         | GSetMeta(_)
         | TaskManagerMeta(_)
         | DirectoryMeta(_)
-        | SequenceMeta(_)
-        | TextMeta(_) ->
+        | SequenceCrdtMeta(_)
+        | TextCrdtMeta(_) ->
           Error(UnexpectedAck("two-p-set ack is missing its local message id"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
@@ -1676,8 +1687,8 @@ pub fn ack_local(
         | GSetMeta(_)
         | TwoPSetMeta(_)
         | DirectoryMeta(_)
-        | SequenceMeta(_)
-        | TextMeta(_) ->
+        | SequenceCrdtMeta(_)
+        | TextCrdtMeta(_) ->
           Error(UnexpectedAck(
             "task-manager ack is missing its local message id",
           ))
@@ -1724,8 +1735,8 @@ pub fn ack_local(
         | GSetMeta(_)
         | TwoPSetMeta(_)
         | TaskManagerMeta(_)
-        | SequenceMeta(_)
-        | TextMeta(_) ->
+        | SequenceCrdtMeta(_)
+        | TextCrdtMeta(_) ->
           Error(UnexpectedAck("directory ack is missing its local metadata"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
@@ -1750,19 +1761,19 @@ pub fn ack_local(
         resolution,
       ))
     }
-    SequenceState(kernel), SequenceOperation(operation) ->
+    SequenceCrdtState(kernel), SequenceCrdtOperation(operation) ->
       case local {
-        SequenceMeta(message_id) ->
+        SequenceCrdtMeta(message_id) ->
           case
-            sequence_kernel.ack_local_with_message_id(
+            sequence_crdt_kernel.ack_local_with_message_id(
               kernel,
               operation,
               message_id,
             )
           {
-            Ok(kernel) -> Ok(#(SequenceState(kernel), [], None))
-            Error(sequence_kernel.UnexpectedAck(detail))
-            | Error(sequence_kernel.UnexpectedRollback(detail)) ->
+            Ok(kernel) -> Ok(#(SequenceCrdtState(kernel), [], None))
+            Error(sequence_crdt_kernel.UnexpectedAck(detail))
+            | Error(sequence_crdt_kernel.UnexpectedRollback(detail)) ->
               Error(UnexpectedAck(detail))
           }
         NoMeta
@@ -1778,8 +1789,10 @@ pub fn ack_local(
         | TwoPSetMeta(_)
         | TaskManagerMeta(_)
         | DirectoryMeta(_)
-        | TextMeta(_) ->
-          Error(UnexpectedAck("sequence ack is missing its local message id"))
+        | TextCrdtMeta(_) ->
+          Error(UnexpectedAck(
+            "sequence CRDT ack is missing its local message id",
+          ))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
     RichTextState(kernel), RichTextOperation(operation) ->
@@ -1798,15 +1811,19 @@ pub fn ack_local(
         Error(rich_text_kernel.RichTextFailure(error)) ->
           Error(CorruptRemoteOperation(rich_text_error_detail(error)))
       }
-    TextState(kernel), TextOperation(operation) ->
+    TextCrdtState(kernel), TextCrdtOperation(operation) ->
       case local {
-        TextMeta(message_id) ->
+        TextCrdtMeta(message_id) ->
           case
-            text_kernel.ack_local_with_message_id(kernel, operation, message_id)
+            text_crdt_kernel.ack_local_with_message_id(
+              kernel,
+              operation,
+              message_id,
+            )
           {
-            Ok(kernel) -> Ok(#(TextState(kernel), [], None))
-            Error(text_kernel.UnexpectedAck(detail))
-            | Error(text_kernel.UnexpectedRollback(detail)) ->
+            Ok(kernel) -> Ok(#(TextCrdtState(kernel), [], None))
+            Error(text_crdt_kernel.UnexpectedAck(detail))
+            | Error(text_crdt_kernel.UnexpectedRollback(detail)) ->
               Error(UnexpectedAck(detail))
           }
         NoMeta
@@ -1822,8 +1839,8 @@ pub fn ack_local(
         | TwoPSetMeta(_)
         | TaskManagerMeta(_)
         | DirectoryMeta(_)
-        | SequenceMeta(_) ->
-          Error(UnexpectedAck("text ack is missing its local message id"))
+        | SequenceCrdtMeta(_) ->
+          Error(UnexpectedAck("text CRDT ack is missing its local message id"))
         TreeMeta(_) -> Error(UnexpectedAck("tree metadata on a non-tree ack"))
       }
     LwwMapState(_), _
@@ -1844,9 +1861,9 @@ pub fn ack_local(
     | JsonOtState(_), _
     | DirectoryState(_), _
     | FifoWorkQueueState(_), _
-    | SequenceState(_), _
+    | SequenceCrdtState(_), _
     | RichTextState(_), _
-    | TextState(_), _
+    | TextCrdtState(_), _
     | TreeState(_), _
     -> Error(wrong_channel_type(state, "local ack"))
   }
@@ -1924,7 +1941,7 @@ fn rich_text_error_detail(error: rich_text.Error) -> String {
 ///
 /// Every kernel that p2p supports has its own `p2p_*` function, which writes
 /// its delta and merges that delta into `sequenced` and `optimistic` directly.
-/// See `text_kernel.commit_p2p` for an example. No such path touches `pending`
+/// See `text_crdt_kernel.commit_p2p` for an example. No such path touches `pending`
 /// or calls an `ack_local` function.
 pub fn apply_p2p_local(
   state: ChannelState,
@@ -2098,82 +2115,83 @@ pub fn apply_p2p_local(
         TwoPSetOperation(operation),
       ))
     }
-    SequenceState(kernel), SequenceInsertEdit(index, value) ->
-      case sequence_kernel.p2p_insert(kernel, index, value) {
+    SequenceCrdtState(kernel), SequenceCrdtInsertEdit(index, value) ->
+      case sequence_crdt_kernel.p2p_insert(kernel, index, value) {
         Ok(#(kernel, events, operation)) ->
           Ok(#(
-            SequenceState(kernel),
-            list.map(events, SequenceEvent),
-            SequenceOperation(operation),
+            SequenceCrdtState(kernel),
+            list.map(events, SequenceCrdtEvent),
+            SequenceCrdtOperation(operation),
           ))
         Error(error) -> Error(sequence_p2p_error(error))
       }
-    SequenceState(kernel), SequenceDeleteEdit(index) ->
-      case sequence_kernel.p2p_delete(kernel, index) {
+    SequenceCrdtState(kernel), SequenceCrdtDeleteEdit(index) ->
+      case sequence_crdt_kernel.p2p_delete(kernel, index) {
         Ok(#(kernel, events, operation)) ->
           Ok(#(
-            SequenceState(kernel),
-            list.map(events, SequenceEvent),
-            SequenceOperation(operation),
+            SequenceCrdtState(kernel),
+            list.map(events, SequenceCrdtEvent),
+            SequenceCrdtOperation(operation),
           ))
         Error(error) -> Error(sequence_p2p_error(error))
       }
-    SequenceState(kernel), SequenceMoveEdit(from_index, to_index) ->
-      case sequence_kernel.p2p_move(kernel, from_index, to_index) {
+    SequenceCrdtState(kernel), SequenceCrdtMoveEdit(from_index, to_index) ->
+      case sequence_crdt_kernel.p2p_move(kernel, from_index, to_index) {
         Ok(#(kernel, events, operation)) ->
           Ok(#(
-            SequenceState(kernel),
-            list.map(events, SequenceEvent),
-            SequenceOperation(operation),
+            SequenceCrdtState(kernel),
+            list.map(events, SequenceCrdtEvent),
+            SequenceCrdtOperation(operation),
           ))
         Error(error) -> Error(sequence_p2p_error(error))
       }
-    SequenceState(kernel), SequenceReplaceEdit(index, value) ->
-      case sequence_kernel.p2p_replace(kernel, index, value) {
+    SequenceCrdtState(kernel), SequenceCrdtReplaceEdit(index, value) ->
+      case sequence_crdt_kernel.p2p_replace(kernel, index, value) {
         Ok(#(kernel, events, operation)) ->
           Ok(#(
-            SequenceState(kernel),
-            list.map(events, SequenceEvent),
-            SequenceOperation(operation),
+            SequenceCrdtState(kernel),
+            list.map(events, SequenceCrdtEvent),
+            SequenceCrdtOperation(operation),
           ))
         Error(error) -> Error(sequence_p2p_error(error))
       }
-    TextState(kernel), TextInsertEdit(index, value) ->
-      case text_kernel.p2p_insert(kernel, index, value) {
+    TextCrdtState(kernel), TextCrdtInsertEdit(index, value) ->
+      case text_crdt_kernel.p2p_insert(kernel, index, value) {
         Ok(#(kernel, events, operation)) ->
           Ok(#(
-            TextState(kernel),
-            list.map(events, TextEvent),
-            TextOperation(operation),
+            TextCrdtState(kernel),
+            list.map(events, TextCrdtEvent),
+            TextCrdtOperation(operation),
           ))
         Error(error) -> Error(text_p2p_error(error))
       }
-    TextState(kernel), TextDeleteRangeEdit(start, end) ->
-      case text_kernel.p2p_delete_range(kernel, start, end) {
+    TextCrdtState(kernel), TextCrdtDeleteRangeEdit(start, end) ->
+      case text_crdt_kernel.p2p_delete_range(kernel, start, end) {
         Ok(#(kernel, events, operation)) ->
           Ok(#(
-            TextState(kernel),
-            list.map(events, TextEvent),
-            TextOperation(operation),
+            TextCrdtState(kernel),
+            list.map(events, TextCrdtEvent),
+            TextCrdtOperation(operation),
           ))
         Error(error) -> Error(text_p2p_error(error))
       }
-    TextState(kernel), TextReplaceRangeEdit(start, end, value) ->
-      case text_kernel.p2p_replace_range(kernel, start, end, value) {
+    TextCrdtState(kernel), TextCrdtReplaceRangeEdit(start, end, value) ->
+      case text_crdt_kernel.p2p_replace_range(kernel, start, end, value) {
         Ok(#(kernel, events, operation)) ->
           Ok(#(
-            TextState(kernel),
-            list.map(events, TextEvent),
-            TextOperation(operation),
+            TextCrdtState(kernel),
+            list.map(events, TextCrdtEvent),
+            TextCrdtOperation(operation),
           ))
         Error(error) -> Error(text_p2p_error(error))
       }
-    TextState(kernel), TextAppendEdit(value) -> {
-      let #(kernel, events, operation) = text_kernel.p2p_append(kernel, value)
+    TextCrdtState(kernel), TextCrdtAppendEdit(value) -> {
+      let #(kernel, events, operation) =
+        text_crdt_kernel.p2p_append(kernel, value)
       Ok(#(
-        TextState(kernel),
-        list.map(events, TextEvent),
-        TextOperation(operation),
+        TextCrdtState(kernel),
+        list.map(events, TextCrdtEvent),
+        TextCrdtOperation(operation),
       ))
     }
     LwwMapState(_), _
@@ -2194,9 +2212,9 @@ pub fn apply_p2p_local(
     | JsonOtState(_), _
     | DirectoryState(_), _
     | FifoWorkQueueState(_), _
-    | SequenceState(_), _
+    | SequenceCrdtState(_), _
     | RichTextState(_), _
-    | TextState(_), _
+    | TextCrdtState(_), _
     | TreeState(_), _
     -> Error(unsupported_p2p(state, "local p2p edit"))
   }
@@ -2310,13 +2328,13 @@ pub fn merge_p2p_snapshot(
       let #(kernel, events) = two_p_set_kernel.p2p_merge(kernel, other)
       Ok(#(TwoPSetState(kernel), list.map(events, TwoPSetEvent)))
     }
-    SequenceState(kernel), SequenceSummary(other) -> {
-      let #(kernel, events) = sequence_kernel.p2p_merge(kernel, other)
-      Ok(#(SequenceState(kernel), list.map(events, SequenceEvent)))
+    SequenceCrdtState(kernel), SequenceCrdtSummary(other) -> {
+      let #(kernel, events) = sequence_crdt_kernel.p2p_merge(kernel, other)
+      Ok(#(SequenceCrdtState(kernel), list.map(events, SequenceCrdtEvent)))
     }
-    TextState(kernel), TextSummary(other) -> {
-      let #(kernel, events) = text_kernel.p2p_merge(kernel, other)
-      Ok(#(TextState(kernel), list.map(events, TextEvent)))
+    TextCrdtState(kernel), TextCrdtSummary(other) -> {
+      let #(kernel, events) = text_crdt_kernel.p2p_merge(kernel, other)
+      Ok(#(TextCrdtState(kernel), list.map(events, TextCrdtEvent)))
     }
     LwwMapState(_), _
     | LwwRegisterState(_), _
@@ -2336,9 +2354,9 @@ pub fn merge_p2p_snapshot(
     | JsonOtState(_), _
     | DirectoryState(_), _
     | FifoWorkQueueState(_), _
-    | SequenceState(_), _
+    | SequenceCrdtState(_), _
     | RichTextState(_), _
-    | TextState(_), _
+    | TextCrdtState(_), _
     | TreeState(_), _
     -> Error(unsupported_p2p(state, "remote p2p snapshot"))
   }
@@ -2360,12 +2378,12 @@ fn or_map_p2p_error(error: or_map_kernel.KernelError) -> ChannelError {
   }
 }
 
-fn sequence_p2p_error(error: sequence_kernel.EditError) -> ChannelError {
-  UnsupportedP2p(sequence_kernel.edit_error_detail(error))
+fn sequence_p2p_error(error: sequence_crdt_kernel.EditError) -> ChannelError {
+  UnsupportedP2p(sequence_crdt_kernel.edit_error_detail(error))
 }
 
-fn text_p2p_error(error: text_kernel.EditError) -> ChannelError {
-  UnsupportedP2p(text_kernel.edit_error_detail(error))
+fn text_p2p_error(error: text_crdt_kernel.EditError) -> ChannelError {
+  UnsupportedP2p(text_crdt_kernel.edit_error_detail(error))
 }
 
 fn unsupported_p2p(state: ChannelState, context: String) -> ChannelError {
@@ -2410,8 +2428,8 @@ pub fn take_outbound(
     | PactMapState(_)
     | DirectoryState(_)
     | FifoWorkQueueState(_)
-    | SequenceState(_)
-    | TextState(_)
+    | SequenceCrdtState(_)
+    | TextCrdtState(_)
     | TreeState(_) -> #(state, None)
   }
 }
@@ -2470,12 +2488,13 @@ pub fn same_shape(ours: ChannelOperation, echoed: ChannelOperation) -> Bool {
       our_id == echoed_id && same_directory_shape(ours, echoed)
     FifoWorkQueueOperation(ours), FifoWorkQueueOperation(echoed) ->
       same_fifo_work_queue_shape(ours, echoed)
-    SequenceOperation(ours), SequenceOperation(echoed) ->
-      same_sequence_shape(ours, echoed)
+    SequenceCrdtOperation(ours), SequenceCrdtOperation(echoed) ->
+      same_sequence_crdt_shape(ours, echoed)
     RichTextOperation(ours), RichTextOperation(echoed) ->
       ours.reference_sequence_number == echoed.reference_sequence_number
       && ours.delta == echoed.delta
-    TextOperation(ours), TextOperation(echoed) -> same_text_shape(ours, echoed)
+    TextCrdtOperation(ours), TextCrdtOperation(echoed) ->
+      same_text_crdt_shape(ours, echoed)
     LwwMapOperation(_), _
     | LwwRegisterOperation(_), _
     | MapOperation(_), _
@@ -2494,45 +2513,49 @@ pub fn same_shape(ours: ChannelOperation, echoed: ChannelOperation) -> Bool {
     | JsonOtOperation(_), _
     | DirectoryOperation(_, _), _
     | FifoWorkQueueOperation(_), _
-    | SequenceOperation(_), _
+    | SequenceCrdtOperation(_), _
     | RichTextOperation(_), _
-    | TextOperation(_), _
+    | TextCrdtOperation(_), _
     | TreeOperation(_), _
     -> False
   }
 }
 
-fn same_sequence_shape(
-  ours: sequence_kernel.SequenceOperation,
-  echoed: sequence_kernel.SequenceOperation,
+fn same_sequence_crdt_shape(
+  ours: sequence_crdt_kernel.SequenceCrdtOperation,
+  echoed: sequence_crdt_kernel.SequenceCrdtOperation,
 ) -> Bool {
   case ours, echoed {
-    sequence_kernel.Insert(i, value, delta),
-      sequence_kernel.Insert(i2, value2, delta2)
+    sequence_crdt_kernel.Insert(i, value, delta),
+      sequence_crdt_kernel.Insert(i2, value2, delta2)
     ->
       i == i2
       && same_json_value(value, value2)
-      && same_sequence_delta(delta, delta2)
-    sequence_kernel.Delete(i, delta), sequence_kernel.Delete(i2, delta2) ->
-      i == i2 && same_sequence_delta(delta, delta2)
-    sequence_kernel.Move(from, to, delta),
-      sequence_kernel.Move(from2, to2, delta2)
-    -> from == from2 && to == to2 && same_sequence_delta(delta, delta2)
-    sequence_kernel.Replace(i, value, delta),
-      sequence_kernel.Replace(i2, value2, delta2)
+      && same_sequence_crdt_delta(delta, delta2)
+    sequence_crdt_kernel.Delete(i, delta),
+      sequence_crdt_kernel.Delete(i2, delta2)
+    -> i == i2 && same_sequence_crdt_delta(delta, delta2)
+    sequence_crdt_kernel.Move(from, to, delta),
+      sequence_crdt_kernel.Move(from2, to2, delta2)
+    -> from == from2 && to == to2 && same_sequence_crdt_delta(delta, delta2)
+    sequence_crdt_kernel.Replace(i, value, delta),
+      sequence_crdt_kernel.Replace(i2, value2, delta2)
     ->
       i == i2
       && same_json_value(value, value2)
-      && same_sequence_delta(delta, delta2)
-    sequence_kernel.Insert(_, _, _), _
-    | sequence_kernel.Delete(_, _), _
-    | sequence_kernel.Move(_, _, _), _
-    | sequence_kernel.Replace(_, _, _), _
+      && same_sequence_crdt_delta(delta, delta2)
+    sequence_crdt_kernel.Insert(_, _, _), _
+    | sequence_crdt_kernel.Delete(_, _), _
+    | sequence_crdt_kernel.Move(_, _, _), _
+    | sequence_crdt_kernel.Replace(_, _, _), _
     -> False
   }
 }
 
-fn same_sequence_delta(ours: Sequence(Json), echoed: Sequence(Json)) -> Bool {
+fn same_sequence_crdt_delta(
+  ours: Sequence(Json),
+  echoed: Sequence(Json),
+) -> Bool {
   wire.json_semantically_equal(
     sequence.to_json(ours, fn(value) { value }),
     sequence.to_json(echoed, fn(value) { value }),
@@ -2541,36 +2564,42 @@ fn same_sequence_delta(ours: Sequence(Json), echoed: Sequence(Json)) -> Bool {
 
 /// Whether two text operations carry the same diagnostic shape, which is the
 /// index intent and the value intent, *and* the same authoritative CRDT delta.
-/// The behaviour is the same as in `same_sequence_shape`.
+/// The behaviour is the same as in `same_sequence_crdt_shape`.
 ///
 /// The diagnostic fields alone would let a corrupt or changed delta pass the
 /// check on the FIFO ack matching. The comparison of the delta keeps that
 /// detection. It also treats a delta from a correct reconnect and resubmit as
 /// equal, because that delta encodes to the same canonical JSON.
-fn same_text_shape(
-  ours: text_kernel.TextOperation,
-  echoed: text_kernel.TextOperation,
+fn same_text_crdt_shape(
+  ours: text_crdt_kernel.TextCrdtOperation,
+  echoed: text_crdt_kernel.TextCrdtOperation,
 ) -> Bool {
   case ours, echoed {
-    text_kernel.Insert(i, value, delta), text_kernel.Insert(i2, value2, delta2)
-    -> i == i2 && value == value2 && same_text_delta(delta, delta2)
-    text_kernel.DeleteRange(s, e, delta),
-      text_kernel.DeleteRange(s2, e2, delta2)
-    -> s == s2 && e == e2 && same_text_delta(delta, delta2)
-    text_kernel.ReplaceRange(s, e, value, delta),
-      text_kernel.ReplaceRange(s2, e2, value2, delta2)
-    -> s == s2 && e == e2 && value == value2 && same_text_delta(delta, delta2)
-    text_kernel.Append(value, delta), text_kernel.Append(value2, delta2) ->
-      value == value2 && same_text_delta(delta, delta2)
-    text_kernel.Insert(_, _, _), _
-    | text_kernel.DeleteRange(_, _, _), _
-    | text_kernel.ReplaceRange(_, _, _, _), _
-    | text_kernel.Append(_, _), _
+    text_crdt_kernel.Insert(i, value, delta),
+      text_crdt_kernel.Insert(i2, value2, delta2)
+    -> i == i2 && value == value2 && same_text_crdt_delta(delta, delta2)
+    text_crdt_kernel.DeleteRange(s, e, delta),
+      text_crdt_kernel.DeleteRange(s2, e2, delta2)
+    -> s == s2 && e == e2 && same_text_crdt_delta(delta, delta2)
+    text_crdt_kernel.ReplaceRange(s, e, value, delta),
+      text_crdt_kernel.ReplaceRange(s2, e2, value2, delta2)
+    ->
+      s == s2
+      && e == e2
+      && value == value2
+      && same_text_crdt_delta(delta, delta2)
+    text_crdt_kernel.Append(value, delta),
+      text_crdt_kernel.Append(value2, delta2)
+    -> value == value2 && same_text_crdt_delta(delta, delta2)
+    text_crdt_kernel.Insert(_, _, _), _
+    | text_crdt_kernel.DeleteRange(_, _, _), _
+    | text_crdt_kernel.ReplaceRange(_, _, _, _), _
+    | text_crdt_kernel.Append(_, _), _
     -> False
   }
 }
 
-fn same_text_delta(ours: Text, echoed: Text) -> Bool {
+fn same_text_crdt_delta(ours: Text, echoed: Text) -> Bool {
   wire.json_semantically_equal(text.to_json(ours), text.to_json(echoed))
 }
 
@@ -2742,13 +2771,13 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
         echoed_queue,
         echoed_jobs,
       ))
-    SequenceSummary(ours), SequenceSummary(echoed) ->
+    SequenceCrdtSummary(ours), SequenceCrdtSummary(echoed) ->
       same_json_value(
         sequence.to_json(ours, fn(value) { value }),
         sequence.to_json(echoed, fn(value) { value }),
       )
     RichTextSnapshot(ours), RichTextSnapshot(echoed) -> ours == echoed
-    TextSummary(ours), TextSummary(echoed) ->
+    TextCrdtSummary(ours), TextCrdtSummary(echoed) ->
       same_json_value(text.to_json(ours), text.to_json(echoed))
     LwwMapSnapshot(_), _
     | LwwRegisterSnapshot(_), _
@@ -2768,9 +2797,9 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
     | JsonOtSnapshot(_), _
     | DirectorySnapshot(_), _
     | FifoWorkQueueSnapshot(_, _), _
-    | SequenceSummary(_), _
+    | SequenceCrdtSummary(_), _
     | RichTextSnapshot(_), _
-    | TextSummary(_), _
+    | TextCrdtSummary(_), _
     | TreeSnapshot(_), _
     -> False
   }
@@ -2882,7 +2911,7 @@ fn handle_values(state: ChannelState) -> List(Json) {
           value
         }),
       )
-    SequenceState(kernel) -> sequence_kernel.values(kernel)
+    SequenceCrdtState(kernel) -> sequence_crdt_kernel.values(kernel)
     RichTextState(kernel) -> {
       let document = case rich_text_kernel.view(kernel) {
         Ok(document) -> document
@@ -2891,7 +2920,7 @@ fn handle_values(state: ChannelState) -> List(Json) {
       [rich_text.document_to_json(document)]
     }
     // Text holds only graphemes, never nested DDS handles.
-    TextState(_) -> []
+    TextCrdtState(_) -> []
     TreeState(_) -> []
   }
 }
@@ -2920,9 +2949,10 @@ pub fn encode_snapshot(snapshot: Snapshot) -> Result(Json, ChannelError) {
     DirectorySnapshot(summary) -> Ok(encode_directory_summary(summary))
     FifoWorkQueueSnapshot(queue, jobs) ->
       Ok(encode_fifo_work_queue_snapshot(queue, jobs))
-    SequenceSummary(state) -> Ok(sequence.to_json(state, fn(value) { value }))
+    SequenceCrdtSummary(state) ->
+      Ok(sequence.to_json(state, fn(value) { value }))
     RichTextSnapshot(document) -> Ok(rich_text.document_to_json(document))
-    TextSummary(state) -> Ok(text.to_json(state))
+    TextCrdtSummary(state) -> Ok(text.to_json(state))
     TreeSnapshot(_) ->
       Error(MissingDocumentContext("tree snapshot requires document context"))
   }
@@ -2994,9 +3024,9 @@ pub fn snapshot_decoder(
     DirectoryChannel ->
       Ok(directory_summary_decoder() |> decode.map(DirectorySnapshot))
     FifoWorkQueueChannel -> Ok(fifo_work_queue_snapshot_decoder())
-    SequenceChannel -> Ok(sequence_summary_decoder())
+    SequenceCrdtChannel -> Ok(sequence_crdt_summary_decoder())
     RichTextChannel -> Ok(rich_text_snapshot_decoder())
-    TextChannel -> Ok(text_summary_decoder())
+    TextCrdtChannel -> Ok(text_crdt_summary_decoder())
   }
 }
 
@@ -3008,21 +3038,21 @@ fn rich_text_snapshot_decoder() -> Decoder(Snapshot) {
   }
 }
 
-fn sequence_summary_decoder() -> Decoder(Snapshot) {
+fn sequence_crdt_summary_decoder() -> Decoder(Snapshot) {
   use value <- decode.then(wire.json_value_decoder())
   let encoded = json.to_string(value)
   case sequence.from_json(encoded, wire.json_value_decoder()) {
-    Ok(state) -> decode.success(SequenceSummary(state))
-    Error(_) -> decode.failure(MapSnapshot([]), "SequenceSummary")
+    Ok(state) -> decode.success(SequenceCrdtSummary(state))
+    Error(_) -> decode.failure(MapSnapshot([]), "SequenceCrdtSummary")
   }
 }
 
-fn text_summary_decoder() -> Decoder(Snapshot) {
+fn text_crdt_summary_decoder() -> Decoder(Snapshot) {
   use value <- decode.then(wire.json_value_decoder())
   let encoded = json.to_string(value)
   case text.from_json(encoded) {
-    Ok(state) -> decode.success(TextSummary(state))
-    Error(_) -> decode.failure(MapSnapshot([]), "TextSummary")
+    Ok(state) -> decode.success(TextCrdtSummary(state))
+    Error(_) -> decode.failure(MapSnapshot([]), "TextCrdtSummary")
   }
 }
 
