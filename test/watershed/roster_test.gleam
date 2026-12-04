@@ -23,6 +23,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/set
+import gleam/string
 import test_support/expect
 
 import signet/types as token
@@ -42,6 +43,51 @@ const peer_client_id = "default_doc_1"
 const third_client_id = "default_doc_3"
 
 const reconnect_client_id = "default_doc_9"
+
+pub fn client_id_hash_vectors_test() -> Nil {
+  [
+    #("", 216_613_626),
+    #("alice", 1_087_174_830),
+    #("bob", 1_427_951_052),
+    #("\u{e9}", 1_296_974_629),
+    #("e\u{301}", 1_405_977_580),
+    #("\u{6c34}\u{1f30a}", 595_143_594),
+    #("client_", 153_324_804),
+    #("client_1x", 1_734_687_246),
+    #(string.repeat("x", 4096), 1_785_274_173),
+  ]
+  |> list.each(fn(vector) {
+    client_id.to_int(vector.0) |> expect.to_equal(vector.1)
+  })
+}
+
+pub fn client_id_numeric_suffix_boundaries_test() -> Nil {
+  [
+    #("0", 0),
+    #("client_0", 0),
+    #("prefix_with_underscores_00042", 42),
+    #("client_-1", -1),
+    #("client_2147483647", 2_147_483_647),
+    #("client_2147483648", 2_147_483_648),
+    #("client_-2147483648", -2_147_483_648),
+    #("client_9007199254740991", 9_007_199_254_740_991),
+    #("client_-9007199254740991", -9_007_199_254_740_991),
+  ]
+  |> list.each(fn(vector) {
+    client_id.to_int(vector.0) |> expect.to_equal(vector.1)
+  })
+}
+
+pub fn client_id_roster_uses_exact_hashes_for_membership_test() -> Nil {
+  let core = bootstrap_with(["alice"])
+  members(core) |> expect.to_equal([2, 1_087_174_830])
+
+  let core = apply(core, join_message("bob", 1))
+  members(core) |> expect.to_equal([2, 1_087_174_830, 1_427_951_052])
+
+  let core = apply(core, leave_message("alice", 2))
+  members(core) |> expect.to_equal([2, 1_427_951_052])
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Seeding
