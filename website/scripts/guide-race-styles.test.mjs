@@ -56,8 +56,55 @@ test("guide race styles reach dynamically created notes", { timeout: 30_000 }, a
     true,
     "latency variance must be enabled before sampling jitter",
   );
+  const inputEvents = await page.evaluateHandle(() => {
+    const events = [];
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      document.addEventListener(type, (event) => {
+        events.push({
+          type,
+          at: performance.now(),
+          x: event.clientX,
+          y: event.clientY,
+          target: event.target instanceof Element
+            ? event.target.outerHTML.slice(0, 400)
+            : null,
+          reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        });
+      }, { capture: true, once: true });
+    }
+    return events;
+  });
   await page.click("[data-guide-race-add]");
-  await page.waitForSelector("[data-flow-layer] .flow-dot-label");
+  try {
+    await page.waitForSelector("[data-flow-layer] .flow-dot-label");
+  } catch (error) {
+    t.diagnostic(`Guide browser errors: ${JSON.stringify(errors)}`);
+    try {
+      const state = await page.evaluate((inputs) => {
+        const button = document.querySelector("[data-guide-race-add]");
+        return {
+          browser: navigator.userAgent,
+          reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+          inputs,
+          button: {
+            disabled: button?.disabled,
+            box: button?.getBoundingClientRect().toJSON(),
+          },
+          pace: document.querySelector("[data-guide-race-pace]")?.value,
+          variance: document.querySelector("[data-guide-race-latency-variance]")?.checked,
+          status: document.querySelector("[data-guide-race-status]")?.textContent,
+          notes: [...document.querySelectorAll(".gr-note")]
+            .map((note) => ({ class: note.className, text: note.textContent })),
+          labels: [...document.querySelectorAll("[data-flow-layer] .flow-dot-label")]
+            .map((label) => label.textContent),
+        };
+      }, inputEvents);
+      t.diagnostic(`Guide race failure state: ${JSON.stringify(state)}`);
+    } catch (diagnosticError) {
+      t.diagnostic(`Guide race snapshot failed: ${diagnosticError.stack ?? diagnosticError}`);
+    }
+    throw error;
+  }
   const flowLabel = await page.$eval(
     "[data-flow-layer] .flow-dot-label",
     (el) => el.textContent,

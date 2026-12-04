@@ -45,7 +45,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: trellis run deps
+      - run: just _ci-deps
       - run: trellis run build-erlang
       - run: trellis run build-javascript
       - run: trellis run test
@@ -74,6 +74,7 @@ jobs:
           for package in examples/*/package.json; do
             pnpm --dir "$(dirname "$package")" install --frozen-lockfile
           done
+      - run: just _ci-deps
       - run: just _build-bundles
 
   dependencies:
