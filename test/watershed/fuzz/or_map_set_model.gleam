@@ -463,7 +463,7 @@ fn ack_local(
 }
 
 fn rollback(state: State, command: SetMapCommand) -> State {
-  let assert Ok(pending) = list.last(state.actual.pending)
+  let assert Ok(pending) = list.last(kernel.pending(state.actual))
   let assert Ok(#(actual, _)) =
     kernel.rollback(state.actual, operation(command), pending.message_id)
   State(
@@ -597,7 +597,7 @@ fn native_observation(
 
 pub fn observe(state: State) -> Observation {
   let assert Ok(#(observation, _, _)) =
-    native_observation(state.actual.optimistic)
+    native_observation(kernel.optimistic(state.actual))
   let visible =
     kernel.entries(state.actual)
     |> list.map(fn(pair) {
@@ -616,34 +616,30 @@ fn require(condition: Bool, detail: String) -> Result(Nil, String) {
 
 pub fn check(state: State) -> Result(Nil, String) {
   use _ <- result.try(kernel.check_cache_coherence(state.actual))
-  use #(confirmed, checkpoint_counter, _) <- result.try(native_observation(
-    state.actual.sequenced,
-  ))
-  use #(_, optimistic_counter, _) <- result.try(native_observation(
-    state.actual.optimistic,
-  ))
+  let clocks = kernel.set_clocks(state.actual)
+  use #(confirmed, checkpoint_counter, _) <- result.try(
+    native_observation(kernel.sequenced(state.actual)),
+  )
+  use #(_, optimistic_counter, _) <- result.try(
+    native_observation(kernel.optimistic(state.actual)),
+  )
   use _ <- result.try(require(
-    state.actual.set_clocks.key_counter >= state.floor
+    clocks.key_counter >= state.floor
       && checkpoint_counter >= state.floor
       && optimistic_counter >= state.floor,
     "Counter floor rewound below issued or observed dots.",
   ))
   use _ <- result.try(require(
     list.all(dict.to_list(state.member_floors), fn(pair) {
-      result.unwrap(
-        dict.get(state.actual.set_clocks.member_counters, pair.0),
-        0,
-      )
-      >= pair.1
+      result.unwrap(dict.get(clocks.member_counters, pair.0), 0) >= pair.1
     }),
     "Member counter floor rewound.",
   ))
   use _ <- result.try(require(
-    state.actual.set_clocks.key_counter <= 9_007_199_254_740_991
-      && list.all(
-      dict.values(state.actual.set_clocks.member_counters),
-      fn(counter) { counter >= 0 && counter <= 9_007_199_254_740_991 },
-    ),
+    clocks.key_counter <= 9_007_199_254_740_991
+      && list.all(dict.values(clocks.member_counters), fn(counter) {
+      counter >= 0 && counter <= 9_007_199_254_740_991
+    }),
     "Counter is not a safe integer.",
   ))
   use _ <- result.try(require(

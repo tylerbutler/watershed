@@ -742,7 +742,11 @@ pub fn snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
     LwwRegisterState(kernel) -> Ok(LwwRegisterSnapshot(kernel.sequenced))
     LwwMapState(kernel) -> Ok(LwwMapSnapshot(kernel.sequenced))
     MvRegisterState(kernel) -> Ok(MvRegisterSnapshot(kernel.sequenced))
-    OrMapState(kernel) -> Ok(OrMapSnapshot(kernel.mode, kernel.sequenced))
+    OrMapState(kernel) ->
+      Ok(OrMapSnapshot(
+        or_map_kernel.mode(kernel),
+        or_map_kernel.sequenced(kernel),
+      ))
     OrSetState(kernel) -> Ok(OrSetSnapshot(kernel.sequenced))
     GSetState(kernel) -> Ok(GSetSnapshot(kernel.sequenced))
     TwoPSetState(kernel) -> Ok(TwoPSetSnapshot(kernel.sequenced))
@@ -794,7 +798,11 @@ pub fn attach_snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
     LwwRegisterState(kernel) -> Ok(LwwRegisterSnapshot(kernel.optimistic))
     LwwMapState(kernel) -> Ok(LwwMapSnapshot(kernel.optimistic))
     MvRegisterState(kernel) -> Ok(MvRegisterSnapshot(kernel.optimistic))
-    OrMapState(kernel) -> Ok(OrMapSnapshot(kernel.mode, kernel.optimistic))
+    OrMapState(kernel) ->
+      Ok(OrMapSnapshot(
+        or_map_kernel.mode(kernel),
+        or_map_kernel.optimistic(kernel),
+      ))
     OrSetState(kernel) -> Ok(OrSetSnapshot(kernel.optimistic))
     GSetState(kernel) -> Ok(GSetSnapshot(kernel.optimistic))
     TwoPSetState(kernel) -> Ok(TwoPSetSnapshot(kernel.optimistic))
@@ -2307,7 +2315,7 @@ pub fn merge_p2p_snapshot(
         CorruptRemoteOperation(lww_map_error_detail(error))
       })
     OrMapState(kernel), OrMapSnapshot(mode, other) ->
-      case kernel.mode == mode {
+      case or_map_kernel.mode(kernel) == mode {
         False -> Error(UnsupportedP2p("OR-map snapshot mode mismatch"))
         True ->
           case or_map_kernel.p2p_merge(kernel, other) {
@@ -2866,7 +2874,7 @@ fn handle_values(state: ChannelState) -> List(Json) {
     LwwRegisterState(_) -> []
     LwwMapState(_) -> []
     OrMapState(kernel) ->
-      case kernel.mode {
+      case or_map_kernel.mode(kernel) {
         or_map_kernel.TallyMode
         | or_map_kernel.OrSetMode
         | or_map_kernel.MvRegisterMode -> []
@@ -3337,7 +3345,11 @@ fn or_map_snapshot_decoder() -> Decoder(Snapshot) {
     },
   )
   case or_map_kernel.from_summary(encoded, replica_id.new(author)) {
-    Ok(kernel) -> decode.success(OrMapSnapshot(kernel.mode, kernel.sequenced))
+    Ok(kernel) ->
+      decode.success(OrMapSnapshot(
+        or_map_kernel.mode(kernel),
+        or_map_kernel.sequenced(kernel),
+      ))
     Error(_) -> decode.failure(MapSnapshot([]), "ORMapSnapshot")
   }
 }

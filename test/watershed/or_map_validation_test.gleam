@@ -8,12 +8,178 @@ import lattice_core/replica_id
 import lattice_maps/or_map
 import test_support/expect
 import watershed/channel
+import watershed/lww_clock
 import watershed/or_map_kernel as kernel
 import watershed/or_map_set_leaf
 import watershed/wire/op
 
 fn new(mode: kernel.OrMapMode) -> kernel.OrMapState {
   kernel.new(replica_id.new("author"), mode)
+}
+
+fn restored_states(
+  state: kernel.OrMapState,
+  mode: kernel.OrMapMode,
+  author: String,
+) -> List(kernel.OrMapState) {
+  let encoded = kernel.summary(state) |> json.to_string
+  let assert Ok(native) = or_map.from_json(encoded)
+  let assert Ok(summary) = kernel.from_summary(encoded, replica_id.new(author))
+  let assert Ok(sequenced) =
+    kernel.from_sequenced(native, mode, replica_id.new(author))
+  [summary, sequenced]
+}
+
+pub fn restored_tally_continues_importing_authors_components_test() -> Nil {
+  let assert Ok(#(state, _, _)) =
+    kernel.p2p_increment(new(kernel.TallyMode), "gate", 5)
+  restored_states(state, kernel.TallyMode, "author")
+  |> list.each(fn(restored) {
+    let assert Ok(#(pending, _, operation, id)) =
+      kernel.increment(restored, "gate", 1)
+    kernel.get(pending, "gate") |> expect.to_equal(Ok(kernel.Tally(6)))
+    let assert Ok(#(rolled_back, _)) = kernel.rollback(pending, operation, id)
+    kernel.get(rolled_back, "gate") |> expect.to_equal(Ok(kernel.Tally(5)))
+    let assert Ok(#(confirmed, _, _)) =
+      kernel.p2p_increment(rolled_back, "gate", 1)
+    kernel.get(confirmed, "gate") |> expect.to_equal(Ok(kernel.Tally(6)))
+    kernel.check_cache_coherence(confirmed) |> expect.to_equal(Ok(Nil))
+  })
+}
+
+pub fn restored_tally_keeps_both_halves_without_claiming_peer_counts_test() -> Nil {
+  let assert Ok(#(state, _, _)) =
+    kernel.p2p_increment(new(kernel.TallyMode), "gate", 8)
+  let assert Ok(#(state, _, _)) = kernel.p2p_increment(state, "gate", -3)
+  let assert Ok(#(_, _, peer)) =
+    kernel.p2p_increment(
+      kernel.new(replica_id.new("peer"), kernel.TallyMode),
+      "gate",
+      4,
+    )
+  let assert Ok(#(state, _)) = kernel.apply_remote(state, peer)
+  list.each(["author", "loader"], fn(author) {
+    restored_states(state, kernel.TallyMode, author)
+    |> list.each(fn(restored) {
+      let assert Ok(#(restored, _, _)) =
+        kernel.p2p_increment(restored, "gate", -2)
+      kernel.get(restored, "gate") |> expect.to_equal(Ok(kernel.Tally(7)))
+      let assert Ok(#(restored, _, _)) =
+        kernel.p2p_increment(restored, "gate", 1)
+      kernel.get(restored, "gate") |> expect.to_equal(Ok(kernel.Tally(8)))
+    })
+  })
+}
+
+pub fn restored_register_writes_advance_past_stored_time_test() -> Nil {
+  let assert Ok(#(state, _, _)) =
+    kernel.p2p_set_register(new(kernel.RegisterMode), "gate", "old", 5000)
+  list.each(["author", "loader"], fn(author) {
+    restored_states(state, kernel.RegisterMode, author)
+    |> list.each(fn(restored) {
+      let assert Ok(#(pending, _, kernel.SetRegister(_, _, time, _), _)) =
+        kernel.set_register(restored, "gate", "pending", 1)
+      time |> expect.to_equal(5001)
+      kernel.get(pending, "gate")
+      |> expect.to_equal(Ok(kernel.Register("pending")))
+      let assert Ok(#(confirmed, _, kernel.SetRegister(_, _, time, _))) =
+        kernel.p2p_set_register(restored, "gate", "confirmed", 1)
+      time |> expect.to_equal(5001)
+      kernel.get(confirmed, "gate")
+      |> expect.to_equal(Ok(kernel.Register("confirmed")))
+    })
+  })
+}
+
+pub fn restored_removed_keys_keep_authored_tallies_and_register_clocks_test() -> Nil {
+  let assert Ok(#(tally, _, _)) =
+    kernel.p2p_increment(new(kernel.TallyMode), "gate", 5)
+  let assert Ok(#(tally, _, _)) = kernel.p2p_remove(tally, "gate")
+  restored_states(tally, kernel.TallyMode, "author")
+  |> list.each(fn(restored) {
+    kernel.get(restored, "gate") |> expect.to_be_error()
+    let assert Ok(#(restored, _, _)) = kernel.p2p_increment(restored, "gate", 1)
+    kernel.get(restored, "gate") |> expect.to_equal(Ok(kernel.Tally(6)))
+  })
+  let assert Ok(#(register, _, _)) =
+    kernel.p2p_set_register(new(kernel.RegisterMode), "gate", "old", 5000)
+  let assert Ok(#(register, _, _)) = kernel.p2p_remove(register, "gate")
+  restored_states(register, kernel.RegisterMode, "author")
+  |> list.each(fn(restored) {
+    kernel.get(restored, "gate") |> expect.to_be_error()
+    let assert Ok(#(restored, _, kernel.SetRegister(_, _, time, _))) =
+      kernel.p2p_set_register(restored, "gate", "new", 1)
+    time |> expect.to_equal(5001)
+    kernel.get(restored, "gate")
+    |> expect.to_equal(Ok(kernel.Register("new")))
+  })
+}
+
+pub fn restored_set_clocks_keep_removed_history_on_both_import_paths_test() -> Nil {
+  let assert Ok(#(state, _, stale)) =
+    kernel.p2p_add_member(new(kernel.OrSetMode), "gate", "old")
+  let assert Ok(#(state, _, _)) = kernel.p2p_remove(state, "gate")
+  restored_states(state, kernel.OrSetMode, "author")
+  |> list.each(fn(restored) {
+    let assert Ok(#(restored, _, _)) =
+      kernel.p2p_add_member(restored, "gate", "new")
+    let assert Ok(#(restored, _)) = kernel.apply_remote(restored, stale)
+    kernel.get(restored, "gate")
+    |> expect.to_equal(Ok(kernel.SetMembers(["new"])))
+    kernel.check_cache_coherence(restored) |> expect.to_equal(Ok(Nil))
+  })
+}
+
+pub fn register_clock_exhaustion_refuses_atomically_test() -> Nil {
+  let assert Ok(#(state, _, _)) =
+    kernel.p2p_set_register(
+      new(kernel.RegisterMode),
+      "gate",
+      "last",
+      lww_clock.max_safe_timestamp,
+    )
+  restored_states(state, kernel.RegisterMode, "author")
+  |> list.append([state])
+  |> list.each(fn(state) {
+    let assert Error(kernel.CounterExhausted(_)) =
+      kernel.set_register(state, "gate", "lost", 1)
+    let assert Error(kernel.CounterExhausted(_)) =
+      kernel.p2p_set_register(state, "gate", "lost", 1)
+    let assert Ok(#(next, _, _, id)) =
+      kernel.set_register(state, "other", "independent", 1)
+    id |> expect.to_equal(0)
+    kernel.get(next, "gate") |> expect.to_equal(Ok(kernel.Register("last")))
+    kernel.check_cache_coherence(next) |> expect.to_equal(Ok(Nil))
+  })
+}
+
+pub fn unsafe_register_wall_clock_is_rejected_without_issuing_an_operation_test() -> Nil {
+  let state = new(kernel.RegisterMode)
+  let unsafe = lww_clock.max_safe_timestamp + 1
+  kernel.set_register(state, "gate", "unsafe", unsafe)
+  |> expect.to_be_error()
+  kernel.p2p_set_register(state, "gate", "unsafe", unsafe)
+  |> expect.to_be_error()
+  let assert Ok(#(next, _, kernel.SetRegister(_, _, time, _), id)) =
+    kernel.set_register(state, "gate", "safe", 1)
+  #(time, id) |> expect.to_equal(#(1, 0))
+  kernel.get(next, "gate") |> expect.to_equal(Ok(kernel.Register("safe")))
+}
+
+pub fn sequenced_import_rejects_mismatched_mode_before_mv_write_test() -> Nil {
+  let assert Ok(#(state, _, _)) =
+    kernel.p2p_increment(new(kernel.TallyMode), "gate", 5)
+  let assert Ok(native) =
+    kernel.summary(state) |> json.to_string |> or_map.from_json
+  let assert Error(kernel.ModeMismatch(_)) =
+    kernel.from_sequenced(
+      native,
+      kernel.MvRegisterMode,
+      replica_id.new("author"),
+    )
+  let assert Error(kernel.ModeMismatch(_)) =
+    kernel.set_mv_register(state, "gate", "invalid")
+  kernel.get(state, "gate") |> expect.to_equal(Ok(kernel.Tally(5)))
 }
 
 // Set operations retain full leaf history instead of one sparse authored write.
@@ -137,7 +303,7 @@ pub fn operation_mode_must_match_receiving_map_test() -> Nil {
       kernel.OrSetMode,
       kernel.MvRegisterMode,
     ]
-    |> list.filter(fn(mode) { mode != pair.0.mode })
+    |> list.filter(fn(mode) { mode != kernel.mode(pair.0) })
     |> list.each(fn(mode) { expect_rejected(new(mode), pair.1) })
   })
 }
@@ -156,27 +322,15 @@ pub fn forged_stash_is_rejected_without_queuing_or_changing_caches_test() -> Nil
   })
 }
 
-pub fn forged_ack_is_rejected_even_when_pending_operation_matches_test() -> Nil {
+pub fn forged_ack_cannot_replace_the_pending_operation_test() -> Nil {
   writes()
   |> list.each(fn(pair) {
     let forged = kernel.Remove("gate", delta(pair.1))
-    let state =
-      kernel.OrMapState(..pair.0, pending: [kernel.PendingOperation(forged, 0)])
+    let state = pair.0
     let acked = kernel.ack_local_with_message_id(state, forged, 0)
     acked |> expect.to_be_error()
     acked |> result.unwrap(state) |> expect.to_equal(state)
     kernel.ack_local(state, forged) |> expect.to_be_error()
-  })
-}
-
-pub fn corrupt_pending_replay_is_rejected_test() -> Nil {
-  writes()
-  |> list.each(fn(pair) {
-    let forged = kernel.Remove("gate", delta(pair.1))
-    let state =
-      kernel.OrMapState(..pair.0, pending: [kernel.PendingOperation(forged, 0)])
-    expect_rejected(state, pair.1)
-    kernel.check_cache_coherence(state) |> expect.to_be_error()
   })
 }
 
@@ -188,7 +342,7 @@ pub fn direct_and_p2p_channels_reject_forged_operations_test() -> Nil {
     let meta = channel.SequencedMeta(1, 0, 0, 1, 1, [], [], 0, 0, None)
     let direct = channel.apply_remote(state, operation, meta)
     let p2p = channel.apply_p2p_remote(state, operation)
-    case pair.0.mode {
+    case kernel.mode(pair.0) {
       kernel.OrSetMode -> {
         let assert Error(channel.OrMapOperationFailed(_)) = direct
         let assert Error(channel.OrMapOperationFailed(_)) = p2p
@@ -294,7 +448,7 @@ fn expect_delta_rejected(
   malformed |> expect.to_not_equal(encoded)
   json.parse(malformed, op.or_map_operation_decoder()) |> expect.to_be_error()
   // Validate set metadata before the native decoder raises allocation floors.
-  let decoded = case state.mode {
+  let decoded = case kernel.mode(state) {
     kernel.OrSetMode ->
       or_map_set_leaf.decode_delta(corrupted) |> result.map_error(fn(_) { Nil })
     _ -> or_map.delta_from_json(corrupted) |> result.map_error(fn(_) { Nil })
@@ -493,18 +647,20 @@ pub fn removal_cannot_relabel_tombstones_for_another_known_key_test() -> Nil {
       let mismatched = kernel.Remove("other", delta(removed))
       expect_rejected(state, mismatched)
       kernel.apply_stashed_operation(state, mismatched) |> expect.to_be_error()
-      let matching_pending =
-        kernel.OrMapState(..state, pending: [
-          kernel.PendingOperation(mismatched, 0),
-        ])
-      kernel.ack_local(matching_pending, mismatched) |> expect.to_be_error()
+      kernel.ack_local(state, mismatched) |> expect.to_be_error()
 
-      let assert Ok(#(_, _, other)) = case state.mode {
-        kernel.TallyMode -> kernel.p2p_increment(new(state.mode), "other", 7)
+      let assert Ok(#(_, _, other)) = case kernel.mode(state) {
+        kernel.TallyMode ->
+          kernel.p2p_increment(new(kernel.mode(state)), "other", 7)
         kernel.RegisterMode ->
-          kernel.p2p_set_register(new(state.mode), "other", "closed", 20)
+          kernel.p2p_set_register(
+            new(kernel.mode(state)),
+            "other",
+            "closed",
+            20,
+          )
         kernel.MvRegisterMode ->
-          kernel.p2p_set_mv_register(new(state.mode), "other", "closed")
+          kernel.p2p_set_mv_register(new(kernel.mode(state)), "other", "closed")
         kernel.OrSetMode -> panic as "Expected a sparse write."
       }
       let assert Ok(#(state, _)) = kernel.apply_remote(state, other)
@@ -512,14 +668,15 @@ pub fn removal_cannot_relabel_tombstones_for_another_known_key_test() -> Nil {
       let assert Ok(#(direct, [])) = kernel.apply_remote(state, forged)
       let assert Ok(#(stashed, [], replayed, id)) =
         kernel.apply_stashed_operation(state, forged)
-      let matching_pending =
-        kernel.OrMapState(..stashed, pending: [
-          kernel.PendingOperation(replayed, id),
-          ..state.pending
-        ])
-      let assert Ok(acked) =
-        kernel.ack_local_with_message_id(matching_pending, replayed, id)
-      list.each([direct, stashed, acked], fn(retained) {
+      let retained = case kernel.pending(state) {
+        [] -> {
+          let assert Ok(acked) =
+            kernel.ack_local_with_message_id(stashed, replayed, id)
+          [direct, stashed, acked]
+        }
+        _ -> [direct, stashed]
+      }
+      list.each(retained, fn(retained) {
         kernel.entries(retained) |> expect.to_equal(kernel.entries(state))
         kernel.sequenced_entries(retained)
         |> expect.to_equal(kernel.sequenced_entries(state))
@@ -539,7 +696,7 @@ pub fn relabeled_removal_before_add_is_rejected_and_add_survives_test() -> Nil {
   |> list.each(fn(pair) {
     let assert Ok(author) = kernel.ack_local(pair.0, pair.1)
     let assert Ok(#(_, _, removed, _)) = kernel.remove(author, "gate")
-    let peer = kernel.new(replica_id.new("peer"), author.mode)
+    let peer = kernel.new(replica_id.new("peer"), kernel.mode(author))
     let forged = kernel.Remove("other", delta(removed))
     let applied = kernel.apply_remote(peer, forged)
     let retained =
@@ -548,7 +705,7 @@ pub fn relabeled_removal_before_add_is_rejected_and_add_survives_test() -> Nil {
     kernel.get(received, "gate")
     |> expect.to_equal(kernel.get(author, "gate"))
     let assert Error(error) = applied
-    case author.mode {
+    case kernel.mode(author) {
       kernel.OrSetMode -> {
         let assert kernel.InvalidSetState(_) = error
         Nil
@@ -559,7 +716,8 @@ pub fn relabeled_removal_before_add_is_rejected_and_add_survives_test() -> Nil {
       }
     }
     retained |> expect.to_equal(peer)
-    kernel.validate_operation(author.mode, forged) |> expect.to_be_error()
+    kernel.validate_operation(kernel.mode(author), forged)
+    |> expect.to_be_error()
     json.parse(
       op.encode_or_map_operation(forged) |> json.to_string,
       op.or_map_operation_decoder(),
@@ -580,7 +738,7 @@ pub fn valid_removal_before_add_converges_with_ordered_delivery_test() -> Nil {
         op.encode_or_map_operation(removed) |> json.to_string,
         op.or_map_operation_decoder(),
       )
-    let peer = kernel.new(replica_id.new("peer"), author.mode)
+    let peer = kernel.new(replica_id.new("peer"), kernel.mode(author))
     [[removed, pair.1, removed, pair.1], [pair.1, removed]]
     |> list.each(fn(operations) {
       let received =
@@ -602,7 +760,7 @@ pub fn write_delta_cannot_also_remove_or_write_another_key_test() -> Nil {
     let assert Ok(#(_, _, removed, _)) = kernel.remove(pair.0, "gate")
     let assert Ok(mixed) = or_map.merge_deltas(delta(pair.1), delta(removed))
     expect_rejected(pair.0, with_delta(pair.1, mixed))
-    let assert Ok(#(_, _, other, _)) = case pair.0.mode {
+    let assert Ok(#(_, _, other, _)) = case kernel.mode(pair.0) {
       kernel.TallyMode -> kernel.increment(pair.0, "other", 1)
       kernel.RegisterMode -> kernel.set_register(pair.0, "other", "extra", 20)
       kernel.OrSetMode -> kernel.add_member(pair.0, "other", "extra")
@@ -627,7 +785,7 @@ pub fn cumulative_tallies_allow_reordering_duplicates_and_zero_test() -> Nil {
   kernel.get(peer, "gate") |> expect.to_equal(Ok(kernel.Tally(2)))
   writes()
   |> list.each(fn(pair) {
-    let state = new(pair.0.mode)
+    let state = new(kernel.mode(pair.0))
     let assert Ok(#(state, _, stashed, id)) =
       kernel.apply_stashed_operation(state, pair.1)
     let assert Ok(state) = kernel.ack_local_with_message_id(state, stashed, id)

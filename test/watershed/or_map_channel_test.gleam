@@ -42,7 +42,7 @@ pub fn mv_or_map_wire_stash_rollback_preserves_the_authored_operation_test() -> 
     )
   kernel.sequenced_entries(state)
   |> expect.to_equal([#("gate", kernel.MvRegister(["second"]))])
-  state.pending |> expect.to_equal([])
+  kernel.pending(state) |> expect.to_equal([])
 }
 
 pub fn mv_or_map_channel_snapshot_attach_and_ack_test() -> Nil {
@@ -71,7 +71,7 @@ pub fn mv_or_map_channel_snapshot_attach_and_ack_test() -> Nil {
   let meta = channel.SequencedMeta(1, 0, 0, 1, 1, [], [], 0, 0, None)
   let assert Ok(#(channel.OrMapState(acked), [], None)) =
     channel.ack_local(wrapped, operation, channel.OrMapMeta(message_id), meta)
-  acked.pending |> expect.to_equal([])
+  kernel.pending(acked) |> expect.to_equal([])
   kernel.sequenced_entries(acked)
   |> expect.to_equal([#("gate", kernel.MvRegister(["open"]))])
   let assert Ok(#(remote, _, [])) =
@@ -106,7 +106,7 @@ pub fn mv_or_map_p2p_edit_dispatch_and_mode_guard_test() -> Nil {
   |> expect.to_equal([
     channel.OrMapEvent(kernel.MvRegisterUpdated("gate", ["open"])),
   ])
-  state.pending |> expect.to_equal([])
+  kernel.pending(state) |> expect.to_equal([])
   let assert Error(channel.UnsupportedP2p(_)) =
     channel.apply_p2p_local(
       channel.new(channel.InitOrMap(kernel.RegisterMode), replica: "a"),

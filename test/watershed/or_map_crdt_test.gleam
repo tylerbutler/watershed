@@ -52,6 +52,61 @@ fn projected_leaves(document: core.Document) -> List(#(String, String)) {
   leaves
 }
 
+pub fn snapshot_import_restores_same_author_tally_in_new_channel_test() -> Nil {
+  let assert Ok(#(source, created)) =
+    core.create_channel(document("author"), channel.InitOrMap(kernel.TallyMode))
+  let assert [descriptor] = created.created
+  let assert Ok(#(source, _)) =
+    core.edit(
+      source,
+      descriptor.address,
+      channel.OrMapIncrementEdit("score", 5),
+    )
+  let assert Ok(#(loaded, _)) =
+    core.import_snapshot(
+      document("author"),
+      checked.value(core.canonical_json(source)),
+    )
+  let assert Ok(#(loaded, _)) =
+    core.edit(
+      loaded,
+      descriptor.address,
+      channel.OrMapIncrementEdit("score", 1),
+    )
+  let assert Ok(channel.OrMapState(state)) =
+    core.channel_state(loaded, descriptor.address)
+  kernel.get(state, "score") |> expect.to_equal(Ok(kernel.Tally(6)))
+}
+
+pub fn snapshot_import_restores_register_clock_in_new_channel_test() -> Nil {
+  let assert Ok(#(source, created)) =
+    core.create_channel(
+      document("author"),
+      channel.InitOrMap(kernel.RegisterMode),
+    )
+  let assert [descriptor] = created.created
+  let assert Ok(#(source, _)) =
+    core.edit(
+      source,
+      descriptor.address,
+      channel.OrMapSetRegisterEdit("title", "stored", 5000),
+    )
+  let assert Ok(#(loaded, _)) =
+    core.import_snapshot(
+      document("loader"),
+      checked.value(core.canonical_json(source)),
+    )
+  let assert Ok(#(loaded, _)) =
+    core.edit(
+      loaded,
+      descriptor.address,
+      channel.OrMapSetRegisterEdit("title", "local", 1),
+    )
+  let assert Ok(channel.OrMapState(state)) =
+    core.channel_state(loaded, descriptor.address)
+  kernel.get(state, "title") |> expect.to_equal(Ok(kernel.Register("local")))
+}
+
 pub fn mv_or_map_digest_sorts_keys_nested_tags_and_vclocks_test() -> Nil {
   let a =
     document("a")

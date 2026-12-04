@@ -229,7 +229,7 @@ fn ack_local(
 }
 
 fn rollback(state: OrMapState, command: OrMapCommand) -> OrMapState {
-  case list.last(state.pending) {
+  case list.last(or_map_kernel.pending(state)) {
     Error(_) -> state
     Ok(PendingOperation(_, message_id)) ->
       case

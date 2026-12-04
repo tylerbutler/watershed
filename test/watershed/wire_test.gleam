@@ -163,9 +163,12 @@ pub fn or_map_set_snapshot_raw_validation_precedes_native_decoding_test() -> Nil
     or_map_kernel.new(replica_id.new("writer"), or_map_kernel.OrSetMode)
   let assert Ok(#(state, _, _)) =
     or_map_kernel.p2p_add_member(state, "doc", "draft")
-  let raw = or_map.to_json(state.optimistic) |> json.to_string
+  let raw = or_map.to_json(or_map_kernel.optimistic(state)) |> json.to_string
   let snapshot =
-    channel.OrMapSnapshot(or_map_kernel.OrSetMode, state.optimistic)
+    channel.OrMapSnapshot(
+      or_map_kernel.OrSetMode,
+      or_map_kernel.optimistic(state),
+    )
   json.parse(raw, checked.value(channel.snapshot_decoder(channel.OrMapChannel)))
   |> expect.to_equal(Ok(snapshot))
   let assert Ok([entry]) =
@@ -2230,13 +2233,17 @@ pub fn or_map_mv_register_rejects_corrupt_nested_causal_state_test() -> Nil {
       "open",
     )
   let encoded = or_map.delta_to_json(delta) |> json.to_string
-  let snapshot = or_map.to_json(state.optimistic) |> json.to_string
+  let snapshot =
+    or_map.to_json(or_map_kernel.optimistic(state)) |> json.to_string
   json.parse(
     snapshot,
     checked.value(channel.snapshot_decoder(channel.OrMapChannel)),
   )
   |> expect.to_equal(
-    Ok(channel.OrMapSnapshot(or_map_kernel.MvRegisterMode, state.optimistic)),
+    Ok(channel.OrMapSnapshot(
+      or_map_kernel.MvRegisterMode,
+      or_map_kernel.optimistic(state),
+    )),
   )
   let assert Ok([change]) =
     json.parse(
@@ -2347,7 +2354,10 @@ pub fn or_map_attach_codec_round_trip_test() -> Nil {
   let encoded =
     expect.to_be_ok(wire_op.encode_attach(
       "watershed/scores",
-      channel.OrMapSnapshot(state.mode, state.optimistic),
+      channel.OrMapSnapshot(
+        or_map_kernel.mode(state),
+        or_map_kernel.optimistic(state),
+      ),
     ))
     |> json.to_string
   string_contains(encoded, "\"type\":\"org.watershed/ormap\"")
@@ -2380,7 +2390,10 @@ pub fn summary_blob_mixed_channel_types_round_trip_test() -> Nil {
         #("watershed/tally", channel.CounterSnapshot(7)),
         #(
           "watershed/scores",
-          channel.OrMapSnapshot(or_map.mode, or_map.optimistic),
+          channel.OrMapSnapshot(
+            or_map_kernel.mode(or_map),
+            or_map_kernel.optimistic(or_map),
+          ),
         ),
         #(
           "watershed/locks",
