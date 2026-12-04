@@ -55,7 +55,7 @@ const counters: Structure[] = [
     module: "counter_kernel",
     kind: "DDS",
     onHomepage: true,
-    tagline: "One number that many people can add to at once, without conflicts.",
+    tagline: "Everyone adds to one shared number, and no change is lost.",
     rule: "everyone sends +/− changes instead of overwriting, so simultaneous edits just add up",
     optimistic: "your change shows next to the confirmed total right away",
     summary: "only one number needs saving, since every change is an add",
@@ -66,7 +66,7 @@ const counters: Structure[] = [
     useCases: [
       "Live tallies: votes, reactions, attendees, items in a shared cart",
       "Running totals where concurrent +/− must never be lost and order does not matter",
-      "Inventory or quota counters that many clients adjust at once",
+      "Inventory and quota counters that several people adjust",
     ],
   },
   {
@@ -172,7 +172,7 @@ const sets: Structure[] = [
     ],
     useCases: [
       "Collaborative selections, tags, labels, and shopping carts",
-      "Durable roster membership edited concurrently by many clients; transient online presence belongs in ripples",
+      "Durable roster membership edited concurrently by many people; transient online presence belongs in ripples",
       "Any removable set where re-adding a just-removed item must work",
     ],
   },
@@ -196,7 +196,7 @@ const maps: Structure[] = [
       "Choose SharedMap for server-ordered JSON or handle state. Its summary keeps confirmed entries in insertion order, with no CRDT tombstones. LWWMap instead keeps strings, per-key timestamps, and tombstones, and reads keys in sorted order. Both can overwrite a concurrent losing value; neither preserves the disagreement for you.",
     ],
     useCases: [
-      "Shared application state and settings objects edited by many clients",
+      "Shared application state and settings objects edited by many people",
       "The root of every sequenced document, where typed fields and channel handles live",
       "Key-value collaboration where a clear last-writer-wins rule is acceptable",
     ],
@@ -345,7 +345,7 @@ const sequences: Structure[] = [
     onHomepage: true,
     demoHref: "/sequence",
     tagline:
-      "An ordered list many people can edit at once: insert, move, and reorder without losing anyone's changes.",
+      "A shared ordered list where a move never overwrites someone else's insert.",
     rule: "each item keeps a stable identity, so concurrent inserts, moves, and deletes all merge",
     optimistic:
       "your edit shows immediately in magenta; items slide when the sequenced order lands",
@@ -356,7 +356,7 @@ const sequences: Structure[] = [
       "Replace is composed rather than native: it deletes the visible item and inserts the replacement at the same position as one collaborative operation (one pending entry, one wire op, one event). The identity-CRDT design and wire format are Watershed's own.",
     ],
     useCases: [
-      "Shared itineraries, checklists, and ordered plans edited by many hands",
+      "Shared itineraries, checklists, and ordered plans that a whole team edits",
       "Reorderable collections (playlists, priority queues, kanban lanes) where a move must not clobber a concurrent edit",
       "The ordered substrate beneath TextCrdt, the collaborative plain-text DDS built on the same identity lattice",
     ],
@@ -369,7 +369,7 @@ const sequences: Structure[] = [
     onHomepage: false,
     demoHref: "/text",
     tagline:
-      "A string many people can type into at once: insert, delete, and replace characters without losing anyone's keystrokes.",
+      "Shared plain text where two people can type in the same word and keep every keystroke.",
     rule: "every grapheme keeps a stable identity, so concurrent insertions and overlapping edits all merge",
     optimistic:
       "your keystroke shows immediately in magenta; the text reflows when the sequenced order lands",
@@ -381,7 +381,7 @@ const sequences: Structure[] = [
       "Anchors are stable positions that survive concurrent edits: pin one to a grapheme's identity, keep editing around it, and resolve it back to a live index later. They are the basis for shared cursors and selections that don't drift when a neighbor inserts. The delta format is Watershed's own, built on the same identity lattice as SequenceCrdt rather than Fluid's SharedString merge tree.",
     ],
     useCases: [
-      "Collaborative notes, captions, and comment fields edited by many hands at once",
+      "Collaborative notes, captions, and comment fields",
       "Live-typed labels and single-line fields where two people may touch the same word",
       "Anything needing shared cursors or selections that stay put as neighbors type (anchors follow identities)",
     ],
@@ -396,7 +396,7 @@ const transforms: Structure[] = [
     kind: "OT",
     onHomepage: false,
     demoHref: "/json-ot",
-    tagline: "One shared JSON document that many people can edit at once and always agree on.",
+    tagline: "One shared JSON document that ends up the same on every screen.",
     rule: "one shared JSON document; simultaneous edits are adjusted to fit around each other",
     optimistic: "you edit instantly; your in-flight change is adjusted as other people's confirmed edits arrive",
     summary: "the document reloads to the same value everywhere, list positions and all",
@@ -405,7 +405,7 @@ const transforms: Structure[] = [
       "It runs the single-op-in-flight client protocol: a client applies an edit optimistically and sends it, keeping at most one op in flight. A central server sequences every op, and concurrent ops are transformed past one another (a concurrent list insert has its index shifted), so all replicas reach identical state, indices and all.",
     ],
     useCases: [
-      "Collaboratively edited structured documents (JSON trees, outlines, form models changed by many clients at once)",
+      "Collaboratively edited structured documents (JSON trees, outlines, form models)",
       "Cases where last-write-wins would clobber a concurrent edit but you want one shared document rather than per-key CRDTs",
       "Data already modeled as json0 operations, the algebra ShareDB uses",
     ],
@@ -521,7 +521,7 @@ export const categories: Category[] = [
   {
     slug: "counters",
     name: "Counters",
-    tagline: "Numbers that many hands move at once.",
+    tagline: "Numbers where every change adds up.",
     lede: [
       "Counters are the gentlest introduction to convergence, because addition does not care about order. Send each change as a signed delta instead of a new total, and simultaneous edits simply add up; there is nothing to overwrite.",
       "They climb in guarantee: a server-sequenced scalar, then a grow-only lattice that stays correct even when a delta is delivered twice, then a signed counter built from two of those lattices so it can move in both directions offline.",
