@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Breaking"
+body = "Fix RichTextOt composition rejecting emoji insertions when the other delta starts with a shorter operation. Reject string and null embeds at construction and validation so their lengths cannot change during a wire round trip. Migration: `rich_text_ot.insert_embed` now returns `Result(Operation, Error)` instead of `Operation`; handle the result before using the operation. Use the text insertion helpers for strings."
