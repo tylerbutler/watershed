@@ -2140,6 +2140,129 @@ pub fn shared_tree_sequence_into_delta_propagates_child_error_test() {
   |> expect.to_equal(Error(types.CorruptData("child", "failed")))
 }
 
+pub fn shared_tree_sequence_move_then_remove_uses_source_identity_test() {
+  let source = atom(Some(revision("20")), 10)
+  let output = atom(Some(revision("21")), 20)
+  let move_id = atom(Some(revision("20")), 30)
+  list.each(
+    [
+      #(
+        output,
+        sequence_field.MoveIn(source, None),
+        sequence_field.Remove(output, None),
+        [forest.Rename(source, output, 2)],
+      ),
+      #(
+        output,
+        sequence_field.MoveIn(move_id, Some(source)),
+        sequence_field.Remove(move_id, Some(output)),
+        [forest.Rename(source, output, 2)],
+      ),
+      #(
+        source,
+        sequence_field.MoveIn(move_id, Some(output)),
+        sequence_field.Remove(output, None),
+        [],
+      ),
+    ],
+    fn(scenario) {
+      let #(input, attach, detach, renames) = scenario
+      let assert Ok(change) =
+        sequence_field.from_marks([
+          sequence_field.Mark(
+            2,
+            Some(input),
+            sequence_field.AttachAndDetach(attach, detach),
+            None,
+          ),
+        ])
+      sequence_field.into_delta(change, no_child)
+      |> expect.to_equal(Ok(sequence_field.DeltaResult(None, [], renames)))
+    },
+  )
+}
+
+pub fn shared_tree_sequence_move_then_remove_retains_identity_through_summary_undo_test() {
+  let original_revision = revision("22")
+  let source = atom(Some(original_revision), 10)
+  let output = atom(Some(original_revision), 20)
+  let second_output = atom(Some(original_revision), 21)
+  let root =
+    types.ArrayValue(items_type, [
+      types.StringValue("A"),
+      types.StringValue("B"),
+      types.StringValue("C"),
+    ])
+  let assert Ok(initial) =
+    forest.new(
+      array_fixture.view_id(),
+      array_fixture.stored("rootArray"),
+      Some(root),
+    )
+  let assert Ok(first) = forest.locate(initial, ["0"])
+  let assert Ok(second) = forest.locate(initial, ["1"])
+  let assert Ok(change) =
+    sequence_field.from_marks([
+      sequence_field.Mark(
+        2,
+        None,
+        sequence_field.Detach(sequence_field.MoveOut(source, None, None)),
+        None,
+      ),
+      sequence_field.Mark(
+        2,
+        Some(output),
+        sequence_field.AttachAndDetach(
+          sequence_field.MoveIn(source, None),
+          sequence_field.Remove(output, None),
+        ),
+        None,
+      ),
+    ])
+  let assert Ok(removed) = apply_change_to_root(initial, change, [])
+  forest.array_values(removed, [])
+  |> expect.to_equal(Ok([types.StringValue("C")]))
+  forest.locate_detached(removed, output) |> expect.to_equal(Ok(first))
+  forest.locate_detached(removed, second_output) |> expect.to_equal(Ok(second))
+  forest.locate_detached(removed, source) |> expect.to_be_error
+  forest.is_attached(removed, first) |> expect.to_equal(Ok(False))
+  let assert Ok(summary) = forest.export_summary_data(removed)
+  list.map(summary.detached, fn(entry) { #(entry.id, entry.value) })
+  |> expect.to_equal([
+    #(output, types.StringValue("A")),
+    #(second_output, types.StringValue("B")),
+  ])
+  let assert Ok(loaded) =
+    forest.import_data(
+      array_fixture.view_id(),
+      array_fixture.stored("rootArray"),
+      summary,
+    )
+  forest.export_summary_data(loaded) |> expect.to_equal(Ok(summary))
+  let assert Ok(loaded_first) = forest.locate_detached(loaded, output)
+  let assert Ok(loaded_second) = forest.locate_detached(loaded, second_output)
+  let assert Ok(aliases) =
+    sequence_field.new_alias_context([#(Some(original_revision), 21)])
+  let assert Ok(#(inverse, _, _)) =
+    invert.invert(
+      change,
+      False,
+      aliases,
+      sequence_field.alias,
+      Some(revision("23")),
+      moves.FieldId(None, "rootFieldKey"),
+      moves.new(),
+    )
+  let assert Ok(restored) = apply_change_to_root(removed, inverse, [])
+  forest.visible_root(restored) |> expect.to_equal(Ok(Some(root)))
+  forest.locate(restored, ["0"]) |> expect.to_equal(Ok(first))
+  forest.locate(restored, ["1"]) |> expect.to_equal(Ok(second))
+  let assert Ok(restored_loaded) = apply_change_to_root(loaded, inverse, [])
+  forest.visible_root(restored_loaded) |> expect.to_equal(Ok(Some(root)))
+  forest.locate(restored_loaded, ["0"]) |> expect.to_equal(Ok(loaded_first))
+  forest.locate(restored_loaded, ["1"]) |> expect.to_equal(Ok(loaded_second))
+}
+
 pub fn shared_tree_sequence_into_delta_handles_detached_children_and_renames_test() {
   let a = atom(None, 1)
   let b = atom(None, 2)
