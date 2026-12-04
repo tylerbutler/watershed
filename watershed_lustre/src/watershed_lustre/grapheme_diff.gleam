@@ -10,8 +10,9 @@
 //// emoji or a combining mark makes the two disagree, and the operation then
 //// applies at the wrong position.
 ////
-//// This module derives the one minimal edit that a keystroke implies, from the
-//// two strings only. The unit is the Unicode extended grapheme cluster, from
+//// `diff` derives one minimal edit from two strings. `from_input` uses the
+//// selection and input metadata to identify the edited elements. The unit is
+//// the Unicode extended grapheme cluster, from
 //// `string.to_graphemes` of Gleam. The unit is never a code unit. The module
 //// finds the longest common grapheme prefix and the longest common grapheme
 //// suffix. The graphemes between them on each side are the removed range and
@@ -29,6 +30,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 
 /// The one minimal edit that changes one string into another, in grapheme
@@ -94,21 +96,52 @@ pub fn diff(old old: String, new new: String) -> Edit {
   }
 }
 
+/// Attribute an input to its selected region before using a string-only diff.
+///
+/// The caret is the grapheme offset after input. The input type comes from
+/// `beforeinput`. Missing metadata uses a verified caret candidate. Return
+/// `Error(Nil)` if no candidate fits. Strings alone cannot identify repeated
+/// elements.
+pub fn from_input(
+  old old: String,
+  new new: String,
+  selection selection: Option(#(Int, Int)),
+  caret caret: Int,
+  input_type input_type: String,
+) -> Result(Edit, Nil) {
+  let delta = string.length(new) - string.length(old)
+  let region = case selection {
+    Some(#(a, b)) if a != b -> Some(#(int.min(a, b), int.max(a, b)))
+    Some(#(start, _)) if delta < 0 -> {
+      case string.ends_with(input_type, "Backward"), caret < start {
+        True, _ -> Some(#(start + delta, start))
+        False, True if caret >= 0 -> Some(#(caret, start))
+        False, _ -> Some(#(start, start - delta))
+      }
+    }
+    Some(region) -> Some(region)
+    None if caret >= 0 && delta >= 0 -> Some(#(caret - delta, caret - delta))
+    None if caret >= 0 -> Some(#(caret, caret - delta))
+    None -> None
+  }
+
+  case old == new, region {
+    True, _ -> Ok(NoChange)
+    False, Some(#(start, end)) ->
+      case replacement(old:, new:, region: #(start, end)) {
+        Ok(value) -> Ok(splice(start:, end:, value:))
+        Error(Nil) -> Error(Nil)
+      }
+    False, None -> Error(Nil)
+  }
+}
+
 /// Re-address an edit, so that it applies to text that moved below it. Every
 /// index moves by `by`, and the inserted content does not change.
 ///
-/// An input method editor (IME) composition needs this function. The component
-/// recovers the edit of a composition against the value that the element held
-/// when the session opened. The edit thus arrives in the coordinates of a
-/// string that can be several remote keystrokes out of date. A `TextCrdtAnchor` on
-/// the composition site gives the distance that the site moved, and this
-/// function moves the edit by that distance.
-///
-/// One distance describes the move only while the composed-over region stayed
-/// complete. The component thus prefers [`replacement`](#replacement) and
-/// [`splice`](#splice), because a resolved span says where *both* ends moved.
-/// The component uses this function only when it cannot read the session as one
-/// region that changed.
+/// Use this function only when one distance describes the move of the whole
+/// region. The textarea component instead resolves both boundaries through
+/// anchors.
 ///
 /// An index clamps at zero. A peer can delete more text before the site than
 /// the offset of the site, and index 0 is a position that exists, where a
@@ -146,7 +179,7 @@ pub fn shift(edit: Edit, by amount: Int) -> Edit {
 /// replaced. That occurs when the region is out of bounds or inverted, when
 /// `new` is too short to hold the surrounding text, or when the text outside
 /// the region moved. This function cannot answer those conditions. The caller
-/// must then infer the edit with `diff`.
+/// can use `diff` as a fallback only with a safe baseline.
 pub fn replacement(
   old old: String,
   new new: String,

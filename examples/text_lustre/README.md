@@ -16,13 +16,14 @@ address the CRDT by the browser's `selectionStart`, which is a UTF-16
 code-unit offset, **not** a grapheme index — one emoji or combining mark and
 the two disagree, so the op lands in the wrong place.
 
-Instead, every `input` event is diffed against the channel's *current
-optimistic value* by
-[`watershed_lustre/grapheme_diff`](../../watershed_lustre/src/watershed_lustre/grapheme_diff.gleam),
-which finds the longest common grapheme prefix and suffix (via
-`string.to_graphemes`, Unicode extended grapheme clusters) and emits the one
-minimal edit the keystroke implies. Never a whole-document replace when a
-narrower op exists; never a code-unit offset as a CRDT index.
+Instead, every `input` event is compared with the value the *browser was
+editing*. The prior selection and `beforeinput` metadata identify the edit
+site, even in a run of identical characters.
+[`watershed_lustre/grapheme_diff`](../../watershed_lustre/src/watershed_lustre/grapheme_diff.gleam)
+works in Unicode extended grapheme clusters; content anchors translate both
+edit boundaries into the live channel. A remote character that the browser
+hasn't seen is not mistaken for something the user deleted. Never a code-unit
+offset as a CRDT index.
 
 ## The bridge is a component
 
@@ -151,6 +152,21 @@ region moves its tail without moving its head, so a single offset cannot say
 where it went — and a commit that assumed otherwise would replace an extent
 nobody chose. The two answers meet as one op.
 
+That remembered browser value survives the commit too. If the browser sends
+another character before it paints a peer's changes, only that new local edit
+is translated into the channel. Unrelated remote text stays intact. A selected
+range still tracks its live contents, including concurrent edits inside it;
+replacing that range consumes those edits as before. An equal-value echo does
+nothing. Once `beforeinput` or a selection event confirms that the browser holds
+the live value, that value becomes the new baseline.
+
+Without selection or input metadata, identical repeated text can't tell us
+which elements changed; a deterministic string diff is used only when the
+browser baseline still matches the live text. An unidentified edit against a
+stale baseline, an unknown baseline, or an anchor that can't be resolved is
+rejected rather than applied at a guessed index. `textarea.error` explains the refusal, and
+`textarea.rejected_value` keeps the browser text available for recovery.
+
 ### Manual checklist
 
 With two tabs and an IME active in tab B (macOS Pinyin, Windows Microsoft IME,
@@ -162,6 +178,7 @@ or `ibus`/`fcitx` on Linux):
 | compose a word, commit                 | nothing                       | committed text lands once, as one op                  |
 | compose a word, don't commit           | insert **before** the site    | your composition survives untouched                   |
 | …then commit it                        | —                             | composed text lands **after** A's insert, not at the old offset |
+| …then type another character before repaint | —                         | both B's new character and A's insert survive         |
 | compose over a selection, commit       | nothing                       | the selection is replaced, not appended to            |
 | compose at the end, don't commit       | **delete** text before it     | commit still lands at the end                         |
 | compose over a selection, don't commit | **insert inside** it          | —                                                     |

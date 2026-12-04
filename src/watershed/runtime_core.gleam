@@ -12646,6 +12646,18 @@ pub fn text_crdt_substring(
   }
 }
 
+/// Capture the immutable optimistic text for later anchor creation.
+pub fn text_crdt_snapshot(
+  core: Core,
+  address: String,
+) -> Result(text_crdt_kernel.TextCrdtSnapshot, String) {
+  case find_channel(core, address) {
+    Ok(channel.TextCrdtState(kernel)) -> Ok(text_crdt_kernel.snapshot(kernel))
+    Ok(_) | Error(Nil) ->
+      Error("text_crdt_snapshot requires a TextCrdt channel at " <> address)
+  }
+}
+
 /// Create a stable anchor at the gap at `index`. `bias` selects the adjacent
 /// grapheme that the anchor binds to. `Before` binds it to the grapheme after
 /// the gap, and `After` binds it to the grapheme before the gap. See

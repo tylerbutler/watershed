@@ -51,7 +51,10 @@ editor.addEventListener("change", (event) => {
 });
 
 editor.addEventListener("error", (event) => {
-  errorLine.textContent = event.detail.message ?? "";
+  const { message, rejectedValue } = event.detail;
+  errorLine.textContent =
+    (message ?? "") +
+    (rejectedValue == null ? "" : ` Unapplied input: ${rejectedValue}`);
 });
 
 // The element announces its own selection as a pair of content-bound anchors,

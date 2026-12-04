@@ -74,6 +74,20 @@ fn must_replace_range(
   #(state, operation, message_id)
 }
 
+pub fn text_crdt_snapshot_anchors_original_elements_after_live_mutation_test() -> Nil {
+  let #(state, _, _) = must_insert(new_a(), 0, "aaa")
+  let snapshot = text_crdt_kernel.snapshot(state)
+  let #(live, _, _) = must_insert(state, 0, "X")
+  let assert Ok(anchor) =
+    text_crdt_kernel.snapshot_anchor_at(snapshot, 1, After)
+
+  text_crdt_kernel.snapshot_value(snapshot) |> expect.to_equal("aaa")
+  text_crdt_kernel.resolve_anchor(live, anchor) |> expect.to_equal(Ok(2))
+  let #(live, _, _) = must_delete_range(live, 0, 1)
+  text_crdt_kernel.resolve_anchor(live, anchor) |> expect.to_equal(Ok(1))
+  text_crdt_kernel.snapshot_value(snapshot) |> expect.to_equal("aaa")
+}
+
 pub fn insert_delete_replace_append_are_optimistic_test() -> Nil {
   let #(state, insert_a, id0) = must_insert(new_a(), 0, "hello")
   id0 |> expect.to_equal(0)

@@ -360,10 +360,12 @@ EnsuredBody(Ok(channel)) -> {
 textarea.view(editor, [rows(10), class("editor")]) |> element.map(Editor)
 ```
 
-It owns the snapshot discipline, the grapheme diff that turns a whole-value
-`input` event into one minimal op, and the folding of a rejected stale index
-into `textarea.error`. Read `value` / `length` / `error` / `selection` /
-`channel` off the model — no callbacks to plumb.
+It owns the browser baseline, selection-aware grapheme edits, and the anchors
+that carry those edits into the live channel. A stale input after IME
+composition doesn't erase remote text that the browser hasn't painted yet.
+Rejected edits report through `textarea.error`; `textarea.rejected_value`
+retains the browser text for recovery. Read `value` / `length` / `error` /
+`selection` / `channel` off the model — no callbacks to plumb.
 
 It also keeps the caret still. A remote edit rewrites the element's value, and
 the browser leaves the caret at a code-unit offset into a string that no longer

@@ -1619,6 +1619,19 @@ pub fn text_crdt_substring(
 }
 
 @target(javascript)
+/// Capture the immutable optimistic text for later anchor creation.
+pub fn text_crdt_snapshot(
+  runtime: Runtime,
+  address: String,
+) -> Result(text_crdt_kernel.TextCrdtSnapshot, String) {
+  read(
+    runtime.cell,
+    Error("text_crdt_snapshot requires a ready document connection"),
+    runtime_core.text_crdt_snapshot(_, address),
+  )
+}
+
+@target(javascript)
 /// Create a stable anchor at the gap at `index`. `bias` selects the adjacent
 /// grapheme that the anchor binds to. `Before` binds it to the grapheme after
 /// the gap, and `After` binds it to the grapheme before the gap.

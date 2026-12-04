@@ -88,6 +88,33 @@ pub opaque type TextCrdtAnchor {
   TextCrdtAnchor(anchor: sequence.Anchor)
 }
 
+/// An immutable optimistic text view. Create anchors in its coordinates after
+/// the live channel changes. The view shares the persistent CRDT state.
+pub opaque type TextCrdtSnapshot {
+  TextCrdtSnapshot(text: Text)
+}
+
+pub fn snapshot(state: TextCrdtState) -> TextCrdtSnapshot {
+  TextCrdtSnapshot(state.optimistic)
+}
+
+pub fn snapshot_value(snapshot: TextCrdtSnapshot) -> String {
+  text.value(snapshot.text)
+}
+
+pub fn snapshot_anchor_at(
+  snapshot: TextCrdtSnapshot,
+  index: Int,
+  bias: Bias,
+) -> Result(TextCrdtAnchor, AnchorError) {
+  case text.anchor_at(snapshot.text, index, bias) {
+    Ok(anchor) -> Ok(TextCrdtAnchor(anchor))
+    Error(sequence.AnchorIndexOutOfBounds(index, length)) ->
+      Error(AnchorOutOfBounds(index, length))
+    Error(sequence.UnknownAnchorTarget) -> Error(UnknownAnchorTarget)
+  }
+}
+
 /// The operation and the local message id that the kernel submitted for a real
 /// edit. The value is `None` when the mutation was a valid change of nothing.
 /// See the module docs on an empty edit. The kernel then queued no pending
@@ -583,12 +610,7 @@ pub fn anchor_at(
   index: Int,
   bias: Bias,
 ) -> Result(TextCrdtAnchor, AnchorError) {
-  case text.anchor_at(state.optimistic, index, bias) {
-    Ok(anchor) -> Ok(TextCrdtAnchor(anchor))
-    Error(sequence.AnchorIndexOutOfBounds(index, length)) ->
-      Error(AnchorOutOfBounds(index, length))
-    Error(sequence.UnknownAnchorTarget) -> Error(UnknownAnchorTarget)
-  }
+  snapshot_anchor_at(snapshot(state), index, bias)
 }
 
 /// Resolve an anchor to a current optimistic grapheme index in
