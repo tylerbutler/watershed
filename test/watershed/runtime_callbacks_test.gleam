@@ -1,10 +1,14 @@
+import gleam/dict
+@target(erlang)
+import gleam/erlang/process
 @target(javascript)
+import gleam/javascript/promise.{type Promise}
 import gleam/json
-@target(javascript)
 import gleam/list
-@target(javascript)
-import gleam/option.{None, Some}
-@target(javascript)
+import gleam/option.{type Option, None, Some}
+import signet/types as token
+import spillway/message
+import spillway/types
 import test_support/expect
 @target(javascript)
 import watershed
@@ -14,7 +18,8 @@ import watershed/fifo_work_queue_kernel
 import watershed/map_kernel
 @target(javascript)
 import watershed/runtime
-@target(javascript)
+@target(erlang)
+import watershed/runtime_beam
 import watershed/sluice/frame
 @target(javascript)
 import watershed/sluice_js
@@ -370,6 +375,7 @@ pub fn failure_state_is_visible_inside_on_ready_test() -> Nil {
       transport_js.set_cell(observed, runtime.diagnostics(owner).phase)
       runtime.close(owner)
     })
+
   transport_js.set_cell(reference, Some(owner))
   callbacks.on_event(
     "connect_document_error",
@@ -377,4 +383,382 @@ pub fn failure_state_is_visible_inside_on_ready_test() -> Nil {
   )
   transport_js.get_cell(observed) |> expect.to_equal("failed: refused")
   runtime.diagnostics(owner).phase |> expect.to_equal("failed: runtime closed")
+}
+
+fn summary_connect_message() -> message.ConnectMessage {
+  message.ConnectMessage(
+    tenant_id: "default",
+    document_id: "summary",
+    token: Some("fixture-only"),
+    client: types.Client(
+      mode: types.WriteMode,
+      details: types.ClientDetails(
+        capabilities: types.ClientCapabilities(interactive: True),
+        client_type: None,
+        environment: None,
+        device: None,
+      ),
+      permission: [],
+      user: token.User("reader", dict.new()),
+      scopes: ["doc:read", "doc:write", "summary:write"],
+      timestamp: None,
+    ),
+    versions: ["^0.1.0"],
+    driver_version: None,
+    mode: types.WriteMode,
+    nonce: None,
+    epoch: None,
+    supported_features: None,
+    relay_user_agent: None,
+  )
+}
+
+fn summary_connected(client_id: String, checkpoint: Int) -> json.Json {
+  frame.encode_connected(
+    client_id: client_id,
+    tenant_id: "default",
+    document_id: "summary",
+    scopes: ["doc:read", "doc:write", "summary:write"],
+    checkpoint_sequence_number: checkpoint,
+    initial_clients: [client_id, "peer"],
+    initial_messages: [],
+    timestamp: 0,
+    presence_v1: False,
+  )
+}
+
+fn summary_proposal(client: Option(String), sequence: Int) -> frame.Sequenced {
+  frame.Sequenced(
+    client_id: client,
+    sequence_number: sequence,
+    minimum_sequence_number: 0,
+    client_sequence_number: 1,
+    reference_sequence_number: 0,
+    operation_type: "summarize",
+    contents: json.object([
+      #("handle", json.string("tree")),
+      #("message", json.string("summary")),
+      #("parents", json.array([], json.string)),
+      #("head", json.string("")),
+    ]),
+    metadata: None,
+    timestamp: 0,
+    data: None,
+    compression: None,
+  )
+}
+
+fn summary_response(
+  sequence: Int,
+  proposal: Int,
+  accepted: Bool,
+) -> frame.Sequenced {
+  frame.Sequenced(
+    ..summary_proposal(None, sequence),
+    client_sequence_number: -1,
+    operation_type: case accepted {
+      True -> "summaryAck"
+      False -> "summaryNack"
+    },
+    contents: json.object([
+      #(
+        "summaryProposal",
+        json.object([#("summarySequenceNumber", json.int(proposal))]),
+      ),
+      #("handle", json.string("published")),
+      #("message", json.string("rejected")),
+    ]),
+  )
+}
+
+@target(javascript)
+pub type SummaryFixture {
+  SummaryFixture(
+    connect: fn(String, Int) -> Nil,
+    rejoin: fn(String, Int) -> Nil,
+    disconnect: fn() -> Nil,
+    receive: fn(String) -> Nil,
+    summarize: fn() -> Promise(String),
+    next_submission: fn() -> Promise(String),
+    pending: fn() -> Bool,
+    close: fn() -> Nil,
+  )
+}
+
+@target(javascript)
+fn summary_fixture() -> SummaryFixture {
+  let reference = transport_js.new_cell(None)
+  let submitted = transport_js.new_cell(None)
+  let owner =
+    runtime.start_with_transport(
+      http_base_url: "https://summary.invalid",
+      connect_message: summary_connect_message(),
+      transport: runtime.Transport(connect: fn(callbacks) {
+        transport_js.set_cell(reference, Some(callbacks))
+        runtime.TransportHandle(
+          push: fn(event, payload) {
+            case event, transport_js.get_cell(submitted) {
+              "submitOp", Some(resolve) -> {
+                transport_js.set_cell(submitted, None)
+                resolve(json.to_string(payload))
+              }
+              _, _ -> Nil
+            }
+          },
+          close: fn() { Nil },
+          drop: fn() { Nil },
+          hold: fn() { Nil },
+          resume: fn() { Nil },
+        )
+      }),
+      on_ready: fn(outcome) { outcome |> expect.to_be_ok },
+    )
+  let assert Some(callbacks) = transport_js.get_cell(reference)
+  SummaryFixture(
+    connect: fn(client, checkpoint) {
+      callbacks.on_event(
+        "connect_document_success",
+        summary_connected(client, checkpoint) |> json.to_string,
+      )
+    },
+    rejoin: fn(client, checkpoint) {
+      callbacks.on_join()
+      callbacks.on_event(
+        "connect_document_success",
+        summary_connected(client, checkpoint) |> json.to_string,
+      )
+    },
+    disconnect: callbacks.on_close,
+    receive: fn(raw) { callbacks.on_event("op", raw) },
+    summarize: fn() {
+      runtime.summarize(owner)
+      |> promise.map(fn(outcome) {
+        case outcome {
+          Ok(version) -> "ok:" <> version
+          Error(reason) -> "error:" <> reason
+        }
+      })
+    },
+    next_submission: fn() {
+      let #(submitted_promise, resolve) = promise.start()
+      transport_js.set_cell(submitted, Some(resolve))
+      submitted_promise
+    },
+    pending: fn() { runtime.diagnostics(owner).summary_pending },
+    close: fn() { runtime.close(owner) },
+  )
+}
+
+@target(javascript)
+@external(javascript, "./callback_test_ffi.mjs", "summaryOwnership")
+fn summary_ownership_ffi(
+  make_fixture: fn() -> SummaryFixture,
+  proposal: fn(String, Int) -> String,
+  response: fn(Int, Int, Bool) -> String,
+) -> Promise(Nil)
+
+@target(javascript)
+pub fn check_summary_ownership() -> Promise(Nil) {
+  summary_ownership_ffi(
+    summary_fixture,
+    fn(client, sequence) {
+      summary_proposal(
+        case client {
+          "" -> None
+          client -> Some(client)
+        },
+        sequence,
+      )
+      |> frame.encode_sequenced
+      |> json.to_string
+    },
+    fn(sequence, proposal, accepted) {
+      summary_response(sequence, proposal, accepted)
+      |> frame.encode_sequenced
+      |> json.to_string
+    },
+  )
+}
+
+@target(erlang)
+@external(erlang, "summary_storage_test", "with_storage")
+fn with_summary_storage(work: fn(Int) -> Nil) -> Nil
+
+@target(erlang)
+fn summary_actor(port: Int) {
+  let callbacks = process.new_subject()
+  let submissions = process.new_subject()
+  let assert Ok(owner) =
+    runtime_beam.start_with_transport(
+      host: "127.0.0.1",
+      port: port,
+      connect_message: summary_connect_message(),
+      transport: runtime_beam.Transport(connect: fn(handlers) {
+        process.send(callbacks, handlers)
+      }),
+    )
+  let assert Ok(handlers) = process.receive(callbacks, 1000)
+  handlers.on_ready(
+    runtime_beam.TransportHandle(
+      push: fn(event, payload) {
+        case event {
+          "submitOp" -> process.send(submissions, payload)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+      close: fn() { Nil },
+      drop: fn() { Nil },
+    ),
+  )
+  handlers.on_event("connect_document_success", summary_connected("local", 0))
+  runtime_beam.await_ready(owner) |> expect.to_equal(Ok(Nil))
+  #(owner, handlers, callbacks, submissions)
+}
+
+@target(erlang)
+fn summary_pending(
+  owner: process.Subject(runtime_beam.Msg),
+  reply: process.Subject(Result(String, String)),
+) {
+  // The synchronous call is a mailbox barrier after the delivered events.
+  let _ = runtime_beam.operations_since_summary(owner)
+  process.receive(reply, 0) |> expect.to_be_error
+}
+
+@target(erlang)
+pub fn summary_ownership_ignores_peer_and_anonymous_proposals_test() {
+  use port <- with_summary_storage
+  list.each([Some("peer"), None], fn(peer) {
+    list.each([True, False], fn(accepted) {
+      list.each([True, False], fn(local_first) {
+        let #(owner, handlers, _, submissions) = summary_actor(port)
+        let reply = process.new_subject()
+        process.send(owner, runtime_beam.Summarize(reply))
+        process.receive(submissions, 1000) |> expect.to_be_ok
+        let proposals = case local_first {
+          True -> [
+            summary_proposal(Some("local"), 1),
+            summary_proposal(peer, 2),
+          ]
+          False -> [summary_proposal(peer, 1)]
+        }
+        handlers.on_event("op", frame.encode_operation_event(proposals))
+        let peer_sequence = case local_first {
+          True -> 2
+          False -> 1
+        }
+        handlers.on_event(
+          "op",
+          frame.encode_operation_event([
+            summary_response(
+              case local_first {
+                True -> 3
+                False -> 2
+              },
+              peer_sequence,
+              !accepted,
+            ),
+          ]),
+        )
+        summary_pending(owner, reply)
+        case local_first {
+          True -> Nil
+          False ->
+            handlers.on_event(
+              "op",
+              frame.encode_operation_event([summary_proposal(Some("local"), 3)]),
+            )
+        }
+        summary_pending(owner, reply)
+        handlers.on_event(
+          "op",
+          frame.encode_operation_event([
+            summary_response(
+              4,
+              case local_first {
+                True -> 1
+                False -> 3
+              },
+              accepted,
+            ),
+          ]),
+        )
+        process.receive(reply, 1000)
+        |> expect.to_equal(
+          Ok(case accepted {
+            True -> Ok("published")
+            False -> Error("rejected")
+          }),
+        )
+        process.send(owner, runtime_beam.Shutdown)
+      })
+    })
+  })
+}
+
+@target(erlang)
+pub fn summary_ownership_reconnect_ignores_old_attempt_events_test() {
+  use port <- with_summary_storage
+  check_reconnected_summary(port, True)
+}
+
+@target(erlang)
+pub fn summary_ownership_reconnect_ignores_old_timeout_test() {
+  use port <- with_summary_storage
+  check_reconnected_summary(port, False)
+}
+
+@target(erlang)
+fn check_reconnected_summary(port: Int, late_proposal: Bool) {
+  let #(owner, handlers, connections, submissions) = summary_actor(port)
+  let old_reply = process.new_subject()
+  process.send(owner, runtime_beam.Summarize(old_reply))
+  process.receive(submissions, 1000) |> expect.to_be_ok
+  handlers.on_close("reconnect")
+  process.receive(old_reply, 1000) |> expect.to_be_ok |> expect.to_be_error
+  let assert Ok(current) = process.receive(connections, 1000)
+  current.on_ready(
+    runtime_beam.TransportHandle(
+      push: fn(event, payload) {
+        case event {
+          "submitOp" -> process.send(submissions, payload)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+      close: fn() { Nil },
+      drop: fn() { Nil },
+    ),
+  )
+  current.on_event("connect_document_success", summary_connected("new", 0))
+  runtime_beam.await_ready(owner) |> expect.to_equal(Ok(Nil))
+  let reply = process.new_subject()
+  process.send(owner, runtime_beam.Summarize(reply))
+  process.receive(submissions, 1000) |> expect.to_be_ok
+  case late_proposal {
+    True ->
+      current.on_event(
+        "op",
+        frame.encode_operation_event([
+          summary_proposal(Some("new"), 1),
+          summary_proposal(Some("local"), 2),
+          summary_response(3, 2, True),
+        ]),
+      )
+    False -> process.send(owner, runtime_beam.SummaryTimedOut(1))
+  }
+  summary_pending(owner, reply)
+  current.on_event(
+    "op",
+    frame.encode_operation_event(case late_proposal {
+      True -> [summary_response(4, 1, False)]
+      False -> [
+        summary_proposal(Some("new"), 1),
+        summary_response(2, 1, False),
+      ]
+    }),
+  )
+  process.receive(reply, 1000) |> expect.to_equal(Ok(Error("rejected")))
+  process.send(owner, runtime_beam.Shutdown)
 }
