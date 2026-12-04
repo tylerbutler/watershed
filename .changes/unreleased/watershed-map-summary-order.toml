@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "Preserve SharedMap key iteration order through document summaries, including numeric-string keys, external blobs, and routed handles. Legacy summaries retain Fluid's numeric-property ordering."

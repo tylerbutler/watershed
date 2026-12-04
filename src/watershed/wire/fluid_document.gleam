@@ -1133,11 +1133,6 @@ fn decode_datastore(
         }
         "https://graph.microsoft.com/types/map" -> {
           use raw <- result.try(blob(entry.1, ["header"]))
-          use raw <- result.try(bind_json_string_references(
-            raw,
-            "/" <> store.0,
-            channel_path <> "/header",
-          ))
           use entries <- result.try(tree_entries(entry.1, channel_path))
           use external <- result.try(
             list.try_map(
@@ -1162,20 +1157,27 @@ fn decode_datastore(
                     )
                   }),
                 )
-                bind_json_string_references(
-                  raw,
-                  "/" <> store.0,
-                  channel_path <> "/" <> entry.0,
-                )
-                |> result.map(fn(raw) { #(entry.0, raw) })
+                Ok(#(entry.0, raw))
               },
             ),
           )
-          wire_op.decode_map_snapshot(raw, external)
-          |> result.map(channel.MapSnapshot)
-          |> result.map_error(fn(detail) {
-            fluid_summary.MalformedEntry(channel_path <> "/header", detail)
+          use entries <- result.try(
+            wire_op.decode_map_snapshot(raw, external)
+            |> result.map_error(fn(detail) {
+              fluid_summary.MalformedEntry(channel_path <> "/header", detail)
+            }),
+          )
+          list.try_map(entries, fn(entry) {
+            handle.bind_serialized_references(entry.1, "/" <> store.0)
+            |> result.map(fn(value) { #(entry.0, value) })
+            |> result.map_error(fn(error) {
+              fluid_summary.MalformedEntry(
+                channel_path <> "/header",
+                string.inspect(error),
+              )
+            })
           })
+          |> result.map(channel.MapSnapshot)
         }
         _ -> {
           use kind <- result.try(
@@ -1335,11 +1337,10 @@ pub fn encode(summary: DocumentSummary) -> Result(SummaryEntry, SummaryError) {
               })
             }
             channel.MapSnapshot(entries) ->
-              Ok(
-                SummaryTree([
-                  #("header", json_entry(wire_op.encode_map_header(entries))),
-                ]),
-              )
+              Ok(SummaryTree(
+                wire_op.encode_map_snapshot(entries)
+                |> list.map(fn(blob) { #(blob.0, json_entry(blob.1)) }),
+              ))
             other -> {
               use payload <- result.try(
                 channel.encode_snapshot(other)
