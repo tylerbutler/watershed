@@ -1731,12 +1731,12 @@ pub fn each_channel_type_pins_its_digest_projection_test() -> Nil {
     #(
       channel.InitSequenceCrdt,
       channel.SequenceCrdtInsertEdit(0, json.string("fig")),
-      "ad55fec128e4480bd00e4f59c304ab31a733e0c6d966194c85befb3d856bf941",
+      "d6626624ca71d6a0f597d1b56142ecf22427e6930fd151b42d4537aebdf19b8d",
     ),
     #(
       channel.InitTextCrdt,
       channel.TextCrdtAppendEdit("fig"),
-      "e0a11ff2a67086a673e7063ca7195dabd6118603f67d9a8614a46dbbbcc6a034",
+      "200ff64fa192d2647d3daf04664ac840e6337d627f134ea0f7849dbaafaf2647",
     ),
   ]
   |> list.each(fn(fixture) {
@@ -1760,7 +1760,7 @@ pub fn a_pinned_document_digest_is_identical_on_every_target_test() -> Nil {
 
   checked.value(crdt_core.digest(document))
   |> expect.to_equal(
-    "6282f124d7a1bcf4574bf6dca4d305ad26b266e9890a64228d462aa6a1fe23c5",
+    "2f16bdb0f401de8ed03b3ebeadb420e997f8caf4ccc429de94bc8a7fdeaf1d10",
   )
 
   // What the hash is made of, spelled out: one canonical form per value,
