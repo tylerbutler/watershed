@@ -38,6 +38,7 @@ jobs:
       - run: pnpm check:types && pnpm test:unit
         working-directory: website
       - run: pnpm test:integration:browser:required
+        if: ${{ !cancelled() }}
         working-directory: website
         env:
           WATERSHED_CHROME: ${{ steps.chrome.outputs.chrome-path }}

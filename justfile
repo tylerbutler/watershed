@@ -29,6 +29,29 @@ _build-gleam:
 _build-bundles:
     trellis run bundle --serial
 
+# Cold path-dependency resolution can exhaust Hex's per-minute API allowance.
+# Keep CI prefetch serial and retry only that diagnostic, once after a window.
+_ci-deps:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trellis exec --serial -- bash -eu -c '
+      for attempt in 1 2; do
+        if output=$(gleam deps download 2>&1); then
+          printf "%s\n" "$output"
+          exit 0
+        else
+          status=$?
+        fi
+        printf "%s\n" "$output" >&2
+        if [ "$attempt" -eq 2 ] || ! grep -Fq \
+          "The rate limit for the Hex API has been exceeded" <<<"$output"; then
+          exit "$status"
+        fi
+        printf "%s\n" "Hex API rate limit reached; retrying dependency download once after 60 seconds." >&2
+        sleep 60
+      done
+    '
+
 # Run tests
 test: _test-gleam _test-js _test-compile-fail _test-website-snippets
 
