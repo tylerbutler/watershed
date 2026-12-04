@@ -127,8 +127,9 @@ pub fn two_claims_one_job_exactly_one_wins_test() -> Nil {
   |> list.filter(fn(outcome) {
     case outcome {
       AcquiredItem(..) -> True
-      fifo_work_queue_kernel.QueueEmpty | fifo_work_queue_kernel.Aborted ->
-        False
+      fifo_work_queue_kernel.QueueEmpty
+      | fifo_work_queue_kernel.AcquireIdInUse(_)
+      | fifo_work_queue_kernel.Aborted -> False
     }
   })
   |> list.length

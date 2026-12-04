@@ -369,6 +369,14 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
       snapshot(Model(..model, claim: Missed)),
       watershed_lustre.after(2000, ClearMissed),
     )
+    ClaimSettled(fifo_work_queue_kernel.AcquireIdInUse(_)) -> #(
+      Model(
+        ..model,
+        claim: Idle,
+        last_error: Some("claim rejected: acquire id in use"),
+      ),
+      effect.none(),
+    )
     ClaimSettled(fifo_work_queue_kernel.Aborted) -> #(
       Model(
         ..model,

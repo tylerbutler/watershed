@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "FifoWorkQueue rejects an acquire id that already holds an item without losing held or queued work, and reports AcquireIdInUse to the local requester. Job summaries and disconnect releases now use the same Unicode order on Erlang and JavaScript."

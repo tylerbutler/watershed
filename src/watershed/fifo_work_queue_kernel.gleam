@@ -6,12 +6,16 @@
 //// An acquire moves an item from the FIFO queue into job tracking. A complete
 //// or a release accepts a missing entry, because a sequenced leave can already
 //// have released that job.
+////
+//// An acquire with an occupied id changes no state and emits no event. The
+//// local requester receives `AcquireIdInUse`. Job summaries, disconnect
+//// notifications, and client removal use UTF-8 byte order for acquire ids.
 
 import gleam/dict.{type Dict}
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/string
+import watershed/canonical_json
 
 pub type FifoWorkQueueState {
   FifoWorkQueueState(
@@ -48,6 +52,8 @@ pub type FifoWorkQueueEvent {
 pub type AcquireOutcome {
   AcquiredItem(acquire_id: String, value: Json)
   QueueEmpty
+  /// The acquire id already holds an item. The held item and queue do not change.
+  AcquireIdInUse(acquire_id: String)
   /// The kernel never produces this event. The runtime resolves an acquire
   /// that is still pending with `Aborted` when the document closes before the
   /// operation sequences.
@@ -119,7 +125,13 @@ pub fn apply_acquire(
   acquire_id: String,
   author: Option(Int),
 ) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent), Option(Json)) {
-  apply_acquire_core(state, acquire_id, author, False)
+  let #(state, events, outcome) =
+    apply_acquire_core(state, acquire_id, author, False)
+  let value = case outcome {
+    AcquiredItem(_, value) -> Some(value)
+    QueueEmpty | AcquireIdInUse(_) | Aborted -> None
+  }
+  #(state, events, value)
 }
 
 pub fn apply_complete(
@@ -184,13 +196,7 @@ pub fn ack_local_acquire(
   acquire_id: String,
   author: Option(Int),
 ) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent), AcquireOutcome) {
-  let #(state, events, value) =
-    apply_acquire_core(state, acquire_id, author, True)
-  let outcome = case value {
-    Some(value) -> AcquiredItem(acquire_id, value)
-    None -> QueueEmpty
-  }
-  #(state, events, outcome)
+  apply_acquire_core(state, acquire_id, author, True)
 }
 
 pub fn remove_client(
@@ -262,16 +268,21 @@ fn apply_acquire_core(
   acquire_id: String,
   author: Option(Int),
   local: Bool,
-) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent), Option(Json)) {
-  case state.queue {
-    [] -> #(state, [], None)
-    [value, ..rest] -> {
+) -> #(FifoWorkQueueState, List(FifoWorkQueueEvent), AcquireOutcome) {
+  case dict.has_key(state.jobs, acquire_id), state.queue {
+    True, _ -> #(state, [], AcquireIdInUse(acquire_id))
+    False, [] -> #(state, [], QueueEmpty)
+    False, [value, ..rest] -> {
       let state =
         FifoWorkQueueState(
           queue: rest,
           jobs: dict.insert(state.jobs, acquire_id, JobEntry(value, author)),
         )
-      #(state, [Acquired(value, author, local)], Some(value))
+      #(
+        state,
+        [Acquired(value, author, local)],
+        AcquiredItem(acquire_id, value),
+      )
     }
   }
 }
@@ -308,7 +319,7 @@ fn apply_release_core(
 
 fn sorted_jobs(state: FifoWorkQueueState) -> List(#(String, JobEntry)) {
   dict.to_list(state.jobs)
-  |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+  |> list.sort(fn(a, b) { canonical_json.compare(a.0, b.0) })
 }
 
 fn jobs_to_dict(jobs: List(#(String, JobEntry))) -> Dict(String, JobEntry) {

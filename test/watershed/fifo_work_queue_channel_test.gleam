@@ -433,6 +433,186 @@ pub fn acquired_job_re_releases_on_client_leave_test() -> Nil {
   acquired |> expect.to_equal(json.to_string(json.string("job1")))
 }
 
+pub fn fifo_work_queue_duplicate_acquire_preserves_both_replicas_test() -> Nil {
+  let pair = attached_pair()
+  let #(core_a, core_b, sequence_number) =
+    list.fold(["held", "queued"], pair, fn(pair, value) {
+      let #(core_a, core_b, sequence_number) = pair
+      let #(core_a, outbound) =
+        expect_ok(runtime_core.fifo_work_queue_add(
+          core_a,
+          fifo_work_queue_address,
+          json.string(value),
+        ))
+      let assert [operation] = outbound
+      let #(core_a, core_b, sequence_number, _) =
+        drive(core_a, core_b, id_a, sequence_number, operation)
+      #(core_a, core_b, sequence_number)
+    })
+  let #(core_a, outbound) =
+    expect_ok(runtime_core.fifo_work_queue_acquire(
+      core_a,
+      fifo_work_queue_address,
+      "same-id",
+    ))
+  let assert [operation] = outbound
+  let #(core_a, core_b, sequence_number, _) =
+    drive(core_a, core_b, id_a, sequence_number, operation)
+  let held = runtime_core.fifo_work_queue_jobs(core_a, fifo_work_queue_address)
+
+  let #(core_b, outbound) =
+    expect_ok(runtime_core.fifo_work_queue_acquire(
+      core_b,
+      fifo_work_queue_address,
+      "same-id",
+    ))
+  let assert [operation] = outbound
+  let sequenced = sequenced_message(id_b, sequence_number + 1, operation)
+  let #(core_a, remote) = ingest(core_a, sequenced)
+  let #(core_b, local) = ingest(core_b, sequenced)
+  remote.events |> expect.to_equal([])
+  remote.resolutions |> expect.to_equal([])
+  local.events |> expect.to_equal([])
+  local.resolutions
+  |> expect.to_equal([
+    #(
+      fifo_work_queue_address,
+      channel.AcquireResolved(
+        "same-id",
+        fifo_work_queue_kernel.AcquireIdInUse("same-id"),
+      ),
+    ),
+  ])
+  list.each([core_a, core_b], fn(core) {
+    runtime_core.fifo_work_queue_items(core, fifo_work_queue_address)
+    |> expect.to_equal([json.string("queued")])
+    runtime_core.fifo_work_queue_jobs(core, fifo_work_queue_address)
+    |> expect.to_equal(held)
+  })
+
+  let #(core_a, outbound) =
+    expect_ok(runtime_core.fifo_work_queue_release(
+      core_a,
+      fifo_work_queue_address,
+      "same-id",
+    ))
+  let assert [operation] = outbound
+  let #(core_a, core_b, _, _) =
+    drive(core_a, core_b, id_a, sequence_number + 1, operation)
+  list.each([core_a, core_b], fn(core) {
+    runtime_core.fifo_work_queue_items(core, fifo_work_queue_address)
+    |> expect.to_equal([json.string("queued"), json.string("held")])
+    runtime_core.fifo_work_queue_jobs(core, fifo_work_queue_address)
+    |> expect.to_equal([])
+  })
+}
+
+pub fn fifo_work_queue_detached_duplicate_resolves_without_events_test() -> Nil {
+  let core =
+    bootstrap(id_a)
+    |> runtime_core.create_detached(
+      fifo_work_queue_address,
+      channel.InitFifoWorkQueue,
+    )
+    |> expect.to_be_ok
+  let core =
+    list.fold(["held", "queued"], core, fn(core, value) {
+      let #(core, _) =
+        expect_ok(runtime_core.fifo_work_queue_add(
+          core,
+          fifo_work_queue_address,
+          json.string(value),
+        ))
+      core
+    })
+  let assert Ok(#(
+    core,
+    _,
+    [],
+    Some(fifo_work_queue_kernel.AcquiredItem("same-id", _)),
+  )) =
+    runtime_core.fifo_work_queue_acquire_submit(
+      core,
+      fifo_work_queue_address,
+      "same-id",
+    )
+  let held = runtime_core.fifo_work_queue_jobs(core, fifo_work_queue_address)
+  let assert Ok(#(core, events, outbound, outcome)) =
+    runtime_core.fifo_work_queue_acquire_submit(
+      core,
+      fifo_work_queue_address,
+      "same-id",
+    )
+  events |> expect.to_equal([])
+  outbound |> expect.to_equal([])
+  outcome
+  |> expect.to_equal(Some(fifo_work_queue_kernel.AcquireIdInUse("same-id")))
+  runtime_core.fifo_work_queue_items(core, fifo_work_queue_address)
+  |> expect.to_equal([json.string("queued")])
+  runtime_core.fifo_work_queue_jobs(core, fifo_work_queue_address)
+  |> expect.to_equal(held)
+}
+
+pub fn fifo_work_queue_unicode_client_leave_order_test() -> Nil {
+  let #(core_a, core_b, sequence_number) =
+    list.fold(
+      [#("\u{10000}", "supplementary"), #("\u{e000}", "bmp")],
+      attached_pair(),
+      fn(pair, entry) {
+        let #(core_a, core_b, sequence_number) = pair
+        let #(acquire_id, value) = entry
+        let #(core_a, outbound) =
+          expect_ok(runtime_core.fifo_work_queue_add(
+            core_a,
+            fifo_work_queue_address,
+            json.string(value),
+          ))
+        let assert [operation] = outbound
+        let #(core_a, core_b, sequence_number, _) =
+          drive(core_a, core_b, id_a, sequence_number, operation)
+        let #(core_b, outbound) =
+          expect_ok(runtime_core.fifo_work_queue_acquire(
+            core_b,
+            fifo_work_queue_address,
+            acquire_id,
+          ))
+        let assert [operation] = outbound
+        let #(core_a, core_b, sequence_number, _) =
+          drive(core_a, core_b, id_b, sequence_number, operation)
+        #(core_a, core_b, sequence_number)
+      },
+    )
+  let leaving = leave_msg(id_b, sequence_number + 1)
+  let #(core_a, ingested_a) = ingest(core_a, leaving)
+  let #(core_b, ingested_b) = ingest(core_b, leaving)
+  let expected_events = [
+    #(
+      fifo_work_queue_address,
+      channel.FifoWorkQueueEvent(fifo_work_queue_kernel.Added(
+        json.string("bmp"),
+        False,
+        False,
+      )),
+    ),
+    #(
+      fifo_work_queue_address,
+      channel.FifoWorkQueueEvent(fifo_work_queue_kernel.Added(
+        json.string("supplementary"),
+        False,
+        False,
+      )),
+    ),
+  ]
+  ingested_a.events |> expect.to_equal(expected_events)
+  ingested_b.events |> expect.to_equal(expected_events)
+  list.each([core_a, core_b], fn(core) {
+    runtime_core.fifo_work_queue_items(core, fifo_work_queue_address)
+    |> expect.to_equal([json.string("bmp"), json.string("supplementary")])
+    runtime_core.fifo_work_queue_jobs(core, fifo_work_queue_address)
+    |> expect.to_equal([])
+  })
+}
+
 /// A membership `"leave"` for a client that holds no jobs (and matches no
 /// per-client state) is a harmless no-operation: the queue is untouched.
 pub fn leave_for_unrelated_client_is_noop_test() -> Nil {
