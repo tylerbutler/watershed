@@ -6,8 +6,8 @@ import gleam/option.{type Option, None, Some}
 import test_support/expect
 import watershed/fifo_work_queue_kernel.{
   type AcquireOutcome, type FifoWorkQueueEvent, type FifoWorkQueueOperation,
-  Acquire, Acquired, AcquiredItem, Add, Added, Complete, Completed, JobEntry,
-  LocalReleased, QueueEmpty, Release,
+  Acquire, AcquireIdInUse, Acquired, AcquiredItem, Add, Added, Complete,
+  Completed, JobEntry, LocalReleased, QueueEmpty, Release,
 }
 
 fn string_value(value: String) -> Json {
@@ -162,6 +162,85 @@ pub fn acquire_complete_drops_item_test() -> Nil {
   fifo_work_queue_kernel.summary_jobs(state) |> expect.to_equal([])
 }
 
+pub fn duplicate_local_acquire_preserves_held_and_queued_items_test() -> Nil {
+  let state =
+    fifo_work_queue_kernel.from_summary([string_value("B")], [
+      #("held", JobEntry(string_value("A"), Some(1))),
+    ])
+  let #(after, events, outcome) = ack(state, Acquire("held"), 2)
+
+  after |> expect.to_equal(state)
+  events |> expect.to_equal([])
+  outcome |> expect.to_equal(Some(AcquireIdInUse("held")))
+  let #(after, _, outcome) = ack(after, Acquire("next"), 2)
+  outcome |> expect.to_equal(Some(AcquiredItem("next", string_value("B"))))
+  fifo_work_queue_kernel.summary_jobs(after)
+  |> expect.to_equal([
+    #("held", JobEntry(string_value("A"), Some(1))),
+    #("next", JobEntry(string_value("B"), Some(2))),
+  ])
+}
+
+pub fn duplicate_remote_acquire_preserves_held_and_queued_items_test() -> Nil {
+  let state =
+    fifo_work_queue_kernel.from_summary([string_value("B")], [
+      #("held", JobEntry(string_value("A"), Some(1))),
+    ])
+  let #(after, events) =
+    fifo_work_queue_kernel.apply_remote(state, Acquire("held"), 2)
+  after |> expect.to_equal(state)
+  events |> expect.to_equal([])
+
+  let #(after, events, value) =
+    fifo_work_queue_kernel.apply_acquire(after, "held", Some(2))
+  after |> expect.to_equal(state)
+  events |> expect.to_equal([])
+  value |> expect.to_equal(None)
+}
+
+pub fn duplicate_detached_acquire_preserves_held_and_queued_items_test() -> Nil {
+  let state =
+    fifo_work_queue_kernel.from_summary(
+      [
+        string_value("A"),
+        string_value("B"),
+      ],
+      [],
+    )
+  let #(state, _, _) = fifo_work_queue_kernel.acquire_detached(state, "held")
+  let #(after, events, outcome) =
+    fifo_work_queue_kernel.acquire_detached(state, "held")
+
+  after |> expect.to_equal(state)
+  events |> expect.to_equal([])
+  outcome |> expect.to_equal(AcquireIdInUse("held"))
+  let #(after, _, outcome) =
+    fifo_work_queue_kernel.acquire_detached(after, "next")
+  outcome |> expect.to_equal(AcquiredItem("next", string_value("B")))
+  fifo_work_queue_kernel.summary_jobs(after)
+  |> expect.to_equal([
+    #("held", JobEntry(string_value("A"), None)),
+    #("next", JobEntry(string_value("B"), None)),
+  ])
+}
+
+pub fn duplicate_acquire_on_empty_queue_is_rejected_not_empty_test() -> Nil {
+  let state =
+    fifo_work_queue_kernel.from_summary([], [
+      #("held", JobEntry(string_value("A"), Some(1))),
+    ])
+  let #(after, events, outcome) = ack(state, Acquire("held"), 1)
+  after |> expect.to_equal(state)
+  events |> expect.to_equal([])
+  outcome |> expect.to_equal(Some(AcquireIdInUse("held")))
+
+  let #(after, events, outcome) =
+    fifo_work_queue_kernel.acquire_detached(state, "held")
+  after |> expect.to_equal(state)
+  events |> expect.to_equal([])
+  outcome |> expect.to_equal(AcquireIdInUse("held"))
+}
+
 pub fn acquire_release_returns_item_to_back_test() -> Nil {
   let #(state, _) =
     fifo_work_queue_kernel.apply_add(
@@ -226,6 +305,40 @@ pub fn rereleased_item_can_be_acquired_and_departed_complete_is_noop_test() -> N
   outcome |> expect.to_equal(AcquiredItem("b1", string_value("A")))
   fifo_work_queue_kernel.summary_jobs(state)
   |> expect.to_equal([#("b1", JobEntry(string_value("A"), Some(2)))])
+}
+
+pub fn unicode_job_ids_release_in_utf8_order_test() -> Nil {
+  let state =
+    fifo_work_queue_kernel.from_summary([string_value("queued")], [
+      #("\u{10000}", JobEntry(string_value("supplementary"), Some(1))),
+      #("\u{e000}", JobEntry(string_value("bmp"), Some(1))),
+      #("other", JobEntry(string_value("other"), Some(2))),
+    ])
+  fifo_work_queue_kernel.summary_jobs(state)
+  |> expect.to_equal([
+    #("other", JobEntry(string_value("other"), Some(2))),
+    #("\u{e000}", JobEntry(string_value("bmp"), Some(1))),
+    #("\u{10000}", JobEntry(string_value("supplementary"), Some(1))),
+  ])
+  fifo_work_queue_kernel.on_disconnect_notify(state, Some(1))
+  |> expect.to_equal([
+    LocalReleased(string_value("bmp"), False),
+    LocalReleased(string_value("supplementary"), False),
+  ])
+  let #(state, events) = fifo_work_queue_kernel.remove_client(state, Some(1))
+  events
+  |> expect.to_equal([
+    Added(string_value("bmp"), False, False),
+    Added(string_value("supplementary"), False, False),
+  ])
+  fifo_work_queue_kernel.summary_queue(state)
+  |> expect.to_equal([
+    string_value("queued"),
+    string_value("bmp"),
+    string_value("supplementary"),
+  ])
+  fifo_work_queue_kernel.summary_jobs(state)
+  |> expect.to_equal([#("other", JobEntry(string_value("other"), Some(2)))])
 }
 
 pub fn disconnect_notify_emits_local_release_without_state_change_test() -> Nil {

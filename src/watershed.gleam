@@ -3668,9 +3668,10 @@ pub fn fifo_work_queue_acquire(collection: FifoWorkQueue) -> String {
 ///
 /// `on_outcome` runs exactly one time. It gives `AcquiredItem` when this client
 /// won the head. It gives `QueueEmpty` when the queue became empty before the
-/// operation sequenced. An acquire that loses emits no event, so `QueueEmpty`
-/// is the only signal that a loser receives. It gives `Aborted` when the
-/// document closes while the acquire is still in flight.
+/// operation sequenced. An empty or rejected acquire emits no event.
+/// It gives `AcquireIdInUse` if the id already holds an item. That rejection
+/// changes no state. It gives `Aborted` when the document closes while the
+/// acquire is still in flight.
 pub fn fifo_work_queue_acquire_with_outcome(
   collection: FifoWorkQueue,
   on_outcome: fn(fifo_work_queue_kernel.AcquireOutcome) -> Nil,

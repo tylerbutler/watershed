@@ -4726,9 +4726,11 @@ pub fn fifo_work_queue_acquire(collection: FifoWorkQueue) -> String {
 @target(erlang)
 /// Like `fifo_work_queue_acquire`, but also reports the acquire's consensus outcome on
 /// the returned `Subject`, exactly once: `AcquiredItem` when this client won
-/// the head, `QueueEmpty` when the queue had drained by the time the operation
-/// sequenced (a losing acquire emits no event, so this is the loser's only
-/// signal), or `Aborted` when the document closes with the acquire in flight.
+/// the head, or `QueueEmpty` when the queue had drained by the time the operation
+/// sequenced. An empty or rejected acquire emits no event.
+/// It gives `AcquireIdInUse` if the id already holds an item. That rejection
+/// changes no state. It gives `Aborted` when the document closes with the
+/// acquire in flight.
 pub fn fifo_work_queue_acquire_with_outcome(
   collection: FifoWorkQueue,
 ) -> #(String, Subject(fifo_work_queue_kernel.AcquireOutcome)) {

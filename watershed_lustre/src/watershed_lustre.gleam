@@ -391,10 +391,11 @@ pub fn subscribe_fifo_work_queue(
 ///
 /// The outcome is `AcquiredItem` when this client won the head. That message
 /// carries the acquire id for the later complete or release. The outcome is
-/// `QueueEmpty` when the queue became empty before the operation sequenced. An
-/// acquire that loses emits no event, so `QueueEmpty` is the only signal that a
-/// loser receives. The outcome is `Aborted` when the document closes while the
-/// acquire is still in flight.
+/// `QueueEmpty` when the queue became empty before the operation sequenced.
+/// An empty or rejected acquire emits no event.
+/// The outcome is `AcquireIdInUse` if the id already holds an item. That
+/// rejection changes no state. The outcome is `Aborted` when the document
+/// closes while the acquire is still in flight.
 ///
 /// The queue is not optimistic. Nothing changes until the operation sequences,
 /// so render the interval as pending.

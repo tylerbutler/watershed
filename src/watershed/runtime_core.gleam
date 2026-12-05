@@ -9391,6 +9391,8 @@ pub fn fifo_work_queue_add(
 /// item when the operation sequences, and the `Acquired` event delivers it. The
 /// `acquire_id` value is the key of the later `complete` or `release` call. A
 /// detached channel acquires the item immediately.
+/// An occupied `acquire_id` changes no state and emits no `Acquired` event.
+/// The outcome is `AcquireIdInUse`, not `QueueEmpty`.
 pub fn fifo_work_queue_acquire(
   core: Core,
   address: String,
