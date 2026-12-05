@@ -170,7 +170,7 @@ pub fn new_state_is_empty_test() -> Nil {
   let state = new_tally("a")
   or_map_kernel.entries(state) |> expect.to_equal([])
   or_map_kernel.sequenced_entries(state) |> expect.to_equal([])
-  state.pending |> expect.to_equal([])
+  or_map_kernel.pending(state) |> expect.to_equal([])
 }
 
 pub fn increment_is_optimistically_visible_test() -> Nil {
@@ -240,7 +240,7 @@ pub fn ack_local_retires_pending_without_view_change_test() -> Nil {
   or_map_kernel.entries(state) |> expect.to_equal([#("spoil", Tally(5))])
   or_map_kernel.sequenced_entries(state)
   |> expect.to_equal([#("spoil", Tally(5))])
-  state.pending |> expect.to_equal([])
+  or_map_kernel.pending(state) |> expect.to_equal([])
   expect_coherent(state)
 }
 
@@ -253,7 +253,7 @@ pub fn ack_local_is_fifo_and_validates_message_id_test() -> Nil {
   let assert Ok(state) =
     or_map_kernel.ack_local_with_message_id(state, op1, id1)
   let state = ack(state, op2)
-  state.pending |> expect.to_equal([])
+  or_map_kernel.pending(state) |> expect.to_equal([])
   or_map_kernel.entries(state)
   |> expect.to_equal([#("a", Tally(1)), #("b", Tally(2))])
 }
@@ -285,6 +285,27 @@ pub fn rollback_validates_newest_pending_metadata_test() -> Nil {
   let #(state, _, op2, id2) = increment(state, "b", 2)
   expect_unexpected_rollback(or_map_kernel.rollback(state, op1, id1))
   expect_unexpected_rollback(or_map_kernel.rollback(state, op2, id2 + 1))
+}
+
+pub fn p2p_tally_import_preserves_pending_components_for_rollback_test() -> Nil {
+  let #(source, _, operation, _) = increment(new_tally("a"), "score", 9)
+  let source = ack(source, operation)
+  let #(source, _, operation, _) = increment(source, "score", -4)
+  let source = ack(source, operation)
+  let assert Ok(state) =
+    or_map_kernel.from_sequenced(
+      or_map_kernel.sequenced(source),
+      TallyMode,
+      replica("a"),
+    )
+  let #(state, _, pending, message_id) = increment(state, "score", 2)
+  let assert Ok(#(state, _)) =
+    or_map_kernel.p2p_merge(state, or_map_kernel.sequenced(source))
+  let #(state, _) = rollback(state, pending, message_id)
+  let #(state, _, operation, _) = increment(state, "score", -1)
+  let state = ack(state, operation)
+  or_map_kernel.get(state, "score") |> expect.to_equal(Ok(Tally(4)))
+  expect_coherent(state)
 }
 
 fn expect_rollback_preserves_key_tags(mode: or_map_kernel.OrMapMode) -> Nil {
@@ -361,7 +382,7 @@ pub fn remove_of_absent_key_routes_without_event_test() -> Nil {
   let #(state, events, _, _) = remove(new_tally("a"), "missing")
   or_map_kernel.entries(state) |> expect.to_equal([])
   events |> expect.to_equal([])
-  state.pending |> list.length |> expect.to_equal(1)
+  or_map_kernel.pending(state) |> list.length |> expect.to_equal(1)
   expect_coherent(state)
 }
 
@@ -445,8 +466,9 @@ pub fn summary_round_trip_rebrands_under_loader_identity_test() -> Nil {
   let summary_json = json.to_string(or_map_kernel.summary(state))
   let assert Ok(loaded) = or_map_kernel.from_summary(summary_json, replica("c"))
   or_map_kernel.entries(loaded) |> expect.to_equal([#("spoil", Tally(7))])
-  or_map.replica_id(loaded.sequenced) |> expect.to_equal(replica("c"))
-  loaded.pending |> expect.to_equal([])
+  or_map.replica_id(or_map_kernel.sequenced(loaded))
+  |> expect.to_equal(replica("c"))
+  or_map_kernel.pending(loaded) |> expect.to_equal([])
 
   let #(loaded, _, operation_c, _) = increment(loaded, "spoil", 1)
   let loaded = ack(loaded, operation_c)
@@ -485,8 +507,13 @@ pub fn from_sequenced_rebrands_existing_map_test() -> Nil {
   let #(state, _, operation, _) = increment(new_tally("a"), "spoil", 2)
   let state = ack(state, operation)
   let assert Ok(loaded) =
-    or_map_kernel.from_sequenced(state.sequenced, TallyMode, replica("c"))
-  or_map.replica_id(loaded.sequenced) |> expect.to_equal(replica("c"))
+    or_map_kernel.from_sequenced(
+      or_map_kernel.sequenced(state),
+      TallyMode,
+      replica("c"),
+    )
+  or_map.replica_id(or_map_kernel.sequenced(loaded))
+  |> expect.to_equal(replica("c"))
   let #(loaded, _, operation_c, _) = increment(loaded, "spoil", 1)
   let loaded = ack(loaded, operation_c)
   summary_counts(loaded, "spoil", "positive")
@@ -612,7 +639,7 @@ pub fn mv_write_is_optimistic_and_summary_excludes_pending_test() -> Nil {
       or_map_kernel.summary(state) |> json.to_string,
       replica("b"),
     )
-  loaded.mode |> expect.to_equal(MvRegisterMode)
+  or_map_kernel.mode(loaded) |> expect.to_equal(MvRegisterMode)
   or_map_kernel.entries(loaded) |> expect.to_equal([])
   expect_coherent(state)
 }
@@ -747,9 +774,13 @@ pub fn mv_restart_and_full_merge_preserve_retired_history_test() -> Nil {
       replica("a"),
     )
   let assert Ok(attached) =
-    or_map_kernel.from_sequenced(a.sequenced, MvRegisterMode, replica("b"))
+    or_map_kernel.from_sequenced(
+      or_map_kernel.sequenced(a),
+      MvRegisterMode,
+      replica("b"),
+    )
   let assert Ok(#(merged, _)) =
-    or_map_kernel.p2p_merge(new_mv("c"), a.sequenced)
+    or_map_kernel.p2p_merge(new_mv("c"), or_map_kernel.sequenced(a))
   [loaded, attached, merged]
   |> list.each(fn(state) {
     let #(state, events) = remote(state, old)
@@ -774,9 +805,13 @@ pub fn mv_removed_leaf_history_survives_restart_and_attach_test() -> Nil {
       replica("a"),
     )
   let assert Ok(attached) =
-    or_map_kernel.from_sequenced(a.sequenced, MvRegisterMode, replica("b"))
+    or_map_kernel.from_sequenced(
+      or_map_kernel.sequenced(a),
+      MvRegisterMode,
+      replica("b"),
+    )
   let assert Ok(#(merged, _)) =
-    or_map_kernel.p2p_merge(new_mv("c"), a.sequenced)
+    or_map_kernel.p2p_merge(new_mv("c"), or_map_kernel.sequenced(a))
   [loaded, attached, merged]
   |> list.each(fn(state) {
     let #(state, _, next, _) = write_mv(state, "gate", "fresh")
@@ -794,9 +829,10 @@ pub fn mv_p2p_writes_are_confirmed_and_locally_branded_test() -> Nil {
   let assert Ok(#(a, events, first)) =
     or_map_kernel.p2p_set_mv_register(new_mv("a"), "gate", "one")
   events |> expect.to_equal([MvRegisterUpdated("gate", ["one"])])
-  a.pending |> expect.to_equal([])
-  a.next_pending_message_id |> expect.to_equal(0)
-  let assert Ok(#(b, _)) = or_map_kernel.p2p_merge(new_mv("b"), a.sequenced)
+  or_map_kernel.pending(a) |> expect.to_equal([])
+  or_map_kernel.next_pending_message_id(a) |> expect.to_equal(0)
+  let assert Ok(#(b, _)) =
+    or_map_kernel.p2p_merge(new_mv("b"), or_map_kernel.sequenced(a))
   let assert Ok(#(a, _, second)) =
     or_map_kernel.p2p_set_mv_register(a, "gate", "two")
   let assert Ok(#(b, _, third)) =

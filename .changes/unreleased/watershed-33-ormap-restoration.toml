@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Breaking"
+body = "OrMap summary and snapshot imports retain the importing author's tally components and stored register timestamps, so the next local edit no longer silently loses. Register writes now fail explicitly when their logical clock is exhausted or their timestamp exceeds JavaScript's safe-integer range. `or_map_kernel.OrMapState` is now opaque to prevent mode/schema mismatches: construct it with `new`, `from_summary`, or `from_sequenced`, and replace field reads with the `mode`, `sequenced`, `optimistic`, `pending`, and `next_pending_message_id` accessors. Internal set-clock diagnostics use the read-only `set_clocks` accessor. Wire and summary formats are unchanged."

@@ -104,7 +104,7 @@ fn rollback(
   state: kernel.OrMapState,
   command: OrMapMvCommand,
 ) -> kernel.OrMapState {
-  let assert Ok(pending) = list.last(state.pending)
+  let assert Ok(pending) = list.last(kernel.pending(state))
   let assert Ok(#(state, _)) =
     kernel.rollback(state, operation(command), pending.message_id)
   state

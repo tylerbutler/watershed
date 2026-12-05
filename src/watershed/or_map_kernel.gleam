@@ -29,6 +29,7 @@ import lattice_registers/lww_register
 import lattice_registers/mv_register.{type MVRegister}
 import lattice_sets/or_set
 import watershed/canonical_json
+import watershed/lww_clock
 import watershed/mv_register_kernel
 import watershed/or_map_set_leaf
 
@@ -52,7 +53,9 @@ pub type OrMapValue {
   MvRegister(List(String))
 }
 
-pub type OrMapState {
+/// Construct state with `new`, `from_summary`, or `from_sequenced`.
+/// These functions keep the mode consistent with the map schema.
+pub opaque type OrMapState {
   OrMapState(
     replica_id: ReplicaId,
     mode: OrMapMode,
@@ -82,13 +85,7 @@ pub type OrMapState {
     /// must not move an unchanged key into the future, where that key would
     /// win against a later write from a peer.
     ///
-    /// `from_summary` and `from_sequenced` start this clock empty, because
-    /// they cannot fill it. `lww_register` is opaque, so those paths have no
-    /// timestamp to read. A client that joins against a *server* checkpoint
-    /// can thus still lose its first write to a key, if the replica that wrote
-    /// that checkpoint had a clock that ran ahead. The p2p path does not have
-    /// that fault. `p2p_merge` reads the timestamp of each merged register
-    /// through `lww_register.to_json` and adds it to this clock.
+    /// Imports and peer merges restore this clock from stored timestamps.
     register_clock: Dict(String, Int),
     set_clocks: or_map_set_leaf.Clocks,
     pending: List(PendingOperation),
@@ -167,6 +164,32 @@ pub fn new(replica_id: ReplicaId, mode: OrMapMode) -> OrMapState {
 
 pub fn keys(state: OrMapState) -> List(String) {
   entries(state) |> list.map(fn(entry) { entry.0 })
+}
+
+pub fn mode(state: OrMapState) -> OrMapMode {
+  state.mode
+}
+
+pub fn sequenced(state: OrMapState) -> ORMap {
+  state.sequenced
+}
+
+pub fn optimistic(state: OrMapState) -> ORMap {
+  state.optimistic
+}
+
+pub fn pending(state: OrMapState) -> List(PendingOperation) {
+  state.pending
+}
+
+pub fn next_pending_message_id(state: OrMapState) -> Int {
+  state.next_pending_message_id
+}
+
+/// Read retained set allocation floors without changing kernel state.
+@internal
+pub fn set_clocks(state: OrMapState) -> or_map_set_leaf.Clocks {
+  state.set_clocks
 }
 
 /// The visible value for a key. The result is `Error(Nil)` when the map holds
@@ -250,7 +273,7 @@ pub fn set_register(
       Error(ModeMismatch("set_register requires RegisterMode"))
     RegisterMode -> {
       let before = entries(state)
-      let timestamp = stamp(state.register_clock, key, timestamp)
+      use timestamp <- result.try(stamp(state.register_clock, key, timestamp))
       let register = lww_register.new(value, timestamp, state.replica_id)
       use #(authored, delta) <- result.try(update_with_delta(
         state,
@@ -292,14 +315,24 @@ pub fn set_register(
 /// merge commutative, and the `replica_id` tie-break below it settles the
 /// writes from different replicas that are truly concurrent. Only the *stamping*
 /// side knows that these two writes are ordered.
-fn stamp(clock: Dict(String, Int), key: String, wall_clock: Int) -> Int {
+fn stamp(
+  clock: Dict(String, Int),
+  key: String,
+  wall_clock: Int,
+) -> Result(Int, KernelError) {
   // The configured register default participates in merges at timestamp zero.
-  let wall_clock = int.max(1, wall_clock)
-  case dict.get(clock, key) {
-    Ok(seen) if seen >= wall_clock -> seen + 1
-    Ok(_) -> wall_clock
-    Error(Nil) -> wall_clock
-  }
+  lww_clock.next(
+    dict.get(clock, key) |> result.unwrap(0),
+    int.max(0, wall_clock),
+  )
+  |> result.map_error(fn(error) {
+    case error {
+      lww_clock.ClockExhausted ->
+        CounterExhausted("OR-map register clock exhausted: " <> key)
+      lww_clock.InvalidTimestamp(value) ->
+        CorruptDelta("invalid register timestamp: " <> int.to_string(value))
+    }
+  })
 }
 
 /// Record a timestamp as seen for a key. The clock keeps the maximum.
@@ -428,7 +461,7 @@ pub fn p2p_set_register(
       Error(ModeMismatch("set_register requires RegisterMode"))
     RegisterMode -> {
       let before = entries(state)
-      let timestamp = stamp(state.register_clock, key, timestamp)
+      use timestamp <- result.try(stamp(state.register_clock, key, timestamp))
       let register = lww_register.new(value, timestamp, state.replica_id)
       use #(authored, delta) <- result.try(update_with_delta(
         state,
@@ -817,11 +850,8 @@ fn observe_set_operation(
 /// In `RegisterMode` the function adds the timestamp of each merged register to
 /// `register_clock`. A replica that starts from a peer with a clock that ran
 /// ahead thus still wins its own next write to those keys. It does not lose
-/// that write. The function reads each timestamp through
-/// `lww_register.to_json`, because `LWWRegister` is opaque and gives access to
-/// `value` only. That is one JSON round trip for each register. The function
-/// thus runs on a merge, which is a bootstrap or a repair, and not on the path
-/// of each operation.
+/// that write. The stored leaf encoding includes removed keys. Keep their
+/// timestamps too, so removal does not reset a local clock after an import.
 pub fn p2p_merge(
   state: OrMapState,
   other: ORMap,
@@ -846,17 +876,25 @@ pub fn p2p_merge(
         optimistic,
         state.replica_id,
       ))
+      use register_clock <- result.try(observe_registers(
+        state.register_clock,
+        state.mode,
+        optimistic,
+      ))
+      use own_tallies <- result.try(observe_own_tallies(
+        state.own_tallies,
+        optimistic,
+        state.mode,
+        state.replica_id,
+      ))
       let new_state =
         OrMapState(
           ..state,
           sequenced: sequenced,
           optimistic: optimistic,
           authored_mv_registers: authored,
-          register_clock: observe_registers(
-            state.register_clock,
-            state.mode,
-            optimistic,
-          ),
+          register_clock: register_clock,
+          own_tallies: own_tallies,
         )
       use new_state <- result.try(retain_set_clocks(new_state))
       Ok(#(new_state, events_between(before, entries(new_state))))
@@ -864,53 +902,25 @@ pub fn p2p_merge(
   }
 }
 
-/// Add the timestamp of every merged register to the clock, and keep the
-/// maximum for each key. A `TallyMode` map holds no register, so the function
-/// skips the whole map and does not walk it.
+/// Add stored register timestamps to the clock. Keep the maximum for each key.
 fn observe_registers(
   clock: Dict(String, Int),
   mode: OrMapMode,
   map: ORMap,
-) -> Dict(String, Int) {
+) -> Result(Dict(String, Int), KernelError) {
   case mode {
-    TallyMode | OrSetMode | MvRegisterMode -> clock
-    RegisterMode ->
-      list.fold(or_map.keys(map), clock, fn(clock, key) {
-        case or_map.get(map, key) {
-          Ok(crdt.CrdtLwwRegister(register)) ->
-            case register_timestamp(register) {
-              Ok(timestamp) -> observe(clock, key, timestamp)
-              Error(Nil) -> clock
-            }
-          Ok(crdt.CrdtGCounter(_))
-          | Ok(crdt.CrdtPnCounter(_))
-          | Ok(crdt.CrdtMvRegister(_))
-          | Ok(crdt.CrdtGSet(_))
-          | Ok(crdt.CrdtTwoPSet(_))
-          | Ok(crdt.CrdtOrSet(_))
-          | Ok(crdt.CrdtVersionVector(_))
-          | Ok(crdt.CrdtSequence(_))
-          | Ok(crdt.CrdtText(_))
-          | Ok(crdt.CrdtOrMap(_))
-          | Ok(crdt.CrdtLwwMap(_))
-          | Error(Nil) -> clock
-        }
+    TallyMode | OrSetMode | MvRegisterMode -> Ok(clock)
+    RegisterMode -> {
+      use leaves <- result.try(stored_leaves(map))
+      list.try_fold(leaves, clock, fn(clock, leaf) {
+        use timestamp <- result.try(
+          json.parse(leaf.1, decode.at(["state", "timestamp"], decode.int))
+          |> result.map_error(fn(error) { CorruptDelta(string.inspect(error)) }),
+        )
+        Ok(observe(clock, leaf.0, timestamp))
       })
+    }
   }
-}
-
-/// `LWWRegister` is opaque and has no accessor for its timestamp. But `to_json`
-/// publishes the timestamp that the register merged on. The clock is thus
-/// rebuilt from the value of the register, and not from a value that this
-/// module invents.
-fn register_timestamp(
-  register: lww_register.LWWRegister(String),
-) -> Result(Int, Nil) {
-  json.parse(
-    json.to_string(lww_register.to_json(register)),
-    decode.at(["state", "timestamp"], decode.int),
-  )
-  |> result.replace_error(Nil)
 }
 
 pub fn apply_remote(
@@ -1124,7 +1134,7 @@ pub fn from_summary(
       from_sequenced(parsed, mode, replica_id)
       |> result.map_error(set_decode_error)
     TallyMode | RegisterMode | MvRegisterMode ->
-      from_legacy_summary(parsed, mode, replica_id, spec, authored)
+      from_legacy_summary(parsed, mode, replica_id, authored)
   }
 }
 
@@ -1132,29 +1142,13 @@ fn from_legacy_summary(
   parsed: ORMap,
   mode: OrMapMode,
   replica_id: ReplicaId,
-  spec: String,
   authored: Dict(String, MVRegister(String)),
 ) -> Result(OrMapState, json.DecodeError) {
-  // The spec of `parsed` was read above, so this merge agrees by
-  // construction. The error arm reports the same decode failure, so this
-  // module never panics.
-  use sequenced <- result.try(
-    or_map.merge(or_map.new(replica_id, mode_to_spec(mode)), parsed)
-    |> result.map_error(fn(_) { unsupported_spec_error(spec) }),
+  use state <- result.try(
+    from_sequenced(parsed, mode, replica_id)
+    |> result.map_error(set_decode_error),
   )
-  Ok(OrMapState(
-    replica_id: replica_id,
-    mode: mode,
-    sequenced: sequenced,
-    optimistic: sequenced,
-    authored: sequenced,
-    own_tallies: dict.new(),
-    authored_mv_registers: authored,
-    register_clock: dict.new(),
-    set_clocks: or_map_set_leaf.new_clocks(),
-    pending: [],
-    next_pending_message_id: 0,
-  ))
+  Ok(OrMapState(..state, authored_mv_registers: authored))
 }
 
 pub fn from_sequenced(
@@ -1165,6 +1159,17 @@ pub fn from_sequenced(
   case merge_map(mode, or_map.new(replica_id, mode_to_spec(mode)), sequenced) {
     Error(error) -> Error(error)
     Ok(rebranded) -> {
+      use own_tallies <- result.try(observe_own_tallies(
+        dict.new(),
+        rebranded,
+        mode,
+        replica_id,
+      ))
+      use register_clock <- result.try(observe_registers(
+        dict.new(),
+        mode,
+        rebranded,
+      ))
       use authored <- result.try(observe_mv_registers(
         dict.new(),
         mode,
@@ -1177,15 +1182,83 @@ pub fn from_sequenced(
         sequenced: rebranded,
         optimistic: rebranded,
         authored: rebranded,
-        own_tallies: dict.new(),
+        own_tallies: own_tallies,
         authored_mv_registers: authored,
-        register_clock: dict.new(),
+        register_clock: register_clock,
         set_clocks: or_map_set_leaf.new_clocks(),
         pending: [],
         next_pending_message_id: 0,
       ))
     }
   }
+}
+
+fn observe_own_tallies(
+  tallies: Dict(String, #(Int, Int)),
+  map: ORMap,
+  mode: OrMapMode,
+  replica: ReplicaId,
+) -> Result(Dict(String, #(Int, Int)), KernelError) {
+  case mode {
+    RegisterMode | OrSetMode | MvRegisterMode -> Ok(tallies)
+    TallyMode -> {
+      use leaves <- result.try(stored_leaves(map))
+      list.try_fold(leaves, tallies, fn(tallies, leaf) {
+        let counts = decode.dict(decode.string, decode.int)
+        let decoder = {
+          use positive <- decode.then(decode.at(
+            ["state", "positive", "counts"],
+            counts,
+          ))
+          use negative <- decode.then(decode.at(
+            ["state", "negative", "counts"],
+            counts,
+          ))
+          decode.success(#(
+            dict.get(positive, replica_id.to_string(replica))
+              |> result.unwrap(0),
+            dict.get(negative, replica_id.to_string(replica))
+              |> result.unwrap(0),
+          ))
+        }
+        use own <- result.try(
+          json.parse(leaf.1, decoder)
+          |> result.map_error(fn(error) { CorruptDelta(string.inspect(error)) }),
+        )
+        let previous = dict.get(tallies, leaf.0) |> result.unwrap(#(0, 0))
+        Ok(
+          dict.insert(tallies, leaf.0, #(
+            int.max(previous.0, own.0),
+            int.max(previous.1, own.1),
+          )),
+        )
+      })
+    }
+  }
+}
+
+fn stored_leaves(map: ORMap) -> Result(List(#(String, String)), KernelError) {
+  use leaves <- result.try(
+    json.parse(
+      or_map.to_json(map) |> json.to_string,
+      decode.at(
+        ["state", "entries"],
+        decode.list({
+          use key <- decode.field("key", decode.string)
+          use value <- decode.field("value", decode.optional(decode.string))
+          decode.success(#(key, value))
+        }),
+      ),
+    )
+    |> result.map_error(fn(error) { CorruptDelta(string.inspect(error)) }),
+  )
+  Ok(
+    list.filter_map(leaves, fn(leaf) {
+      leaf.1
+      |> option.to_result(Nil)
+      |> result.map(fn(value) { #(leaf.0, value) })
+    }),
+  )
 }
 
 pub fn check_cache_coherence(state: OrMapState) -> Result(Nil, String) {
@@ -1841,7 +1914,7 @@ fn unsupported_spec_error(spec: String) -> json.DecodeError {
 fn set_decode_error(error: KernelError) -> json.DecodeError {
   json.UnableToDecode([
     decode.DecodeError(
-      expected: "valid OR-set map state",
+      expected: "valid OR-map state",
       found: string.inspect(error),
       path: ["state"],
     ),

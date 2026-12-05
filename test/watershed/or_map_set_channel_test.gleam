@@ -33,7 +33,7 @@ pub fn missing_empty_and_noop_removals_test() -> Nil {
   |> expect.to_equal(kernel.RemoveMember(
     "missing",
     "member",
-    or_map.empty_delta(empty.optimistic),
+    or_map.empty_delta(kernel.optimistic(empty)),
   ))
   let assert Ok(#(state, events, _)) = kernel.p2p_remove(state, "missing")
   state |> expect.to_equal(empty)
@@ -63,7 +63,8 @@ pub fn duplicate_add_has_fresh_metadata_without_visible_event_test() -> Nil {
   let assert Ok(#(second, events, repeated)) =
     kernel.p2p_add_member(first, "doc", "draft")
   events |> expect.to_equal([])
-  { first.optimistic == second.optimistic } |> expect.to_be_false
+  { kernel.optimistic(first) == kernel.optimistic(second) }
+  |> expect.to_be_false
   { original == repeated } |> expect.to_be_false
   kernel.entries(first) |> expect.to_equal(kernel.entries(second))
   let assert Ok(#(removed, _, removal)) =
@@ -81,9 +82,17 @@ pub fn concurrent_key_removal_keeps_only_unobserved_members_test() -> Nil {
   let assert Ok(#(base, _, original)) =
     kernel.p2p_add_member(fresh("seed"), "doc", "old")
   let assert Ok(left) =
-    kernel.from_sequenced(base.sequenced, kernel.OrSetMode, replica_id.new("a"))
+    kernel.from_sequenced(
+      kernel.sequenced(base),
+      kernel.OrSetMode,
+      replica_id.new("a"),
+    )
   let assert Ok(right) =
-    kernel.from_sequenced(base.sequenced, kernel.OrSetMode, replica_id.new("b"))
+    kernel.from_sequenced(
+      kernel.sequenced(base),
+      kernel.OrSetMode,
+      replica_id.new("b"),
+    )
   let assert Ok(#(left, _, removal)) = kernel.p2p_remove(left, "doc")
   let assert Ok(#(right, _, addition)) =
     kernel.p2p_add_member(right, "doc", "new")
@@ -93,7 +102,7 @@ pub fn concurrent_key_removal_keeps_only_unobserved_members_test() -> Nil {
   let assert Ok(#(right, _)) = kernel.apply_remote(right, original)
   kernel.get(left, "doc") |> expect.to_equal(Ok(kernel.SetMembers(["new"])))
   kernel.entries(right) |> expect.to_equal(kernel.entries(left))
-  let assert Ok(#(merged, _)) = kernel.p2p_merge(left, right.sequenced)
+  let assert Ok(#(merged, _)) = kernel.p2p_merge(left, kernel.sequenced(right))
   kernel.entries(merged) |> expect.to_equal(kernel.entries(left))
   coherent(left)
   coherent(right)
@@ -207,7 +216,8 @@ pub fn canonical_unicode_keys_members_and_events_test() -> Nil {
   kernel.keys(state) |> expect.to_equal(["", "a", "", "😀"])
   kernel.get(state, "")
   |> expect.to_equal(Ok(kernel.SetMembers(["", "", "😀"])))
-  let assert Ok(#(peer, events)) = kernel.p2p_merge(fresh("b"), state.sequenced)
+  let assert Ok(#(peer, events)) =
+    kernel.p2p_merge(fresh("b"), kernel.sequenced(state))
   events
   |> expect.to_equal([
     kernel.SetMembersUpdated("", ["", "", "😀"]),
@@ -254,15 +264,12 @@ pub fn typed_operation_rejects_wrong_key_member_and_intent_test() -> Nil {
       kernel.apply_remote(state, operation)
     let assert Error(kernel.InvalidSetState(_)) =
       kernel.apply_stashed_operation(state, operation)
-    let poisoned =
-      kernel.OrMapState(..state, pending: [
-        kernel.PendingOperation(operation, 0),
-      ])
-    let assert Error(kernel.InvalidSetState(_)) =
-      kernel.ack_local_with_message_id(poisoned, operation, 0)
-    let assert Error(kernel.InvalidSetState(_)) =
-      kernel.rollback(poisoned, operation, 0)
-    let assert Error(_) = kernel.check_cache_coherence(poisoned)
+    let assert Ok(#(pending, _, _, _)) =
+      kernel.add_member(state, "doc", "draft")
+    kernel.ack_local_with_message_id(pending, operation, 0)
+    |> expect.to_be_error()
+    kernel.rollback(pending, operation, 0) |> expect.to_be_error()
+    kernel.check_cache_coherence(pending) |> expect.to_equal(Ok(Nil))
   })
 }
 
@@ -397,9 +404,17 @@ pub fn remote_remove_and_pending_add_rebuild_exact_cache_test() -> Nil {
   let assert Ok(#(base, _, _)) =
     kernel.p2p_add_member(fresh("seed"), "doc", "old")
   let assert Ok(left) =
-    kernel.from_sequenced(base.sequenced, kernel.OrSetMode, replica_id.new("a"))
+    kernel.from_sequenced(
+      kernel.sequenced(base),
+      kernel.OrSetMode,
+      replica_id.new("a"),
+    )
   let assert Ok(right) =
-    kernel.from_sequenced(base.sequenced, kernel.OrSetMode, replica_id.new("b"))
+    kernel.from_sequenced(
+      kernel.sequenced(base),
+      kernel.OrSetMode,
+      replica_id.new("b"),
+    )
   let assert Ok(#(left, _, addition, message_id)) =
     kernel.add_member(left, "doc", "new")
   let assert Ok(#(_, _, removal)) = kernel.p2p_remove(right, "doc")
@@ -423,7 +438,7 @@ pub fn promotion_and_noop_pending_operations_preserve_cache_test() -> Nil {
     kernel.ack_local_with_message_id(state, noop, message_id)
   let assert Ok(#(state, _, _, _)) = kernel.add_member(state, "doc", "member")
   let state = kernel.promote_attach(state)
-  state.pending |> expect.to_equal([])
+  kernel.pending(state) |> expect.to_equal([])
   kernel.sequenced_entries(state)
   |> expect.to_equal([#("doc", kernel.SetMembers(["member"]))])
   coherent(state)

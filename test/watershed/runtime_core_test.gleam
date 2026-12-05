@@ -23,7 +23,6 @@ import spillway/summary
 import spillway/types
 
 import lattice_core/replica_id
-import lattice_maps/crdt
 import lattice_maps/or_map
 import lattice_sequence/sequence.{After, Before}
 import watershed/channel
@@ -3348,7 +3347,7 @@ pub fn or_map_member_edits_keep_wrong_mode_and_wrong_channel_errors_test() -> Ni
 pub fn or_map_member_clock_exhaustion_has_address_in_attached_and_detached_core_test() -> Nil {
   let empty =
     or_map_kernel.new(replica_id.new(our_client_id), or_map_kernel.OrSetMode)
-  let raw = or_map.to_json(empty.sequenced) |> json.to_string
+  let raw = or_map.to_json(or_map_kernel.sequenced(empty)) |> json.to_string
   let exhausted =
     string.replace(raw, "\"clock\":0", "\"clock\":9007199254740991")
   exhausted |> expect.to_not_equal(raw)
@@ -3378,63 +3377,6 @@ pub fn or_map_member_clock_exhaustion_has_address_in_attached_and_detached_core_
       address: "watershed/sets",
       detail: detail,
     )) = runtime_core.or_map_add_member(core, "watershed/sets", "doc", "draft")
-    string.is_empty(detail) |> expect.to_be_false
-  })
-}
-
-pub fn or_map_invalid_set_state_error_survives_remote_and_ack_dispatch_test() -> Nil {
-  let empty =
-    or_map_kernel.new(replica_id.new(our_client_id), or_map_kernel.OrSetMode)
-  let core = bootstrap(initial_messages: [], checkpoint: 1)
-  let core =
-    runtime_core.Core(
-      ..core,
-      channels: dict.insert(
-        core.channels,
-        "watershed/sets",
-        channel.OrMapState(empty),
-      ),
-    )
-  let assert Ok(#(pending, _, [outbound])) =
-    runtime_core.or_map_add_member(core, "watershed/sets", "doc", "draft")
-  let assert DecodedChannelOperation(
-    "watershed/sets",
-    channel.OrMapOperation(operation),
-  ) = decode_outbound_contents(outbound)
-  list.each([#(core, other_client_id), #(pending, our_client_id)], fn(pair) {
-    let assert Ok(channel.OrMapState(kernel)) =
-      dict.get(pair.0.channels, "watershed/sets")
-    let corrupt =
-      or_map_kernel.OrMapState(
-        ..kernel,
-        sequenced: or_map.new(replica_id.new(our_client_id), crdt.PnCounterSpec),
-      )
-    let core =
-      runtime_core.Core(
-        ..pair.0,
-        channels: dict.insert(
-          pair.0.channels,
-          "watershed/sets",
-          channel.OrMapState(corrupt),
-        ),
-      )
-    let assert Error(runtime_core.OrMapOperationFailed(
-      address: "watershed/sets",
-      detail: detail,
-    )) =
-      runtime_core.handle_sequenced(
-        core,
-        with_pending_rsn(
-          core,
-          or_map_operation_message(
-            address: "watershed/sets",
-            client_id: pair.1,
-            sequence_number: 2,
-            client_sequence_number: 1,
-            operation: operation,
-          ),
-        ),
-      )
     string.is_empty(detail) |> expect.to_be_false
   })
 }

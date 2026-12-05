@@ -23,7 +23,6 @@ import watershed/fuzz/or_map_set_model.{
 }
 import watershed/fuzz/script_gen
 import watershed/or_map_kernel as kernel
-import watershed/or_map_set_leaf
 
 type Model =
   KernelModel(State, SetMapCommand, Observation)
@@ -264,14 +263,17 @@ pub fn missing_empty_duplicate_and_noop_events_test() -> Nil {
   |> expect.to_equal(or_map_set_model.empty_observation())
   missing.floor |> expect.to_equal(0)
   noop.delta
-  |> expect.to_equal(Some(or_map.empty_delta(initial.actual.optimistic)))
+  |> expect.to_equal(
+    Some(or_map.empty_delta(kernel.optimistic(initial.actual))),
+  )
   let assert Ok(#(_, events, _, _)) =
     kernel.remove_member(initial.actual, "", "")
   events |> expect.to_equal([])
   let assert Ok(#(_, events, operation, _)) = kernel.remove(initial.actual, "")
   events |> expect.to_equal([])
   let assert kernel.Remove(_, delta) = operation
-  delta |> expect.to_equal(or_map.empty_delta(initial.actual.optimistic))
+  delta
+  |> expect.to_equal(or_map.empty_delta(kernel.optimistic(initial.actual)))
 
   let #(first, _) = submitted(model, initial, AddMember, "", "")
   let assert Ok(#(_, events, _, _)) = kernel.add_member(first.actual, "", "")
@@ -406,7 +408,9 @@ pub fn same_and_different_author_reload_retains_history_and_floors_test() -> Nil
   |> list.each(fn(id) {
     let loaded = load(state, id)
     model.observe(loaded) |> expect.to_equal(model.observe(state))
-    expect.to_be_true(loaded.actual.set_clocks.key_counter >= state.floor)
+    expect.to_be_true(
+      kernel.set_clocks(loaded.actual).key_counter >= state.floor,
+    )
     let #(loaded, fresh) = submitted(model, loaded, AddMember, "absent", "new")
     let assert Some(context) = fresh.context
     expect.to_be_true(context.counter > state.floor)
@@ -429,8 +433,8 @@ pub fn cursors_remain_local_after_rollback_test() -> Nil {
   let writer = rollback(writer, abandoned)
   let observer = model.init(0)
   model.observe(writer) |> expect.to_equal(model.observe(observer))
-  writer.actual.set_clocks.key_counter |> expect.to_equal(1)
-  observer.actual.set_clocks.key_counter |> expect.to_equal(0)
+  kernel.set_clocks(writer.actual).key_counter |> expect.to_equal(1)
+  kernel.set_clocks(observer.actual).key_counter |> expect.to_equal(0)
   [writer, observer]
   |> list.each(fn(state) {
     or_map_set_model.check(state) |> expect.to_equal(Ok(Nil))
@@ -639,10 +643,9 @@ fn replace_native(
 ) -> State {
   let assert Ok(map) =
     or_map.from_json(native_json(observation, state.author, counter, False))
-  State(
-    ..state,
-    actual: kernel.OrMapState(..state.actual, sequenced: map, optimistic: map),
-  )
+  let assert Ok(actual) =
+    kernel.from_sequenced(map, kernel.OrSetMode, replica_id.new(state.author))
+  State(..state, actual: actual)
 }
 
 pub fn shared_leaf_author_command() -> SetMapCommand {
@@ -692,13 +695,8 @@ pub fn rollback_counter_rewind_is_detected_without_visible_change_test() -> Nil 
         rollback: Some(fn(state, command) {
           let state = rollback(state, command)
           let state = replace_native(state, model.observe(state), 0)
-          State(
-            ..state,
-            actual: kernel.OrMapState(
-              ..state.actual,
-              set_clocks: or_map_set_leaf.new_clocks(),
-            ),
-          )
+          kernel.set_clocks(state.actual).key_counter |> expect.to_equal(0)
+          state
         }),
       ),
     )

@@ -88,9 +88,10 @@ pub fn legacy_and_modern_summaries_preserve_map_modes_test() -> Nil {
         ])
         |> json.to_string
       let assert Ok(loaded) = or_map_kernel.from_summary(legacy, receiver)
-      loaded.mode |> expect.to_equal(example.1)
+      or_map_kernel.mode(loaded) |> expect.to_equal(example.1)
       or_map_kernel.get(loaded, "k") |> expect.to_equal(Ok(example.2))
-      or_map.replica_id(loaded.sequenced) |> expect.to_equal(receiver)
+      or_map.replica_id(or_map_kernel.sequenced(loaded))
+      |> expect.to_equal(receiver)
       let assert Ok(reloaded) =
         or_map_kernel.from_summary(
           or_map_kernel.summary(loaded) |> json.to_string,
@@ -139,20 +140,6 @@ pub fn recursive_delta_wrapper_keeps_operation_intent_validation_test() -> Nil {
   or_map_kernel.validate_operation_intent(removed) |> expect.to_equal(Ok(Nil))
   or_map_kernel.validate_operation_intent(or_map_kernel.Remove("other", delta))
   |> expect.to_be_error()
-  Nil
-}
-
-pub fn negative_own_tallies_return_kernel_errors_test() -> Nil {
-  let state = or_map_kernel.new(replica_id.new("writer"), TallyMode)
-  let state =
-    or_map_kernel.OrMapState(
-      ..state,
-      own_tallies: dict.from_list([#("k", #(-1, 0))]),
-    )
-  let assert Error(or_map_kernel.NegativeTally(_)) =
-    or_map_kernel.increment(state, "k", 0)
-  let assert Error(or_map_kernel.NegativeTally(_)) =
-    or_map_kernel.p2p_increment(state, "k", 0)
   Nil
 }
 
@@ -454,7 +441,7 @@ pub fn mv_register_model_detach_attach_and_summary_restart_test() -> Nil {
       SubmitMeta(1, 0),
     )
   let attached = or_map_kernel.promote_attach(detached)
-  attached.pending |> expect.to_equal([])
+  or_map_kernel.pending(attached) |> expect.to_equal([])
   let assert Some(load) = model.capabilities.load_from_synced
   let loaded = load(attached, 2)
   let assert #(loaded, Some(new)) =

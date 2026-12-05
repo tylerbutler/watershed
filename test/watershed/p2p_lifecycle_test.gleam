@@ -711,7 +711,7 @@ pub fn or_map_tally_local_edit_commits_immediately_test() -> Nil {
     channel.apply_p2p_local(state, channel.OrMapIncrementEdit("score", 4))
 
   let assert channel.OrMapState(kernel) = state
-  kernel.pending |> expect.to_equal([])
+  or_map_kernel.pending(kernel) |> expect.to_equal([])
   or_map_kernel.get(kernel, "score")
   |> expect.to_equal(Ok(or_map_kernel.Tally(4)))
   or_map_kernel.sequenced_entries(kernel)
@@ -728,7 +728,7 @@ pub fn or_map_register_local_edit_commits_immediately_test() -> Nil {
     )
 
   let assert channel.OrMapState(kernel) = state
-  kernel.pending |> expect.to_equal([])
+  or_map_kernel.pending(kernel) |> expect.to_equal([])
   or_map_kernel.get(kernel, "name")
   |> expect.to_equal(Ok(or_map_kernel.Register("Ann")))
   or_map_kernel.sequenced_entries(kernel)
@@ -744,7 +744,7 @@ pub fn or_map_remove_local_edit_commits_immediately_test() -> Nil {
     channel.apply_p2p_local(state, channel.OrMapRemoveEdit("score"))
 
   let assert channel.OrMapState(kernel) = state
-  kernel.pending |> expect.to_equal([])
+  or_map_kernel.pending(kernel) |> expect.to_equal([])
   or_map_kernel.get(kernel, "score") |> expect.to_equal(Error(Nil))
 }
 
@@ -1111,7 +1111,7 @@ pub fn or_map_tally_p2p_converges_across_order_and_duplicates_test() -> Nil {
   ]
   let read = fn(state) {
     let assert channel.OrMapState(kernel) = state
-    #(or_map_kernel.get(kernel, "score"), kernel.pending == [])
+    #(or_map_kernel.get(kernel, "score"), or_map_kernel.pending(kernel) == [])
   }
 
   assert_converges(
@@ -1146,7 +1146,7 @@ pub fn or_map_register_p2p_converges_on_highest_timestamp_test() -> Nil {
   ]
   let read = fn(state) {
     let assert channel.OrMapState(kernel) = state
-    #(or_map_kernel.get(kernel, "name"), kernel.pending == [])
+    #(or_map_kernel.get(kernel, "name"), or_map_kernel.pending(kernel) == [])
   }
 
   assert_converges(
