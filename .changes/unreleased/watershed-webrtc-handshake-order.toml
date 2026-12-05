@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "WebRTC document channels now use ordered, reliable delivery so state requests cannot overtake Hello and disconnect valid peers during initial sync. Messages received before a valid Hello are still rejected."

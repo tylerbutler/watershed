@@ -1,5 +1,5 @@
 //// The browser WebRTC transport for the CRDT p2p runtime: one
-//// `RTCPeerConnection` per remote peer, one reliable unordered data
+//// `RTCPeerConnection` per remote peer, one reliable ordered data
 //// channel each, and nothing else.
 ////
 //// This layer moves **strings**. It negotiates the links, checks the
@@ -312,15 +312,14 @@ fn encode_ice_server(server: IceServer) -> json.Json {
 pub const document_channel_label = "watershed-crdt-v1"
 
 @target(javascript)
-/// The options of the document channel: unordered and reliable.
+/// The options of the document channel: ordered and reliable.
 ///
-/// `ordered: false` proves that the protocol does not depend on the delivery
-/// order of one connection. The channel is reliable because the options omit
-/// `maxRetransmits` and `maxPacketLifeTime`. To set either one makes a channel
-/// lossy, so the correct encoding of "reliable" is the absence of both fields,
-/// and not a large value.
+/// Ordered delivery keeps `hello` before subsequent document messages.
+/// The receiver rejects messages that arrive before a valid `hello`.
+/// The channel is reliable because the options omit `maxRetransmits` and
+/// `maxPacketLifeTime`. Either option makes the channel lossy.
 pub fn document_channel_options_json() -> String {
-  json.object([#("ordered", json.bool(False))]) |> json.to_string
+  json.object([#("ordered", json.bool(True))]) |> json.to_string
 }
 
 @target(javascript)

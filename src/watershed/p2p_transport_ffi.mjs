@@ -274,8 +274,8 @@ export function closePeer(rtc, peerId) {
 }
 
 // Channel and connection facts, for status reporting and for asserting in a
-// real browser that the document channel is reliable and unordered:
-// `maxRetransmits` and `maxPacketLifeTime` are both null exactly when it is.
+// real browser that the document channel is reliable and ordered:
+// `ordered` is true, and both reliability limits are null.
 export function diagnostics(rtc, peerId) {
   const entry = rtc.peers.get(peerId);
   if (entry === undefined) return JSON.stringify({ known: false });

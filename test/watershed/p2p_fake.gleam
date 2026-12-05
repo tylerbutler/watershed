@@ -19,7 +19,7 @@
 //// and `channel_specs` is the label and options every data channel was
 //// created with. Those three are what let a test assert that signaling
 //// saw only offers, answers, and candidates, and that the document
-//// channel is unordered and reliable.
+//// channel is ordered and reliable.
 
 @target(javascript)
 import gleam/dict.{type Dict}
