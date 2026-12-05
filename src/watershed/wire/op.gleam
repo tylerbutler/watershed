@@ -731,11 +731,19 @@ fn decode_map_content(raw: String) -> Result(List(#(String, Json)), String) {
 }
 
 fn encode_map_attach_blobs(entries: List(#(String, Json))) -> List(Json) {
+  encode_map_snapshot(entries)
+  |> list.map(fn(blob) { attach_blob(blob.0, blob.1) })
+}
+
+/// Encode map entries as named Fluid blobs without changes to key order.
+pub fn encode_map_snapshot(
+  entries: List(#(String, Json)),
+) -> List(#(String, Json)) {
   let keys = fn(entries: List(#(String, Json))) {
     list.map(entries, fn(entry) { entry.0 })
   }
   case keys(json_object.javascript_order(entries)) == keys(entries) {
-    True -> [attach_blob("header", encode_map_header(entries))]
+    True -> [#("header", encode_map_header(entries))]
     False -> {
       // Separate blobs preserve map order when object keys would reorder it.
       let blobs =
@@ -743,16 +751,14 @@ fn encode_map_attach_blobs(entries: List(#(String, Json))) -> List(Json) {
           #("blob" <> int.to_string(index), entry)
         })
       [
-        attach_blob(
+        #(
           "header",
           json.object([
             #("blobs", json.array(blobs, fn(blob) { json.string(blob.0) })),
             #("content", json.object([])),
           ]),
         ),
-        ..list.map(blobs, fn(blob) {
-          attach_blob(blob.0, encode_map_content([blob.1]))
-        })
+        ..list.map(blobs, fn(blob) { #(blob.0, encode_map_content([blob.1])) })
       ]
     }
   }
