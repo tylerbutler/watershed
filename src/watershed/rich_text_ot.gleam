@@ -72,16 +72,8 @@ pub fn document_insert_embed(
   embed: JsonValue,
   attributes: Attributes,
 ) -> Result(Document, Error) {
-  case embed == VNull {
-    True -> Error(Malformed("insert", "null embeds are not valid"))
-    False ->
-      document_operations(
-        Document(push(
-          operations_document(document),
-          InsertEmbed(embed, attribute_map.without_nulls(attributes)),
-        )),
-      )
-  }
+  use operation <- result.try(insert_embed(embed, attributes))
+  document_operations(Document(push(operations_document(document), operation)))
 }
 
 pub fn delta_insert_text(
@@ -106,16 +98,8 @@ pub fn delta_insert_embed(
   embed: JsonValue,
   attributes: Attributes,
 ) -> Result(Delta, Error) {
-  case embed == VNull {
-    True -> Error(Malformed("insert", "null embeds are not valid"))
-    False ->
-      Ok(
-        Delta(push(
-          operations_delta(delta),
-          InsertEmbed(embed, attribute_map.without_nulls(attributes)),
-        )),
-      )
-  }
+  use operation <- result.try(insert_embed(embed, attributes))
+  Ok(Delta(push(operations_delta(delta), operation)))
 }
 
 pub fn delta_delete(delta: Delta, amount: Int) -> Result(Delta, Error) {
@@ -151,13 +135,10 @@ pub fn document_operations(document: Document) -> Result(Document, Error) {
               ))
             Error(error) -> Error(error)
           }
-        InsertEmbed(VNull, _) ->
-          Error(Malformed("insert", "null embeds are not valid"))
-        InsertEmbed(embed, attributes) ->
-          Ok(push(
-            acc,
-            InsertEmbed(embed, attribute_map.without_nulls(attributes)),
-          ))
+        InsertEmbed(embed, attributes) -> {
+          use operation <- result.try(insert_embed(embed, attributes))
+          Ok(push(acc, operation))
+        }
         Delete(_) ->
           Error(Malformed("document", "documents may contain inserts only"))
         Retain(_, _) ->
@@ -181,8 +162,18 @@ pub fn insert_text(text: String, attributes: Attributes) -> Operation {
   InsertText(text, attribute_map.without_nulls(attributes))
 }
 
-pub fn insert_embed(embed: JsonValue, attributes: Attributes) -> Operation {
-  InsertEmbed(embed, attribute_map.without_nulls(attributes))
+/// Build a length-one embed. Use `insert_text` for strings.
+/// Strings and null are not valid embeds.
+pub fn insert_embed(
+  embed: JsonValue,
+  attributes: Attributes,
+) -> Result(Operation, Error) {
+  case embed {
+    VNull -> Error(Malformed("insert", "null embeds are not valid"))
+    VString(_) -> Error(Malformed("insert", "string embeds are not valid"))
+    VBool(_) | VNumber(_) | VArray(_) | VObject(_) ->
+      Ok(InsertEmbed(embed, attribute_map.without_nulls(attributes)))
+  }
 }
 
 pub fn delete(amount: Int) -> Operation {
@@ -500,8 +491,7 @@ fn decode_action(
         "operation " <> int.to_string(index),
         "null insert is invalid",
       ))
-    Some(embed), _, _ ->
-      Ok(InsertEmbed(embed, attribute_map.without_nulls(attributes)))
+    Some(embed), _, _ -> insert_embed(embed, attributes)
     _, Some(_value), _ if document_only ->
       Error(Malformed("document", "delete operation is not allowed"))
     _, _, Some(_value) if document_only ->
@@ -591,7 +581,7 @@ fn compose_loop(
         operation_iterator.peek_kind(left)
       {
         Insert, _ -> {
-          use #(operation, next_right) <- result.try(take_checked(right, amount))
+          use #(operation, next_right) <- result.try(take_remaining(right))
           compose_loop(left, next_right, push(result, operation))
         }
         _, DeleteKind -> {
@@ -918,13 +908,10 @@ fn normalize_operations(
             ))
           Error(error) -> Error(error)
         }
-      InsertEmbed(VNull, _) ->
-        Error(Malformed("insert", "null embeds are not valid"))
-      InsertEmbed(embed, attributes) ->
-        Ok(push(
-          acc,
-          InsertEmbed(embed, attribute_map.without_nulls(attributes)),
-        ))
+      InsertEmbed(embed, attributes) -> {
+        use operation <- result.try(insert_embed(embed, attributes))
+        Ok(push(acc, operation))
+      }
       Delete(amount) if amount > 0 -> Ok(push(acc, operation))
       Retain(amount, _) if amount > 0 -> Ok(push(acc, operation))
       Delete(_) ->

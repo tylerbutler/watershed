@@ -581,7 +581,11 @@ is a real app test.
   SharedCounter ops match `@fluidframework/counter`
   (`{type: "increment", incrementAmount}`).
 - `RichTextOt` documents and deltas are JSON arrays of Quill Delta ops, the
-  same wire format Quill itself emits and consumes.
+  same wire format Quill itself emits and consumes. String inserts are text;
+  embeds have length one and cannot be strings or null. Use `insert_text`,
+  `delta_insert_text`, or `document_insert_text` for strings. `insert_embed`
+  returns `Result(Operation, Error)`, so callers must handle invalid embed
+  values before using the operation.
 - `TextCrdt` is **not** Fluid's `SharedString`: it uses watershed's own delta
   format over an identity CRDT, so it does not interoperate with Fluid's
   interval merge-tree format. Use it when watershed is on both ends.

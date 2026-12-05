@@ -145,6 +145,43 @@ pub fn rich_text_ot_operation_decoder_rejects_malformed_operation_test() -> Nil 
   Nil
 }
 
+pub fn rich_text_ot_operation_and_snapshot_decoders_reject_null_insert_test() -> Nil {
+  let assert Ok(dynamic_value) =
+    json.parse("{\"refSeq\":0,\"delta\":[{\"insert\":null}]}", decode.dynamic)
+  let _ =
+    decode.run(dynamic_value, wire_op.rich_text_ot_operation_decoder())
+    |> expect.to_be_error()
+  let _ =
+    json.parse(
+      "[{\"insert\":null}]",
+      checked.value(channel.snapshot_decoder(channel.RichTextOtChannel)),
+    )
+    |> expect.to_be_error()
+  Nil
+}
+
+pub fn rich_text_ot_wire_strings_remain_text_with_utf16_lengths_test() -> Nil {
+  let assert Ok(dynamic_value) =
+    json.parse(
+      "{\"refSeq\":0,\"delta\":[{\"insert\":\"hello😀\"}]}",
+      decode.dynamic,
+    )
+  let assert Ok(operation) =
+    decode.run(dynamic_value, wire_op.rich_text_ot_operation_decoder())
+  rich_text_ot.length(operation.delta) |> expect.to_equal(7)
+  rich_text_ot.delta_to_operations(operation.delta)
+  |> expect.to_equal([
+    rich_text_ot.insert_text("hello😀", rich_text_ot.attributes([])),
+  ])
+  let assert Ok(decoded) =
+    json.parse(
+      wire_op.encode_rich_text_ot_operation(operation) |> json.to_string,
+      wire_op.rich_text_ot_operation_decoder(),
+    )
+  decoded |> expect.to_equal(operation)
+  rich_text_ot.length(decoded.delta) |> expect.to_equal(7)
+}
+
 pub fn rich_text_ot_operation_decoder_rejects_missing_reference_sequence_number_test() -> Nil {
   let assert Ok(dynamic_value) =
     json.parse("{\"delta\":[{\"insert\":\"x\"}]}", decode.dynamic)
@@ -398,6 +435,42 @@ pub fn rich_text_ot_take_outbound_drains_buffered_operation_test() -> Nil {
   )
   let #(_, again) = channel.take_outbound(state)
   again |> expect.to_equal(None)
+}
+
+pub fn rich_text_ot_buffered_emoji_insert_round_trips_after_ack_test() -> Nil {
+  let kernel = rich_text_ot_kernel.new()
+  let assert Ok(#(kernel, Some(first), _)) =
+    rich_text_ot_kernel.submit(kernel, delta("[{\"insert\":\"A\"}]"), 0)
+  let assert Ok(#(kernel, None, _)) =
+    rich_text_ot_kernel.submit(kernel, delta("[{\"insert\":\"x\"}]"), 0)
+  let assert Ok(#(kernel, None, _)) =
+    rich_text_ot_kernel.submit(kernel, delta("[{\"insert\":\"😀\"}]"), 0)
+  let assert Ok(#(state, _, _)) =
+    channel.ack_local(
+      channel.RichTextOtState(kernel),
+      channel.RichTextOtOperation(first),
+      channel.NoMeta,
+      meta(
+        sequence_number: 1,
+        minimum_sequence_number: -1,
+        author: 0,
+        self_id: 0,
+      ),
+    )
+  let assert #(state, Some(channel.RichTextOtOperation(outbound))) =
+    channel.take_outbound(state)
+  rich_text_ot.length(outbound.delta) |> expect.to_equal(3)
+  outbound.delta |> expect.to_equal(delta("[{\"insert\":\"😀x\"}]"))
+  let assert Ok(decoded) =
+    json.parse(
+      wire_op.encode_rich_text_ot_operation(outbound) |> json.to_string,
+      wire_op.rich_text_ot_operation_decoder(),
+    )
+  decoded |> expect.to_equal(outbound)
+  rich_text_ot.length(decoded.delta) |> expect.to_equal(3)
+  let assert channel.RichTextOtState(kernel) = state
+  rich_text_ot_kernel.view(kernel)
+  |> expect.to_equal(Ok(document("[{\"insert\":\"😀xA\"}]")))
 }
 
 pub fn rich_text_ot_wrong_channel_type_errors_test() -> Nil {

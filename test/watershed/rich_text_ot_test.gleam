@@ -5,8 +5,9 @@ import gleam/string
 import penlight/testing
 import simplifile
 import test_support/expect
-import watershed/json_ot.{type JsonValue, VObject}
+import watershed/json_ot.{type JsonValue, VNull, VObject, VString}
 import watershed/rich_text_ot
+import watershed/rich_text_ot/operation_iterator
 import watershed/rich_text_ot/utf16
 
 const fixture_directory = "test/fixtures/rich_text_ot"
@@ -99,6 +100,114 @@ pub fn direct_algebra_surrogate_boundaries_are_checked_test() -> Nil {
     Error(error) ->
       panic as { "unexpected transform error: " <> string.inspect(error) }
   }
+}
+
+pub fn rich_text_ot_compose_consumes_prioritized_emoji_insert_whole_test() -> Nil {
+  let assert Ok(emoji) = rich_text_ot.parse_delta("[{\"insert\":\"😀\"}]")
+  [
+    #("[{\"insert\":\"x\"}]", "[{\"insert\":\"😀x\"}]"),
+    #("[{\"delete\":1}]", "[{\"insert\":\"😀\"},{\"delete\":1}]"),
+    #(
+      "[{\"retain\":1,\"attributes\":{\"bold\":true}}]",
+      "[{\"insert\":\"😀\"},{\"retain\":1,\"attributes\":{\"bold\":true}}]",
+    ),
+  ]
+  |> list.each(fn(test_case) {
+    let assert Ok(first) = rich_text_ot.parse_delta(test_case.0)
+    let assert Ok(composed) = rich_text_ot.compose(first, emoji)
+    encoded_delta(composed) |> expect.to_equal(test_case.1)
+    let assert Ok(decoded) = rich_text_ot.parse_delta(encoded_delta(composed))
+    decoded |> expect.to_equal(composed)
+    rich_text_ot.length(decoded) |> expect.to_equal(3)
+  })
+}
+
+pub fn rich_text_ot_delta_embed_builder_rejects_strings_and_null_test() -> Nil {
+  [VString(""), VString("x"), VString("hello"), VString("😀"), VNull]
+  |> list.each(fn(embed) {
+    let _ =
+      rich_text_ot.delta_insert_embed(
+        rich_text_ot.empty_delta(),
+        embed,
+        rich_text_ot.attributes([]),
+      )
+      |> expect.to_be_error()
+    Nil
+  })
+}
+
+pub fn rich_text_ot_document_embed_builder_rejects_strings_and_null_test() -> Nil {
+  [VString(""), VString("x"), VString("hello"), VString("😀"), VNull]
+  |> list.each(fn(embed) {
+    let _ =
+      rich_text_ot.document_insert_embed(
+        rich_text_ot.empty_document(),
+        embed,
+        rich_text_ot.attributes([]),
+      )
+      |> expect.to_be_error()
+    Nil
+  })
+}
+
+pub fn rich_text_ot_operation_embed_constructor_rejects_strings_and_null_test() -> Nil {
+  [VString(""), VString("x"), VString("hello"), VString("😀"), VNull]
+  |> list.each(fn(embed) {
+    let _ =
+      rich_text_ot.insert_embed(embed, rich_text_ot.attributes([]))
+      |> expect.to_be_error()
+    Nil
+  })
+}
+
+pub fn rich_text_ot_embed_constructor_preserves_valid_values_test() -> Nil {
+  [
+    json_ot.VBool(False),
+    json_ot.VNumber(json_ot.NInt(42)),
+    json_ot.VArray([VString("hello"), VNull]),
+    VObject([#("image", VString("example.png"))]),
+  ]
+  |> list.each(fn(embed) {
+    let assert Ok(operation) =
+      rich_text_ot.insert_embed(embed, rich_text_ot.attributes([]))
+    operation
+    |> expect.to_equal(operation_iterator.InsertEmbed(
+      embed,
+      rich_text_ot.attributes([]),
+    ))
+    let assert Ok(delta) =
+      rich_text_ot.delta_insert_embed(
+        rich_text_ot.empty_delta(),
+        embed,
+        rich_text_ot.attributes([]),
+      )
+    let assert Ok(decoded) = rich_text_ot.parse_delta(encoded_delta(delta))
+    decoded |> expect.to_equal(delta)
+    rich_text_ot.length(decoded) |> expect.to_equal(1)
+  })
+}
+
+pub fn rich_text_ot_text_and_embed_round_trips_preserve_lengths_test() -> Nil {
+  let assert Ok(delta) =
+    rich_text_ot.empty_delta()
+    |> rich_text_ot.delta_insert_text("A😀", rich_text_ot.attributes([]))
+  let assert Ok(delta) =
+    rich_text_ot.delta_insert_embed(
+      delta,
+      VObject([#("image", VString("example.png"))]),
+      rich_text_ot.attributes([]),
+    )
+  let assert Ok(decoded) = rich_text_ot.parse_delta(encoded_delta(delta))
+  decoded |> expect.to_equal(delta)
+  rich_text_ot.length(delta) |> expect.to_equal(4)
+  rich_text_ot.length(decoded) |> expect.to_equal(4)
+  let assert Ok(document) =
+    rich_text_ot.apply(rich_text_ot.empty_document(), decoded)
+  rich_text_ot.document_length(document) |> expect.to_equal(4)
+  let assert Ok(decoded_document) =
+    rich_text_ot.parse_document(encoded_document(document))
+  decoded_document |> expect.to_equal(document)
+  rich_text_ot.document_length(decoded_document) |> expect.to_equal(4)
 }
 
 pub fn delete_then_insert_cursor_and_selection_test() -> Nil {
