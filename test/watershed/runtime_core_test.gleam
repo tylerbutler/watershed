@@ -1929,6 +1929,44 @@ pub fn handle_set_emits_recursive_attach_post_order_test() -> Nil {
   runtime_core.has_channel(core, "watershed/grand") |> expect.to_be_true()
 }
 
+pub fn issue45_attach_discovers_nested_false_pending_handle_test() -> Nil {
+  let core = bootstrap(initial_messages: [], checkpoint: 1)
+  let core =
+    runtime_core.create_detached(core, "watershed/child", channel.InitMap)
+    |> expect.to_be_ok
+  let core =
+    runtime_core.create_detached(core, "watershed/grand", channel.InitMap)
+    |> expect.to_be_ok
+  let marker =
+    json.object([
+      #("type", json.string(handle.fluid_handle_type)),
+      #("url", json.string("grand")),
+      #("payloadPending", json.bool(False)),
+    ])
+  let assert Ok(#(core, _, [])) =
+    runtime_core.set(
+      core,
+      "watershed/child",
+      "nested",
+      json.array([json.object([#("reference", marker)])], fn(value) { value }),
+    )
+  let assert Ok(#(_, _, outbound)) =
+    runtime_core.set(
+      core,
+      "watershed/root",
+      "child",
+      handle.encode_handle("watershed/child"),
+    )
+  let assert [
+    DecodedAttach(grand, _),
+    DecodedAttach(child, _),
+    DecodedChannelOperation(root, channel.MapOperation(Set("child", value))),
+  ] = list.map(outbound, decode_outbound_contents)
+  #(grand, child, root)
+  |> expect.to_equal(#("watershed/grand", "watershed/child", "watershed/root"))
+  value |> expect.to_equal(handle.encode_handle("watershed/child"))
+}
+
 pub fn handle_set_emits_cycle_safe_attach_post_order_test() -> Nil {
   let core = bootstrap(initial_messages: [], checkpoint: 1)
   let core =

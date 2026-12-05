@@ -113,6 +113,7 @@ pub fn with_binding(
 
 pub type CreateConfig {
   /// Use an HTTP service URL without user information, query, or fragment.
+  /// Use a tenant without `/`, `?`, `#`, or leading or trailing whitespace.
   /// Supply a tenant-write token. Do not supply a tenant secret.
   CreateConfig(base_url: String, tenant: String, token: String)
 }
@@ -230,8 +231,12 @@ fn prepare(
   use _ <- result.try(
     case
       string.trim(config.tenant) == ""
+      || string.trim(config.tenant) != config.tenant
       || config.tenant == "."
       || config.tenant == ".."
+      || string.contains(config.tenant, "/")
+      || string.contains(config.tenant, "?")
+      || string.contains(config.tenant, "#")
       || config.token == ""
       || list.any(string.to_utf_codepoints(config.token), fn(codepoint) {
         let value = string.utf_codepoint_to_int(codepoint)

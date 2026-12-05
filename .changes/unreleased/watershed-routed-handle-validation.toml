@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "Accept handle markers with `payloadPending: false` and reject malformed pending flags. Parse and collect valid multi-segment handle addresses for attachment discovery. Reject percent-decoded colon and slash inside handle path components, and reject tenant identifiers with literal URL separators or surrounding whitespace."
