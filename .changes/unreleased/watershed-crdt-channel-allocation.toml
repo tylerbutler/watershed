@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Fixed"
-body = "Restore the local channel-allocation counter when importing a CRDT snapshot under the same replica identity, so new channels preserve existing contents and descriptors. Reject occupied channel addresses and exhausted author counters, and validate address counters within the exact integer range shared by Erlang and JavaScript."
