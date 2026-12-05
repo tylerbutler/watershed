@@ -1522,6 +1522,104 @@ pub fn a_peer_that_leaves_is_reported_and_the_document_survives_test() -> Nil {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(javascript)
+pub fn document_handshake_delayed_hello_then_state_exchange_test() -> Nil {
+  let world = p2p_fake.new_world()
+  let hub = hub_signaling(new_hub())
+  let alpha = spawn(world, hub, "alpha", p2p.pn_counter_root(), tag)
+  let assert Ok(Nil) =
+    crdt_js.pn_counter_update(crdt_js.root(alpha.document), 3)
+  let raw = raw_peer(world, hub, "carol")
+  p2p_fake.settle(world)
+  let target = crdt_js.replica_id(alpha.document)
+  let #(remote, _) = raw_delta(raw.document, 7)
+  let state = checked.value(crdt_core.state_message(remote))
+
+  // Queue the complete exchange before any document frame is delivered.
+  list.each(
+    [
+      crdt_core.hello_message(remote),
+      crdt_core.state_request_message(),
+      state,
+    ],
+    fn(message) {
+      send_raw(raw, target, checked.value(crdt_core.encode(remote, message)))
+    },
+  )
+  crdt_js.peers(alpha.document) |> expect.to_equal([])
+  crdt_js.pn_counter_value(crdt_js.root(alpha.document))
+  |> expect.to_equal(Ok(3))
+
+  p2p_fake.settle(world)
+
+  crdt_js.peers(alpha.document) |> expect.to_equal(["carol"])
+  tagged(alpha.statuses, "peerRejected") |> expect.to_equal([])
+  crdt_js.pn_counter_value(crdt_js.root(alpha.document))
+  |> expect.to_equal(Ok(10))
+  let received =
+    entries(raw.received)
+    |> list.map(fn(payload) {
+      checked.value(crdt_wire.decode_envelope(payload, crdt_core.limits(remote)))
+    })
+  list.map(received, fn(envelope) { crdt_wire.message_type(envelope.message) })
+  |> expect.to_equal(["hello", "stateRequest", "state"])
+  let merged =
+    list.fold(received, remote, fn(document, envelope) {
+      let #(document, _) = checked.value(crdt_core.receive(document, envelope))
+      document
+    })
+  checked.value(crdt_core.digest(merged))
+  |> expect.to_equal(checked.value(crdt_js.digest(alpha.document)))
+
+  p2p_transport_js.close(raw.transport)
+  crdt_js.close(alpha.connection)
+  p2p_fake.settle(world)
+}
+
+@target(javascript)
+pub fn document_handshake_reordered_state_request_before_hello_is_rejected_test() -> Nil {
+  let world = p2p_fake.new_world()
+  let hub = hub_signaling(new_hub())
+  let alpha = spawn(world, hub, "alpha", p2p.pn_counter_root(), tag)
+  let assert Ok(Nil) =
+    crdt_js.pn_counter_update(crdt_js.root(alpha.document), 3)
+  let raw = raw_peer(world, hub, "mallory")
+  p2p_fake.settle(world)
+  let target = crdt_js.replica_id(alpha.document)
+  let #(remote, _) = raw_delta(raw.document, 7)
+  let state = checked.value(crdt_core.state_message(remote))
+
+  list.each(
+    [
+      crdt_core.state_request_message(),
+      crdt_core.hello_message(remote),
+      state,
+    ],
+    fn(message) {
+      send_raw(raw, target, checked.value(crdt_core.encode(remote, message)))
+    },
+  )
+  p2p_fake.settle(world)
+
+  saw(alpha.statuses, "sent stateRequest before hello")
+  |> expect.to_be_true()
+  tagged(alpha.statuses, "peerReady") |> expect.to_equal([])
+  crdt_js.peers(alpha.document) |> expect.to_equal([])
+  crdt_js.pn_counter_value(crdt_js.root(alpha.document))
+  |> expect.to_equal(Ok(3))
+  entries(raw.received)
+  |> list.map(fn(payload) {
+    let envelope =
+      checked.value(crdt_wire.decode_envelope(payload, crdt_core.limits(remote)))
+    crdt_wire.message_type(envelope.message)
+  })
+  |> expect.to_equal(["hello", "error"])
+
+  p2p_transport_js.close(raw.transport)
+  crdt_js.close(alpha.connection)
+  p2p_fake.settle(world)
+}
+
+@target(javascript)
 pub fn lww_map_rejects_legacy_compatibility_and_wrong_root_peers_test() -> Nil {
   let world = p2p_fake.new_world()
   let hub = hub_signaling(new_hub())

@@ -258,14 +258,14 @@ pub fn public_stun_preset_is_stun_only_and_credential_free_test() -> Nil {
 }
 
 @target(javascript)
-pub fn document_channel_is_unordered_and_reliable_test() -> Nil {
+pub fn document_handshake_channel_is_ordered_and_reliable_test() -> Nil {
   p2p_transport_js.document_channel_label
   |> expect.to_equal("watershed-crdt-v1")
 
   // Reliability is the *absence* of both lossy options, so the encoded
   // init must carry `ordered` and nothing else.
   p2p_transport_js.document_channel_options_json()
-  |> expect.to_equal("{\"ordered\":false}")
+  |> expect.to_equal("{\"ordered\":true}")
 }
 
 @target(javascript)
@@ -374,7 +374,7 @@ pub fn two_peers_negotiate_and_open_one_channel_each_test() -> Nil {
   // Exactly one document channel, created by the lexicographically smaller
   // peer and received by the other.
   p2p_fake.channel_specs(world)
-  |> expect.to_equal([#("peer-a", "watershed-crdt-v1", "{\"ordered\":false}")])
+  |> expect.to_equal([#("peer-a", "watershed-crdt-v1", "{\"ordered\":true}")])
 }
 
 @target(javascript)
@@ -496,7 +496,7 @@ pub fn only_the_newcomer_being_told_still_opens_the_link_test() -> Nil {
   // peer-z was told nothing at all: it learned of peer-a from the offer,
   // and still ended up with exactly one channel between them.
   p2p_fake.channel_specs(world)
-  |> expect.to_equal([#("peer-a", "watershed-crdt-v1", "{\"ordered\":false}")])
+  |> expect.to_equal([#("peer-a", "watershed-crdt-v1", "{\"ordered\":true}")])
 }
 
 @target(javascript)
@@ -512,7 +512,7 @@ pub fn only_the_existing_member_being_told_still_opens_the_link_test() -> Nil {
   p2p_transport_js.open_peers(a) |> expect.to_equal(["peer-z"])
   p2p_transport_js.open_peers(z) |> expect.to_equal(["peer-a"])
   p2p_fake.channel_specs(world)
-  |> expect.to_equal([#("peer-a", "watershed-crdt-v1", "{\"ordered\":false}")])
+  |> expect.to_equal([#("peer-a", "watershed-crdt-v1", "{\"ordered\":true}")])
 }
 
 @target(javascript)
@@ -541,7 +541,7 @@ pub fn a_link_only_the_larger_side_knows_about_opens_when_the_smaller_learns_tes
   // connection.
   count(p2p_fake.calls(world), "peer-z open peer-a") |> expect.to_equal(1)
   p2p_fake.channel_specs(world)
-  |> expect.to_equal([#("peer-a", "watershed-crdt-v1", "{\"ordered\":false}")])
+  |> expect.to_equal([#("peer-a", "watershed-crdt-v1", "{\"ordered\":true}")])
 }
 
 @target(javascript)

@@ -39,14 +39,6 @@ const profile = join(repo, "build", "p2p-smoke-profile");
 
 const HARNESS_MS = 120_000;
 
-main().then(
-  (code) => process.exit(code),
-  (error) => {
-    console.error("p2p smoke: " + (error && error.stack ? error.stack : error));
-    process.exit(1);
-  },
-);
-
 async function main() {
   if (!existsSync(harness)) {
     console.error(
@@ -136,6 +128,14 @@ const page = `<!doctype html>
   });
 </script>
 </body></html>`;
+
+main().then(
+  (code) => process.exit(code),
+  (error) => {
+    console.error("p2p smoke: " + (error && error.stack ? error.stack : error));
+    process.exit(1);
+  },
+);
 
 async function pageTarget(browserEndpoint, url) {
   const origin = new URL(browserEndpoint);

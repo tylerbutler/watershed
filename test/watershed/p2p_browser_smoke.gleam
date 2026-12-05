@@ -15,7 +15,7 @@
 ////    including a channel one peer creates and the other has never heard
 ////    of;
 //// 5. their canonical snapshots and digests converge;
-//// 6. the channel really is reliable and unordered, and signaling carried
+//// 6. the channel really is reliable and ordered, and signaling carried
 ////    no document delta.
 ////
 //// This scenario requires a browser, not the Node test runtime. Its `run`
@@ -496,7 +496,7 @@ fn checks(hub: Hub, a: Node, b: Node, converged: Bool) -> List(String) {
       }
     })
 
-  // A reliable, unordered channel is `ordered: false` with neither lossy
+  // A reliable, ordered channel is `ordered: true` with neither lossy
   // option set.
   let failures =
     [#(a, "peer-b"), #(b, "peer-a")]
@@ -505,7 +505,7 @@ fn checks(hub: Hub, a: Node, b: Node, converged: Bool) -> List(String) {
       [
         #("\"label\":\"watershed-crdt-v1\"", "label"),
         #("\"readyState\":\"open\"", "open channel"),
-        #("\"ordered\":false", "unordered"),
+        #("\"ordered\":true", "ordered"),
         #("\"maxRetransmits\":null", "no retransmit limit"),
         #("\"maxPacketLifeTime\":null", "no packet lifetime"),
       ]
