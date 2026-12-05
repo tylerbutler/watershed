@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "Fix client_id.to_int hash arithmetic on JavaScript to match the exact BEAM result (#24). Valid numeric suffixes keep their existing values. Upgrade all consumers of a document together: older JavaScript clients can derive different hash identities, so mixed old/new clients are not compatible."
