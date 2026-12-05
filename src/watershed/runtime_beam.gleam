@@ -396,7 +396,7 @@ pub type Msg {
   /// decision again against the core as it is at that moment, so a summary from
   /// a peer that arrives in the window makes this message do nothing.
   MaybeSummarize
-  SummaryTimedOut(client_sequence_number: Int)
+  SummaryTimedOut(attempt_id: Int)
   /// Install the automatic summarization policy, or clear it. A value of
   /// `None` turns the policy off.
   SetAutoSummary(policy: Option(summary_policy.Policy))
@@ -1217,8 +1217,10 @@ type Phase {
 type PendingSummary {
   PendingSummary(
     tree_id: String,
+    client_id: String,
     client_sequence_number: Int,
     proposal_sequence_number: Option(Int),
+    attempt_id: Int,
     reply: Option(Subject(Result(String, String))),
   )
 }
@@ -1334,6 +1336,7 @@ type State {
     /// operation.
     summary_armed: Bool,
     pending_summary: Option(PendingSummary),
+    next_summary_attempt_id: Int,
     active_tree_transaction: Option(ActiveTreeTransaction),
     pending_reconnect: Option(wire.ConnectionEnvelope),
     deferred_operations: List(List(wire.SequencedEnvelope)),
@@ -1594,6 +1597,7 @@ fn start_with_optional_seed(
         },
         summary_armed: False,
         pending_summary: None,
+        next_summary_attempt_id: 1,
         active_tree_transaction: None,
         pending_reconnect: None,
         deferred_operations: [],
@@ -3668,11 +3672,9 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       }
     }
 
-    SummaryTimedOut(client_sequence_number) ->
+    SummaryTimedOut(attempt_id) ->
       case state.pending_summary {
-        Some(pending)
-          if pending.client_sequence_number == client_sequence_number
-        ->
+        Some(pending) if pending.attempt_id == attempt_id ->
           actor.continue(resolve_pending_summary(
             state,
             Error("summary publication was interrupted"),
@@ -7276,11 +7278,12 @@ fn apply_runtime_events(
       }
       Some(pending),
         runtime_core.SummaryProposalSequenced(
-          _,
+          Some(client_id),
           client_sequence_number,
           sequence_number,
         )
-        if client_sequence_number == pending.client_sequence_number
+        if client_id == pending.client_id
+        && client_sequence_number == pending.client_sequence_number
       ->
         State(
           ..state,
@@ -8305,8 +8308,10 @@ fn do_summarize(
     core,
     PendingSummary(
       tree_id: tree_sha,
+      client_id: core.client_id,
       client_sequence_number: outbound.client_sequence_number,
       proposal_sequence_number: None,
+      attempt_id: state.next_summary_attempt_id,
       reply: reply,
     ),
   ))
@@ -8322,9 +8327,14 @@ fn track_pending_summary(
     process.send_after(
       state.self,
       summary_timeout_milliseconds,
-      SummaryTimedOut(pending.client_sequence_number),
+      SummaryTimedOut(pending.attempt_id),
     )
-  State(..state, phase: Ready(core, None), pending_summary: Some(pending))
+  State(
+    ..state,
+    phase: Ready(core, None),
+    pending_summary: Some(pending),
+    next_summary_attempt_id: pending.attempt_id + 1,
+  )
 }
 
 @target(erlang)

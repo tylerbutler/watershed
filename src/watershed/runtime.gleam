@@ -276,6 +276,7 @@ type Phase {
 type PendingSummary {
   PendingSummary(
     tree_id: String,
+    client_id: String,
     client_sequence_number: Int,
     proposal_sequence_number: Option(Int),
     snapshot_sequence_number: Int,
@@ -4849,6 +4850,7 @@ fn summarize_native(
                               phase: Ready(core, None),
                               pending_summary: Some(PendingSummary(
                                 "",
+                                core.client_id,
                                 -1,
                                 None,
                                 fluid_document.sequence_number(captured),
@@ -4963,7 +4965,7 @@ fn finish_summarize(
   let state = cell_get(cell)
   case state.phase, state.channel, state.pending_summary {
     Ready(core, None), Some(channel), Some(pending)
-      if pending.attempt_id == attempt_id
+      if pending.attempt_id == attempt_id && core.client_id == pending.client_id
     -> {
       let #(core, outbound) =
         runtime_core.build_summarize(
@@ -4989,9 +4991,15 @@ fn finish_summarize(
       push_json(
         channel,
         "submitOp",
-        socket.encode_submit_operation(core.client_id, [[outbound]]),
+        socket.encode_submit_operation(pending.client_id, [[outbound]]),
       )
     }
+    Ready(_, None), Some(_), Some(pending) if pending.attempt_id == attempt_id ->
+      resolve_summary_attempt(
+        cell,
+        attempt_id,
+        Error("summary publication was interrupted"),
+      )
     Ready(_, None), Some(_), None -> Nil
     Ready(_, None), Some(_), Some(_) -> Nil
     Ready(_, None), None, _
@@ -5768,11 +5776,12 @@ fn take_runtime_outcomes(
       }
       Some(pending),
         runtime_core.SummaryProposalSequenced(
-          _,
+          Some(client_id),
           client_sequence_number,
           sequence_number,
         )
-        if client_sequence_number == pending.client_sequence_number
+        if client_id == pending.client_id
+        && client_sequence_number == pending.client_sequence_number
       -> #(
         State(
           ..state,
