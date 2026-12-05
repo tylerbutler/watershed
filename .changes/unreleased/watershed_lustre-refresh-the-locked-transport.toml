@@ -1,6 +1,0 @@
-package = "watershed_lustre"
-kind = "Fixed"
-body = """
-Refresh the locked transport and CRDT dependencies.
-
-Use Gun 2.8.0 and Cowlib 2.22.0 to remediate CVE-2026-113431 in the locked dependency graph, and include the compatible Lattice and Lustre updates."""

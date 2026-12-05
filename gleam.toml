@@ -1,5 +1,5 @@
 name = "watershed"
-version = "0.1.0"
+version = "1.0.0"
 description = "Gleam DDS client toolkit for Fluid Framework-compatible servers — SharedMap kernel, runtime actor, and wire codecs"
 licences = ["MIT"]
 repository = { type = "github", user = "tylerbutler", repo = "watershed" }
