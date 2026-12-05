@@ -18,6 +18,81 @@ export function withReporter(fallback, work) {
   }
 }
 
+export async function summaryAttachmentOrdering(makeFixture) {
+  const previousFetch = globalThis.fetch;
+  let release;
+  let fixture;
+  let closed = false;
+  const uploading = new Promise((resolve) => { release = resolve; });
+  let finishUpload;
+  const uploadGate = new Promise((resolve) => { finishUpload = resolve; });
+  let deadlineTimer;
+  const deadline = new Promise((_, reject) => {
+    deadlineTimer = setTimeout(() => {
+      reject(new Error("summary attachment ordering timed out"));
+    }, 5_000);
+  });
+  const bounded = (work) => Promise.race([work, deadline]);
+  globalThis.fetch = async (request) => {
+    const url = new URL(request.url);
+    assert.equal(url.origin, "https://summary.invalid");
+    assert.equal(request.method, "POST");
+    assert.match(url.pathname, /^\/repos\/default\/git\/(blobs|trees)$/);
+    release();
+    await bounded(uploadGate);
+    if (closed) throw new Error("summary attachment ordering fixture closed");
+    return new Response(JSON.stringify({ sha: "tree" }), { status: 201 });
+  };
+  const operations = () =>
+    Array.from(fixture.submissions()).flatMap((raw) =>
+      JSON.parse(raw).messageBatches.flat());
+  try {
+    fixture = makeFixture();
+    fixture.connect("local", 0);
+    const outcome = fixture.summarize();
+    await bounded(uploading);
+    fixture.attach();
+    fixture.edit();
+    assert.equal(operations().length, 0, "the scheduler must hold the attachment burst");
+    const submission = fixture.next_submission();
+    finishUpload();
+    await bounded(submission);
+    const submitted = operations();
+    assert.deepEqual(submitted.map((operation) => operation.type), ["op", "summarize"],
+      "the attachment batch must precede the summary proposal");
+    assert.ok(submitted[0].clientSequenceNumber < submitted[1].clientSequenceNumber);
+    const batch = submitted[0].contents;
+    assert.equal(batch.type, "groupedBatch");
+    const attachment = batch.contents[0].contents;
+    assert.equal(attachment.type, "component");
+    assert.equal(attachment.contents.address, "watershed");
+    assert.equal(attachment.contents.contents.type, "attach");
+    assert.equal(submitted[1].referenceSequenceNumber, 0,
+      "the proposal must still reference the captured snapshot");
+    const next = fixture.next_sequence();
+    fixture.flush();
+    assert.equal(operations().length, 2, "the scheduled flush must not resend the batch");
+    assert.deepEqual(fixture.next_sequence(), next, "the scheduled flush must not rewind CSN");
+    fixture.edit();
+    const after = operations().at(-1);
+    assert.equal(after.type, "op");
+    assert.ok(after.clientSequenceNumber > submitted[1].clientSequenceNumber,
+      "the next edit must not reuse the summary proposal's CSN");
+    fixture.close();
+    assert.match(await bounded(outcome), /^error:/);
+    console.log("PASS summary attachment ordering: upload, deferred flush, next edit");
+  } finally {
+    clearTimeout(deadlineTimer);
+    closed = true;
+    finishUpload();
+    try {
+      if (fixture) fixture.close();
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  }
+}
+
 export async function summaryOwnership(makeFixture, proposal, response) {
   const previousFetch = globalThis.fetch;
   const fixtures = [];

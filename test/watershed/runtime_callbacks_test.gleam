@@ -15,6 +15,8 @@ import watershed
 @target(javascript)
 import watershed/fifo_work_queue_kernel
 @target(javascript)
+import watershed/handle
+@target(javascript)
 import watershed/map_kernel
 @target(javascript)
 import watershed/runtime
@@ -481,14 +483,27 @@ pub type SummaryFixture {
     summarize: fn() -> Promise(String),
     next_submission: fn() -> Promise(String),
     pending: fn() -> Bool,
+    attach: fn() -> Nil,
+    edit: fn() -> Nil,
+    submissions: fn() -> List(String),
+    flush: fn() -> Nil,
+    next_sequence: fn() -> Option(Int),
     close: fn() -> Nil,
   )
 }
 
 @target(javascript)
 fn summary_fixture() -> SummaryFixture {
+  summary_fixture_with_clock(False)
+}
+
+@target(javascript)
+fn summary_fixture_with_clock(hold_flush: Bool) -> SummaryFixture {
   let reference = transport_js.new_cell(None)
   let submitted = transport_js.new_cell(None)
+  let submissions = transport_js.new_cell([])
+  let scheduled = transport_js.new_cell([])
+  let edit_number = transport_js.new_cell(0)
   let owner =
     runtime.start_with_transport(
       http_base_url: "https://summary.invalid",
@@ -497,6 +512,16 @@ fn summary_fixture() -> SummaryFixture {
         transport_js.set_cell(reference, Some(callbacks))
         runtime.TransportHandle(
           push: fn(event, payload) {
+            case event {
+              "submitOp" ->
+                transport_js.set_cell(
+                  submissions,
+                  list.append(transport_js.get_cell(submissions), [
+                    json.to_string(payload),
+                  ]),
+                )
+              _ -> Nil
+            }
             case event, transport_js.get_cell(submitted) {
               "submitOp", Some(resolve) -> {
                 transport_js.set_cell(submitted, None)
@@ -513,6 +538,23 @@ fn summary_fixture() -> SummaryFixture {
       }),
       on_ready: fn(outcome) { outcome |> expect.to_be_ok },
     )
+  case hold_flush {
+    False -> Nil
+    True ->
+      runtime.set_scheduler(
+        owner,
+        transport_js.Scheduler(
+          now_milliseconds: fn() { 0 },
+          schedule: fn(action, _) {
+            transport_js.set_cell(
+              scheduled,
+              list.append(transport_js.get_cell(scheduled), [action]),
+            )
+            fn() { Nil }
+          },
+        ),
+      )
+  }
   let assert Some(callbacks) = transport_js.get_cell(reference)
   SummaryFixture(
     connect: fn(client, checkpoint) {
@@ -545,6 +587,31 @@ fn summary_fixture() -> SummaryFixture {
       submitted_promise
     },
     pending: fn() { runtime.diagnostics(owner).summary_pending },
+    attach: fn() {
+      let address = runtime.create_counter(owner) |> expect.to_be_ok
+      runtime.set_checked(
+        owner,
+        "watershed/root",
+        "counter",
+        handle.encode_handle(address),
+      )
+      |> expect.to_equal(Ok(Nil))
+    },
+    edit: fn() {
+      let number = transport_js.get_cell(edit_number) + 1
+      transport_js.set_cell(edit_number, number)
+      runtime.set_checked(owner, "watershed/root", "after", json.int(number))
+      |> expect.to_equal(Ok(Nil))
+    },
+    submissions: fn() { transport_js.get_cell(submissions) },
+    flush: fn() {
+      let actions = transport_js.get_cell(scheduled)
+      transport_js.set_cell(scheduled, [])
+      list.each(actions, fn(action) { action() })
+    },
+    next_sequence: fn() {
+      runtime.diagnostics(owner).next_client_sequence_number
+    },
     close: fn() { runtime.close(owner) },
   )
 }
@@ -578,6 +645,17 @@ pub fn check_summary_ownership() -> Promise(Nil) {
       |> json.to_string
     },
   )
+}
+
+@target(javascript)
+@external(javascript, "./callback_test_ffi.mjs", "summaryAttachmentOrdering")
+fn summary_attachment_ordering_ffi(
+  make_fixture: fn() -> SummaryFixture,
+) -> Promise(Nil)
+
+@target(javascript)
+pub fn check_summary_attachment_ordering() -> Promise(Nil) {
+  summary_attachment_ordering_ffi(fn() { summary_fixture_with_clock(True) })
 }
 
 @target(erlang)

@@ -3367,7 +3367,7 @@ pub fn queued_attachment_and_transaction_share_exact_submission_test() {
   submitted.client_sequence_number |> expect.to_equal(1)
   submitted.reference_sequence_number |> expect.to_equal(0)
   runtime.diagnostics(owner).next_client_sequence_number
-  |> expect.to_equal(Some(2))
+  |> expect.to_equal(Some(4))
   runtime.diagnostics(owner).in_flight_count |> expect.to_equal(1)
   callbacks.on_event(
     "op",
@@ -3382,6 +3382,21 @@ pub fn queued_attachment_and_transaction_share_exact_submission_test() {
   |> expect.to_equal(Ok(Some(tree_types.StringValue("transaction"))))
   runtime.get(owner, "A/root", "child")
   |> expect.to_equal(Ok(handle.encode_handle(child)))
+  runtime.tree_edit(
+    owner,
+    "A/_C",
+    tree_types.SetField(["title"], tree_types.StringValue("after-group")),
+  )
+  |> expect.to_equal(Ok(Nil))
+  let next =
+    transport_js.get_cell(submissions) |> list.first |> expect.to_be_ok()
+  next.client_sequence_number |> expect.to_equal(4)
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([sequenced_submission(next, "reader", 2)])
+      |> json.to_string,
+  )
+  runtime.diagnostics(owner).in_flight_count |> expect.to_equal(0)
   runtime.close(owner)
 }
 
@@ -3733,12 +3748,12 @@ pub fn queued_attachment_splits_before_peer_reference_change_test() {
   let submissions = transport_js.get_cell(submissions) |> list.reverse
   let assert [attach, edit] = submissions
   [attach.client_sequence_number, edit.client_sequence_number]
-  |> expect.to_equal([1, 2])
+  |> expect.to_equal([1, 3])
   [attach.reference_sequence_number, edit.reference_sequence_number]
   |> expect.to_equal([0, 1])
   runtime.diagnostics(owner).phase |> expect.to_equal("ready")
   runtime.diagnostics(owner).next_client_sequence_number
-  |> expect.to_equal(Some(3))
+  |> expect.to_equal(Some(4))
   runtime.diagnostics(owner).in_flight_count |> expect.to_equal(2)
   callbacks.on_event(
     "op",
