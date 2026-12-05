@@ -4,6 +4,8 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import test_support/expect
+import watershed/handle
+import watershed/json_ot.{type JsonValue, VArray, VObject, VString}
 import watershed/tree/container_fixture
 import watershed/tree/fixtures
 import watershed/wire
@@ -319,7 +321,78 @@ pub fn shared_tree_container_requires_complete_ungrouped_batch_test() -> Nil {
 }
 
 pub fn shared_tree_container_oracle_test() -> Nil {
-  fixtures.assert_case("container-foundations", container_fixture.run)
+  let assert Ok(fixture) = fixtures.load("container-foundations")
+  let assert Ok(VObject(input)) =
+    json_ot.parse_json(json.to_string(fixture.input))
+  let assert Ok(VArray(handles)) = list.key_find(input, "handleCases")
+  let assert Ok(captured_case) =
+    json_ot.parse_json(
+      "{\"id\":\"escaped\",\"value\":{\"type\":\"__fluid_handle__\",\"url\":\"/A%2FB/caf%C3%A9\"},\"contextPath\":\"/B\",\"expectedPath\":\"/A%2FB/caf%C3%A9\"}",
+    )
+  let assert Ok(VObject(expected)) =
+    json_ot.parse_json(json.to_string(fixture.expected))
+  let assert Ok(VArray(observations)) = list.key_find(expected, "observations")
+  let assert Ok(captured_observation) =
+    json_ot.parse_json(
+      "{\"kind\":\"handle\",\"id\":\"escaped\",\"path\":\"/A%2FB/caf%C3%A9\",\"parts\":[\"A/B\",\"café\"],\"encoded\":{\"type\":\"__fluid_handle__\",\"url\":\"/A%2FB/caf%C3%A9\"}}",
+    )
+  list.length(handles) |> expect.to_equal(3)
+  list.length(observations) |> expect.to_equal(15)
+
+  // Fluid accepts this captured slash escape. Issue #45 rejects it.
+  handle.resolve_path(
+    parse("{\"type\":\"__fluid_handle__\",\"url\":\"/A%2FB/caf%C3%A9\"}"),
+    "/B",
+  )
+  |> expect.to_equal(Error(handle.InvalidHandle("invalid path component")))
+  let handles = exclude_captured_escape(handles, captured_case)
+  let observations = exclude_captured_escape(observations, captured_observation)
+  let supported_input =
+    VObject(
+      list.map(input, fn(entry) {
+        case entry.0 {
+          "handleCases" -> #(entry.0, VArray(handles))
+          _ -> entry
+        }
+      }),
+    )
+    |> json_ot.to_json
+  let supported_expected =
+    VObject(
+      list.map(expected, fn(entry) {
+        case entry.0 {
+          "observations" -> #(entry.0, VArray(observations))
+          _ -> entry
+        }
+      }),
+    )
+    |> json_ot.to_json
+  let assert Ok(actual) = container_fixture.run(supported_input)
+  fixtures.first_difference(actual, supported_expected)
+  |> expect.to_equal(Ok(Nil))
+}
+
+fn exclude_captured_escape(
+  values: List(JsonValue),
+  captured: JsonValue,
+) -> List(JsonValue) {
+  let is_escape = fn(value) {
+    case value {
+      VObject(entries) -> list.key_find(entries, "id") == Ok(VString("escaped"))
+      _ -> False
+    }
+  }
+  list.filter(values, is_escape) |> expect.to_equal([captured])
+  list.filter(values, fn(value) { !is_escape(value) })
+}
+
+pub fn shared_tree_container_handle_keeps_valid_escaped_bytes_test() -> Nil {
+  let marker =
+    parse("{\"type\":\"__fluid_handle__\",\"url\":\"/A%20B/caf%C3%A9%2B%25\"}")
+  handle.resolve_path(marker, "/B")
+  |> expect.to_equal(Ok("/A%20B/caf%C3%A9%2B%25"))
+  handle.routed_address(marker, "/B")
+  |> expect.to_equal(Ok("A%20B/caf%C3%A9%2B%25"))
 }
 
 pub fn shared_tree_container_fixture_rejects_wrong_bootstrap_types_test() -> Nil {
