@@ -4957,11 +4957,19 @@ pub fn load_version(
 /// operation from the current core. The client sequence number of that
 /// operation thus stays above the number of every edit that arrived during the
 /// asynchronous upload.
+/// Flush deferred attachments before reserving the proposal sequence number.
 fn finish_summarize(
   cell: Cell(State),
   tree_sha: String,
   attempt_id: Int,
 ) -> Nil {
+  let state = cell_get(cell)
+  case state.phase, state.channel, state.pending_summary {
+    Ready(core, None), Some(_), Some(pending)
+      if pending.attempt_id == attempt_id && core.client_id == pending.client_id
+    -> flush_outbound(cell)
+    _, _, _ -> Nil
+  }
   let state = cell_get(cell)
   case state.phase, state.channel, state.pending_summary {
     Ready(core, None), Some(channel), Some(pending)
