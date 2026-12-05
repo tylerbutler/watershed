@@ -19,6 +19,7 @@ import test_support/expect
 
 import signet/types as token
 import spillway/message
+import spillway/sequencing
 import spillway/summary
 import spillway/types
 
@@ -1926,6 +1927,89 @@ pub fn handle_set_emits_recursive_attach_post_order_test() -> Nil {
   ])
   runtime_core.has_channel(core, "watershed/child") |> expect.to_be_true()
   runtime_core.has_channel(core, "watershed/grand") |> expect.to_be_true()
+}
+
+pub fn issue27_coalescing_keeps_client_sequence_reservations_test() -> Nil {
+  list.each([False, True], fn(reserve_summary) {
+    let core = bootstrap(initial_messages: [], checkpoint: 1)
+    let core =
+      runtime_core.create_detached(core, "watershed/child", channel.InitMap)
+      |> expect.to_be_ok
+    let assert Ok(#(core, _, attachments)) =
+      runtime_core.set(
+        core,
+        "watershed/root",
+        "child",
+        handle.encode_handle("watershed/child"),
+      )
+    let #(core, _, edit) = root_set(core, "after", json.int(7))
+    let #(core, proposal) = case reserve_summary {
+      False -> #(core, None)
+      True -> {
+        let #(core, proposal) =
+          runtime_core.build_summarize(
+            core,
+            handle: "tree",
+            message: "summary",
+            reference_sequence_number: 1,
+          )
+        #(core, Some(proposal))
+      }
+    }
+    let reserved = core.next_client_sequence_number
+    let assert Ok(#(core, [grouped])) =
+      runtime_core.coalesce_outbound_operations(
+        core,
+        list.append(attachments, [edit]),
+      )
+    core.next_client_sequence_number |> expect.to_equal(reserved)
+    let server =
+      sequencing.client_join(sequencing.from_checkpoint(1, 0), our_client_id, 1)
+    let assignment =
+      sequencing.assign_sequence_number(
+        server,
+        our_client_id,
+        grouped.client_sequence_number,
+        grouped.reference_sequence_number,
+      )
+      |> expect.to_be_ok
+    let #(core, _) =
+      apply(core, echo_outbound(our_client_id, grouped, assignment.assigned_sn))
+    core.in_flight |> expect.to_equal([])
+    root_get(core, "after") |> expect.to_equal(Ok(json.int(7)))
+    let #(core, server) = case proposal {
+      None -> #(core, assignment.state)
+      Some(proposal) -> {
+        let published =
+          sequencing.assign_sequence_number(
+            assignment.state,
+            our_client_id,
+            proposal.client_sequence_number,
+            proposal.reference_sequence_number,
+          )
+          |> expect.to_be_ok
+        let #(core, _) =
+          apply(
+            core,
+            echo_outbound(our_client_id, proposal, published.assigned_sn),
+          )
+        #(core, published.state)
+      }
+    }
+    let #(core, _, next) = root_set(core, "next", json.int(8))
+    next.client_sequence_number |> expect.to_equal(reserved)
+    let accepted =
+      sequencing.assign_sequence_number(
+        server,
+        our_client_id,
+        next.client_sequence_number,
+        next.reference_sequence_number,
+      )
+      |> expect.to_be_ok
+    let #(core, _) =
+      apply(core, echo_outbound(our_client_id, next, accepted.assigned_sn))
+    root_get(core, "next") |> expect.to_equal(Ok(json.int(8)))
+  })
 }
 
 pub fn issue45_attach_discovers_nested_false_pending_handle_test() -> Nil {

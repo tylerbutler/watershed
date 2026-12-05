@@ -2591,6 +2591,24 @@ pub fn queued_attachment_and_transaction_share_exact_submission_test() {
   runtime_beam.is_synced(actor) |> expect.to_equal(True)
   runtime_beam.tree_read(actor, "A/_C", ["title"])
   |> expect.to_equal(Ok(Some(tree_types.StringValue("transaction"))))
+  let next_edit = process.new_subject()
+  process.send(
+    actor,
+    runtime_beam.TreeEdit(
+      "A/_C",
+      tree_types.DocumentCheckout,
+      tree_types.SetField(["title"], tree_types.StringValue("after-group")),
+      next_edit,
+    ),
+  )
+  process.receive(next_edit, 1000) |> expect.to_equal(Ok(Ok(Nil)))
+  let next = process.receive(submissions, 1000) |> expect.to_be_ok()
+  next.client_sequence_number |> expect.to_equal(4)
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([sequenced_submission(next, "reader", 2)]),
+  )
+  runtime_beam.is_synced(actor) |> expect.to_equal(True)
   process.send(actor, runtime_beam.Shutdown)
 }
 
@@ -3093,7 +3111,7 @@ pub fn queued_attachment_splits_before_peer_reference_change_test() {
   let first = process.receive(submissions, 1000) |> expect.to_be_ok()
   let second = process.receive(submissions, 1000) |> expect.to_be_ok()
   [first.client_sequence_number, second.client_sequence_number]
-  |> expect.to_equal([1, 2])
+  |> expect.to_equal([1, 3])
   [first.reference_sequence_number, second.reference_sequence_number]
   |> expect.to_equal([0, 1])
   process.sleep(10)

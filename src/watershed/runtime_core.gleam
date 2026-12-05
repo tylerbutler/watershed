@@ -8329,6 +8329,8 @@ fn pending_tree_batch_item(
   }
 }
 
+/// Group pending operations without releasing client sequence reservations.
+/// Summary proposals reserve numbers without adding in-flight entries.
 pub fn coalesce_outbound_operations(
   core: Core,
   outbound: List(wire.OutboundOperation),
@@ -8440,25 +8442,15 @@ fn coalesce_selected_outbound(
       pending,
     )
   Ok(
-    #(
-      Core(
-        ..core,
-        next_client_sequence_number: case suffix {
-          [] -> first.client_sequence_number + 1
-          [_, ..] -> core.next_client_sequence_number
-        },
-        in_flight: list.append(prefix, [combined, ..suffix]),
+    #(Core(..core, in_flight: list.append(prefix, [combined, ..suffix])), [
+      wire.OutboundOperation(
+        first.client_sequence_number,
+        first.reference_sequence_number,
+        first.operation_type,
+        contents,
+        metadata,
       ),
-      [
-        wire.OutboundOperation(
-          first.client_sequence_number,
-          first.reference_sequence_number,
-          first.operation_type,
-          contents,
-          metadata,
-        ),
-      ],
-    ),
+    ]),
   )
 }
 

@@ -524,6 +524,11 @@ historical snapshot without changing the live document.
 This `load_version` result is a snapshot inspection projection, not a complete
 restoration object; ordinary connections load the full published hierarchy.
 
+On JavaScript, you can edit while a summary uploads. The runtime sends deferred
+channel attachments before submitting the summary proposal, then reserves its
+client sequence number from the live state. Coalescing queued operations keeps
+those reservations, so the next edit cannot reuse the proposal's number.
+
 A checkpoint captures confirmed channel state and membership at the blob's
 own sequence number. A later client loads it and replays subsequent messages,
 including those sequenced during upload. Pending local edits are not in the
