@@ -49,6 +49,23 @@ exception = ">= 2.1.0 and < 3.0.0"
 # version bumps, and tagging. Members are auto-discovered from git — every
 # directory with a `gleam.toml` — so there is no `members` list to keep in sync.
 [tools.trellis]
+
+[tools.trellis.changelog]
+# Pre-1.0 breaking changes advance the minor version. Restore Breaking and
+# Removed to major when adopting 1.0; Trellis 1.0 has no version-aware policy.
+kinds = [
+    { label = "Initial Release", bump = "major" },
+    { label = "Breaking", bump = "minor" },
+    { label = "Removed", bump = "minor" },
+    { label = "Added", bump = "minor" },
+    { label = "Changed", bump = "minor" },
+    { label = "Deprecated", bump = "minor" },
+    { label = "Fixed", bump = "patch" },
+    { label = "Performance", bump = "patch" },
+    { label = "Security", bump = "patch" },
+    { label = "Dependencies", bump = "patch" },
+]
+
 [tools.trellis.exclude]
 # Compile-fail fixtures are built only by `just _test-compile-fail`, which
 # checks that they fail with the expected type errors.
