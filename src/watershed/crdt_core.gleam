@@ -62,6 +62,8 @@ import watershed/p2p.{type P2pError}
 import watershed/sha256
 import watershed/wire
 
+const max_safe_counter = 9_007_199_254_740_991
+
 /// Everything that a replica needs to agree with its peers about the document
 /// that it is in. `replica` is the CRDT authorship identity, and a collision
 /// between two of them is very unlikely. `session` separates two connections of
@@ -390,16 +392,24 @@ pub fn encode(
 
 // --- local transitions ----------------------------------------------------
 
-/// Register a new channel under an address that comes from the identity of
-/// this replica, and thus cannot collide. Then announce that channel.
+/// Register and announce a new channel under this replica's next address.
+/// Reject an occupied address or an exhausted counter without changing state.
 pub fn create_channel(
   document: Document,
   init: ChannelInit,
 ) -> Result(#(Document, Outcome), P2pError) {
   use init <- result.try(p2p.validate_create(init))
   use _ <- result.try(check_capacity(document))
-  let counter = document.counter + 1
+  use counter <- result.try(next_counter(document))
   let address = crdt_wire.channel_address(document.config.replica, counter)
+  use _ <- result.try(case dict.has_key(document.registry, address) {
+    False -> Ok(Nil)
+    True ->
+      Error(rejected(
+        document.config.replica,
+        "channel address " <> address <> " is already registered",
+      ))
+  })
   let descriptor =
     ChannelDescriptor(
       address: address,
@@ -435,11 +445,11 @@ pub fn edit(
 ) -> Result(#(Document, Outcome), P2pError) {
   use descriptor <- result.try(descriptor(document, address))
   use state <- result.try(channel_state(document, address))
+  use counter <- result.try(next_counter(document))
   case channel.apply_p2p_local(state, edit) {
     Error(error) ->
       Error(rejected(document.config.replica, channel_error_detail(error)))
     Ok(#(state, events, operation)) -> {
-      let counter = document.counter + 1
       let id = MessageId(document.config.replica, counter)
       let document =
         Document(
@@ -1214,6 +1224,8 @@ fn ordered_by_member(value: JsonValue, name: String) -> JsonValue {
 /// size, the room, the protocol, the compatibility, and the root, before it
 /// touches one channel. The merge is a join, so the local channels and the
 /// local edits all stay.
+/// Restore the local allocation counter from validated authored addresses.
+/// Keep a higher local counter. Foreign addresses do not advance it.
 pub fn import_snapshot(
   document: Document,
   raw: String,
@@ -1251,7 +1263,30 @@ pub fn import_snapshot(
       crdt_wire.decode_channel_entry(entry, from, document.config.limits)
     }),
   )
-  merge_entries(document, from, entries)
+  use #(document, outcome) <- result.try(merge_entries(document, from, entries))
+  use counter <- result.try(
+    list.try_fold(
+      dict.values(document.registry),
+      document.counter,
+      fn(counter, descriptor) {
+        case descriptor.created_by == from {
+          False -> Ok(counter)
+          True ->
+            case string.split(descriptor.address, ":") {
+              [_, raw] ->
+                int.parse(raw)
+                |> result.map(fn(sequence) { int.max(counter, sequence) })
+                |> result.replace_error(rejected(
+                  from,
+                  "invalid channel counter",
+                ))
+              _ -> Error(rejected(from, "invalid authored channel address"))
+            }
+        }
+      },
+    ),
+  )
+  Ok(#(Document(..document, counter: counter), outcome))
 }
 
 type CanonicalSnapshot {
@@ -1277,6 +1312,17 @@ fn canonical_decoder() -> Decoder(CanonicalSnapshot) {
 }
 
 // --- helpers --------------------------------------------------------------
+
+fn next_counter(document: Document) -> Result(Int, P2pError) {
+  case document.counter >= 0 && document.counter < max_safe_counter {
+    True -> Ok(document.counter + 1)
+    False ->
+      Error(rejected(
+        document.config.replica,
+        "local author counter is exhausted",
+      ))
+  }
+}
 
 fn entries(document: Document) -> Result(List(ChannelEntry), P2pError) {
   descriptors(document)

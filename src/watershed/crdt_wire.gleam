@@ -49,6 +49,8 @@ pub const protocol_version = 1
 /// `Config` value, and never from a peer, so no replica owns the root.
 pub const root_address = "root"
 
+const max_safe_counter = 9_007_199_254_740_991
+
 const type_hello = "hello"
 
 const type_channel = "channel"
@@ -177,6 +179,7 @@ pub fn channel_address(replica: String, counter: Int) -> String {
 
 /// The replica that created a channel, read from the address of that channel.
 /// The root address gives `""`, because no replica creates the root.
+/// Other addresses require a positive counter that is exact on both targets.
 pub fn address_creator(address: String) -> Result(String, Nil) {
   case address == root_address {
     True -> Ok("")
@@ -203,7 +206,8 @@ fn positive_counter(raw: String) -> Bool {
   case int.parse(raw) {
     // `int.to_string` round-trip rejects "+1", "01", and " 1", so one
     // logical channel can never be named by two different addresses.
-    Ok(value) -> value > 0 && int.to_string(value) == raw
+    Ok(value) ->
+      value > 0 && value <= max_safe_counter && int.to_string(value) == raw
     Error(_) -> False
   }
 }

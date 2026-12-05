@@ -1624,6 +1624,260 @@ pub fn importing_the_same_snapshot_twice_changes_nothing_test() -> Nil {
   Nil
 }
 
+pub fn channel_allocation_import_restores_author_and_preserves_existing_channels_test() -> Nil {
+  let assert Ok(#(source, _)) =
+    crdt_core.create_channel(document("peer-a"), channel.InitGSet)
+  let assert Ok(#(source, _)) =
+    crdt_core.edit(source, "peer-a:1", channel.GSetAddEdit("fig"))
+  let assert Ok(#(source, _)) =
+    crdt_core.create_channel(source, channel.InitOrSet)
+  let assert Ok(#(source, _)) =
+    crdt_core.edit(source, "peer-a:3", channel.OrSetAddEdit("kiwi"))
+  let old_descriptors = crdt_core.descriptors(source)
+  let assert Ok(#(loaded, _)) =
+    crdt_core.import_snapshot(
+      document("peer-a"),
+      checked.value(crdt_core.canonical_json(source)),
+    )
+  let assert Ok(#(loaded, first)) =
+    crdt_core.create_channel(loaded, channel.InitOrSet)
+  let assert Ok(#(loaded, second)) =
+    crdt_core.create_channel(loaded, channel.InitGSet)
+
+  g_set_values(loaded, "peer-a:1") |> expect.to_equal(["fig"])
+  or_set_values(loaded, "peer-a:3") |> expect.to_equal(["kiwi"])
+  list.each(old_descriptors, fn(descriptor) {
+    crdt_core.descriptor(loaded, descriptor.address)
+    |> expect.to_equal(Ok(descriptor))
+  })
+  list.map(first.created, fn(descriptor) { descriptor.address })
+  |> expect.to_equal(["peer-a:4"])
+  list.map(second.created, fn(descriptor) { descriptor.address })
+  |> expect.to_equal(["peer-a:5"])
+  crdt_core.channel_count(loaded) |> expect.to_equal(5)
+}
+
+pub fn channel_allocation_repeated_import_preserves_a_higher_local_counter_test() -> Nil {
+  let assert Ok(#(source, _)) =
+    crdt_core.create_channel(document("peer-a"), channel.InitGSet)
+  let exported = checked.value(crdt_core.canonical_json(source))
+  let assert Ok(#(loaded, _)) =
+    crdt_core.import_snapshot(document("peer-a"), exported)
+  let assert Ok(#(loaded, _)) =
+    crdt_core.create_channel(loaded, channel.InitOrSet)
+  let assert Ok(#(loaded, _)) =
+    crdt_core.edit(loaded, root(), channel.GSetAddEdit("local"))
+  let before = checked.value(crdt_core.canonical_json(loaded))
+  let assert Ok(#(once, first)) = crdt_core.import_snapshot(loaded, exported)
+  let assert Ok(#(twice, second)) = crdt_core.import_snapshot(once, exported)
+  checked.value(crdt_core.canonical_json(once)) |> expect.to_equal(before)
+  checked.value(crdt_core.canonical_json(twice)) |> expect.to_equal(before)
+  first |> expect.to_equal(crdt_core.empty_outcome())
+  second |> expect.to_equal(crdt_core.empty_outcome())
+
+  let assert Ok(#(next, outcome)) =
+    crdt_core.create_channel(twice, channel.InitGSet)
+  list.map(outcome.created, fn(descriptor) { descriptor.address })
+  |> expect.to_equal(["peer-a:4"])
+  crdt_core.channel_type(next, "peer-a:2")
+  |> expect.to_equal(Ok(channel.OrSetChannel))
+  g_set_values(next, root()) |> expect.to_equal(["local"])
+}
+
+fn channel_allocation_entry(
+  address: String,
+  creator: String,
+) -> crdt_wire.ChannelEntry {
+  let assert Ok(#(source, _)) =
+    crdt_core.edit(
+      document("snapshot-source"),
+      root(),
+      channel.GSetAddEdit("kept"),
+    )
+  let assert [entry] = state_entries(source)
+  crdt_wire.ChannelEntry(
+    crdt_wire.ChannelDescriptor(address, channel.GSetChannel, creator),
+    entry.snapshot,
+  )
+}
+
+fn channel_allocation_snapshot(
+  entries: List(crdt_wire.ChannelEntry),
+) -> String {
+  json.object([
+    #("v", json.int(1)),
+    #("room", json.string(room)),
+    #("compatibility", json.string(compatibility)),
+    #("root", json.string("g-set")),
+    #(
+      "channels",
+      json.preprocessed_array(
+        list.append(state_entries(document("snapshot-source")), entries)
+        |> list.map(fn(entry) {
+          checked.value(crdt_wire.encode_channel_entry(entry))
+        }),
+      ),
+    ),
+  ])
+  |> json.to_string
+}
+
+pub fn channel_allocation_import_uses_numeric_maximum_of_sparse_author_addresses_test() -> Nil {
+  let raw =
+    channel_allocation_snapshot([
+      channel_allocation_entry("peer-a:9", "peer-a"),
+      channel_allocation_entry("peer-a:41", "peer-a"),
+      channel_allocation_entry("peer-a:7", "peer-a"),
+    ])
+  let assert Ok(#(loaded, _)) =
+    crdt_core.import_snapshot(document("peer-a"), raw)
+  let assert Ok(#(loaded, first)) =
+    crdt_core.create_channel(loaded, channel.InitGSet)
+  let assert Ok(#(loaded, second)) =
+    crdt_core.create_channel(loaded, channel.InitOrSet)
+  list.map(first.created, fn(descriptor) { descriptor.address })
+  |> expect.to_equal(["peer-a:42"])
+  list.map(second.created, fn(descriptor) { descriptor.address })
+  |> expect.to_equal(["peer-a:43"])
+  list.each(["peer-a:9", "peer-a:41", "peer-a:7"], fn(address) {
+    g_set_values(loaded, address) |> expect.to_equal(["kept"])
+    crdt_core.descriptor(loaded, address)
+    |> expect.to_equal(
+      Ok(crdt_wire.ChannelDescriptor(address, channel.GSetChannel, "peer-a")),
+    )
+  })
+}
+
+pub fn channel_allocation_import_does_not_use_foreign_author_counters_test() -> Nil {
+  let entries = [
+    channel_allocation_entry("peer-ab:9007199254740991", "peer-ab"),
+    channel_allocation_entry("peer-b:41", "peer-b"),
+  ]
+  let assert Ok(#(loaded, _)) =
+    crdt_core.import_snapshot(
+      document("peer-a"),
+      channel_allocation_snapshot(entries),
+    )
+  let assert Ok(#(loaded, outcome)) =
+    crdt_core.create_channel(loaded, channel.InitOrSet)
+  list.map(outcome.created, fn(descriptor) { descriptor.address })
+  |> expect.to_equal(["peer-a:1"])
+  list.each(entries, fn(entry) {
+    g_set_values(loaded, entry.descriptor.address) |> expect.to_equal(["kept"])
+    crdt_core.descriptor(loaded, entry.descriptor.address)
+    |> expect.to_equal(Ok(entry.descriptor))
+  })
+}
+
+pub fn channel_allocation_create_rejects_an_occupied_address_atomically_test() -> Nil {
+  let entry = channel_allocation_entry("peer-a:1", "peer-a")
+  let local = merge_into(document("peer-a"), document("peer-b"), [entry])
+  let before = checked.value(crdt_core.canonical_json(local))
+  list.each([channel.InitGSet, channel.InitOrSet], fn(init) {
+    let assert Error(p2p.InvalidEnvelope("peer-a", detail)) =
+      crdt_core.create_channel(local, init)
+    detail |> expect.to_not_equal("")
+    checked.value(crdt_core.canonical_json(local)) |> expect.to_equal(before)
+    crdt_core.descriptor(local, "peer-a:1")
+    |> expect.to_equal(Ok(entry.descriptor))
+    g_set_values(local, "peer-a:1") |> expect.to_equal(["kept"])
+  })
+}
+
+pub fn channel_allocation_last_safe_address_succeeds_then_allocation_is_exhausted_test() -> Nil {
+  let entry = channel_allocation_entry("peer-a:9007199254740990", "peer-a")
+  let assert Ok(#(loaded, _)) =
+    crdt_core.import_snapshot(
+      document("peer-a"),
+      channel_allocation_snapshot([entry]),
+    )
+  let assert Ok(#(loaded, outcome)) =
+    crdt_core.create_channel(loaded, channel.InitOrSet)
+  list.map(outcome.created, fn(descriptor) { descriptor.address })
+  |> expect.to_equal(["peer-a:9007199254740991"])
+  let before = checked.value(crdt_core.canonical_json(loaded))
+  let assert Error(p2p.InvalidEnvelope("peer-a", detail)) =
+    crdt_core.create_channel(loaded, channel.InitGSet)
+  detail |> expect.to_not_equal("")
+  crdt_core.create_channel(loaded, channel.InitGSet)
+  |> expect.to_equal(Error(p2p.InvalidEnvelope("peer-a", detail)))
+  checked.value(crdt_core.canonical_json(loaded)) |> expect.to_equal(before)
+  g_set_values(loaded, entry.descriptor.address) |> expect.to_equal(["kept"])
+  crdt_core.channel_type(loaded, "peer-a:9007199254740991")
+  |> expect.to_equal(Ok(channel.OrSetChannel))
+}
+
+pub fn channel_allocation_last_safe_message_id_exhausts_the_shared_counter_test() -> Nil {
+  let entry = channel_allocation_entry("peer-a:9007199254740990", "peer-a")
+  let assert Ok(#(loaded, _)) =
+    crdt_core.import_snapshot(
+      document("peer-a"),
+      channel_allocation_snapshot([entry]),
+    )
+  let assert Ok(#(loaded, outcome)) =
+    crdt_core.edit(loaded, root(), channel.GSetAddEdit("last"))
+  let assert [crdt_wire.Delta(id, _, _, _)] = outcome.broadcast
+  id
+  |> expect.to_equal(crdt_wire.MessageId("peer-a", 9_007_199_254_740_991))
+  let before = checked.value(crdt_core.canonical_json(loaded))
+  let assert Error(p2p.InvalidEnvelope("peer-a", create_detail)) =
+    crdt_core.create_channel(loaded, channel.InitOrSet)
+  let assert Error(p2p.InvalidEnvelope("peer-a", edit_detail)) =
+    crdt_core.edit(loaded, root(), channel.GSetAddEdit("not applied"))
+  create_detail |> expect.to_not_equal("")
+  edit_detail |> expect.to_not_equal("")
+  checked.value(crdt_core.canonical_json(loaded)) |> expect.to_equal(before)
+  g_set_values(loaded, root()) |> expect.to_equal(["last"])
+}
+
+pub fn channel_allocation_import_at_maximum_is_exhausted_without_overwrite_test() -> Nil {
+  let entry = channel_allocation_entry("peer-a:9007199254740991", "peer-a")
+  let assert Ok(#(loaded, _)) =
+    crdt_core.import_snapshot(
+      document("peer-a"),
+      channel_allocation_snapshot([entry]),
+    )
+  let before = checked.value(crdt_core.canonical_json(loaded))
+  let assert Error(p2p.InvalidEnvelope("peer-a", detail)) =
+    crdt_core.create_channel(loaded, channel.InitOrSet)
+  detail |> expect.to_not_equal("")
+  checked.value(crdt_core.canonical_json(loaded)) |> expect.to_equal(before)
+  g_set_values(loaded, entry.descriptor.address) |> expect.to_equal(["kept"])
+  crdt_core.descriptor(loaded, entry.descriptor.address)
+  |> expect.to_equal(Ok(entry.descriptor))
+}
+
+pub fn channel_allocation_import_rejects_unsafe_or_invalid_addresses_atomically_test() -> Nil {
+  let assert Ok(#(local, _)) =
+    crdt_core.create_channel(document("peer-a"), channel.InitGSet)
+  let before = checked.value(crdt_core.canonical_json(local))
+  let invalid = [
+    channel_allocation_entry("peer-a:9007199254740992", "peer-a"),
+    channel_allocation_entry("peer-a:9007199254740993", "peer-a"),
+    channel_allocation_entry("peer-b:9007199254740992", "peer-b"),
+    channel_allocation_entry("peer-a:0", "peer-a"),
+    channel_allocation_entry("peer-a:-1", "peer-a"),
+    channel_allocation_entry("peer-a:01", "peer-a"),
+    channel_allocation_entry("peer-a:+1", "peer-a"),
+    channel_allocation_entry("peer-a:41", "peer-b"),
+  ]
+  list.each(invalid, fn(entry) {
+    let raw =
+      channel_allocation_snapshot([
+        channel_allocation_entry("peer-a:99", "peer-a"),
+        entry,
+      ])
+    let assert Error(p2p.InvalidEnvelope(_, detail)) =
+      crdt_core.import_snapshot(local, raw)
+    detail |> expect.to_not_equal("")
+    checked.value(crdt_core.canonical_json(local)) |> expect.to_equal(before)
+    let assert Ok(#(_, outcome)) =
+      crdt_core.create_channel(local, channel.InitOrSet)
+    list.map(outcome.created, fn(descriptor) { descriptor.address })
+    |> expect.to_equal(["peer-a:2"])
+  })
+}
+
 /// A grow-only counter keys its counts by replica, and it also remembers which
 /// replica the local peer is. That local marker is private, so the digest must
 /// leave it out. Two peers that hold the same counts must agree, even though
