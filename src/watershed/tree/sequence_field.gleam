@@ -816,33 +816,29 @@ fn delta_mark(
 ) {
   let input_empty = mark.cell_id != None
   let output_empty = output_cells_empty(mark)
-  case input_empty, output_empty, mark.effect {
-    False, False, _ ->
+  case input_empty, output_empty, mark.effect, mark.cell_id {
+    False, False, _, _ ->
       Ok(#(
         [forest.Mark(mark.count, None, None, fields), ..local],
         global,
         renames,
       ))
-    True, True, AttachAndDetach(MoveIn(_, _), MoveOut(_, _, _)) ->
+    True, True, AttachAndDetach(MoveIn(_, _), MoveOut(_, _, _)), _ ->
       check(mark.child == None, "paired move rename cannot contain a child")
       |> result.map(fn(_) { #(local, global, renames) })
-    True, True, AttachAndDetach(attach, detach) -> {
-      // ponytail: Check-then-assert. input_empty tests mark.cell_id, then this
-      // line asserts Some. Match mark.cell_id in the case head and remove the
-      // assert.
-      let assert Some(input_id) = mark.cell_id
+    True, True, AttachAndDetach(attach, detach), Some(input_id) -> {
       let output_id = detached_id(detach)
       let old_id = case attach {
         MoveIn(id, endpoint) -> option.unwrap(endpoint, id)
         Insert(_) -> input_id
       }
-      let renames = case input_id == output_id {
+      let renames = case old_id == output_id {
         True -> renames
         False -> [forest.Rename(old_id, output_id, mark.count), ..renames]
       }
       Ok(#(local, global, renames))
     }
-    _, _, Attach(MoveIn(id, endpoint)) -> {
+    _, _, Attach(MoveIn(id, endpoint)), _ -> {
       Ok(#(
         [
           forest.Mark(mark.count, Some(option.unwrap(endpoint, id)), None, []),
@@ -852,7 +848,7 @@ fn delta_mark(
         renames,
       ))
     }
-    _, _, Attach(Insert(_)) -> {
+    _, _, Attach(Insert(_)), _ -> {
       // ponytail: Check-then-assert. input_empty tests mark.cell_id, then this
       // line asserts Some. Match mark.cell_id in the case head and remove the
       // assert.
@@ -863,7 +859,7 @@ fn delta_mark(
         renames,
       ))
     }
-    False, True, Detach(detach) ->
+    False, True, Detach(detach), _ ->
       Ok(#(
         [
           forest.Mark(mark.count, None, Some(detached_id(detach)), fields),
@@ -872,7 +868,7 @@ fn delta_mark(
         global,
         renames,
       ))
-    True, True, Detach(Remove(_, _)) -> {
+    True, True, Detach(Remove(_, _)), _ -> {
       // ponytail: Check-then-assert. input_empty tests mark.cell_id, then this
       // line asserts Some. Match mark.cell_id in the case head and remove the
       // assert.
@@ -890,17 +886,17 @@ fn delta_mark(
       }
       Ok(#(local, global, renames))
     }
-    True, True, Detach(MoveOut(id, _, _)) -> {
+    True, True, Detach(MoveOut(id, _, _)), _ -> {
       // ponytail: Check-then-assert. input_empty tests mark.cell_id, then this
       // line asserts Some. Match mark.cell_id in the case head and remove the
       // assert.
       let assert Some(old_id) = mark.cell_id
       Ok(#(local, global, [forest.Rename(old_id, id, mark.count), ..renames]))
     }
-    _, _, Noop | _, _, Rename(_) -> Ok(#(local, global, renames))
-    True, False, Detach(_) ->
+    _, _, Noop, _ | _, _, Rename(_), _ -> Ok(#(local, global, renames))
+    True, False, Detach(_), _ ->
       Error(CorruptData("sequence field", "invalid detach state"))
-    _, _, AttachAndDetach(_, _) ->
+    _, _, AttachAndDetach(_, _), _ ->
       Error(CorruptData("sequence field", "invalid attach-and-detach state"))
   }
 }
