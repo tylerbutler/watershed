@@ -554,6 +554,24 @@ pub fn typed_rich_text_ot_field_set_resolve_and_ensure_test() -> Nil {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(erlang)
+pub fn text_crdt_snapshot_beam_read_keeps_original_identity_test() -> Nil {
+  let rig = start("text-snapshot-beam")
+  let document = connect(rig, "writer")
+  sluice.settle(rig)
+  let assert Ok(text) = watershed_beam.create_text_crdt(document)
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text, 0, "aaa")
+  let assert Ok(snapshot) = watershed_beam.text_crdt_snapshot(text)
+  let assert Ok(Nil) = watershed_beam.text_crdt_insert(text, 0, "X")
+  let assert Ok(anchor) =
+    text_crdt_kernel.snapshot_anchor_at(snapshot, 1, watershed_beam.bias_after)
+
+  text_crdt_kernel.snapshot_value(snapshot) |> expect.to_equal("aaa")
+  watershed_beam.text_crdt_resolve_anchor(text, anchor)
+  |> expect.to_equal(Ok(2))
+  watershed_beam.text_crdt_value(text) |> expect.to_equal("Xaaa")
+}
+
+@target(erlang)
 pub fn text_crdt_converges_test() -> Nil {
   let sluice = start("shared-text")
   let document_a = connect(sluice, "user-a")

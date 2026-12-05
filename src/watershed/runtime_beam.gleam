@@ -1048,6 +1048,10 @@ pub type Msg {
   /// `0` when the address does not exist, and when it does not name a text
   /// channel.
   GetTextLength(address: String, reply: Subject(Int))
+  GetTextSnapshot(
+    address: String,
+    reply: Subject(Result(text_crdt_kernel.TextCrdtSnapshot, String)),
+  )
   /// The graphemes in `[start, end)` of the optimistic string of the text
   /// channel. The reply is an error string when the range `start..end` is
   /// invalid, when the address does not exist, and when the address does not
@@ -3216,6 +3220,7 @@ fn reject_closing_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     | GetSequenceLength(_, _)
     | GetTextValue(_, _)
     | GetTextLength(_, _)
+    | GetTextSnapshot(_, _)
     | GetTextSubstring(_, _, _, _)
     | TextCrdtResolveAnchor(_, _, _)
     | TwoPSetContains(_, _, _)
@@ -5362,6 +5367,17 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       process.send(
         reply,
         read(state, 0, runtime_core.text_crdt_length(_, address)),
+      )
+      actor.continue(state)
+    }
+    GetTextSnapshot(address, reply) -> {
+      process.send(
+        reply,
+        read(
+          state,
+          Error("text_crdt_snapshot requires a ready document connection"),
+          runtime_core.text_crdt_snapshot(_, address),
+        ),
       )
       actor.continue(state)
     }

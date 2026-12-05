@@ -368,8 +368,22 @@ fn append_view(model: Model) -> Element(Msg) {
 }
 
 fn error_view(model: Model) -> Element(Msg) {
-  html.p([attribute.class("error"), attribute.attribute("role", "alert")], [
-    html.text(option.unwrap(error(model), "")),
+  let rejected = case model.editor {
+    Some(editor) -> textarea.rejected_value(editor)
+    None -> None
+  }
+  html.div([attribute.class("error"), attribute.attribute("role", "alert")], [
+    html.p([], [html.text(option.unwrap(error(model), ""))]),
+    case rejected {
+      None -> element.none()
+      Some(value) ->
+        html.div([], [
+          html.p([], [
+            html.text("Unapplied input. Copy this text to recover it."),
+          ]),
+          html.pre([], [html.text(value)]),
+        ])
+    },
   ])
 }
 

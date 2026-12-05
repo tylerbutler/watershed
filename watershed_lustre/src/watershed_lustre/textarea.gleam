@@ -5,10 +5,10 @@
 //// value back as one replace-the-document operation, and that operation
 //// overwrites every concurrent remote keystroke.
 ////
-//// The correct method is to diff against the current optimistic value of the
-//// channel, and to send the one minimal operation that the keystroke implies.
-//// That operation addresses the text in grapheme clusters, and not in the
-//// UTF-16 offsets that the browser reports.
+//// The component compares the input with the browser baseline, not the live
+//// channel. It uses the prior selection and `beforeinput` metadata to identify
+//// the edit. Content anchors translate its boundaries into the current
+//// channel. All edit indices count grapheme clusters, not UTF-16 code units.
 ////
 //// The runtime can then refuse a stale index, when a peer edits the text
 //// between the render and the keystroke. Every write thus needs its `Result`
@@ -130,10 +130,22 @@
 //// a selection does the same thing. That is the reason that the component
 //// tracks the selection, and not its old text.
 ////
-//// Version 1 has one limitation, and this documentation states it. A browser
-//// that reports a stale value at `compositionend` commits part of the
-//// composition. The next `input` event diffs the remainder, so the document
-//// still catches up. The mature collaborative editors make the same trade.
+//// The component retains the browser baseline after the composition commits.
+//// A later input can contain more composed text, or another keystroke, before
+//// the browser receives the remote text. The component translates only that
+//// local edit. An equal-value echo does not apply the composition again.
+////
+//// `beforeinput` confirms the value and selection that the browser edits.
+//// Without it, the component uses the last browser selection and the caret
+//// after input. If none of these identify the edit, a string-only diff is the
+//// fallback only while the baseline equals the live text. A stale baseline
+//// with an unidentified edit is refused. Identical repeated text cannot
+//// identify which elements changed. Hosts must forward the native events to
+//// retain that information.
+////
+//// An unknown browser baseline or unresolved edit anchor refuses the edit.
+//// [`error`](#error) reports the reason, and
+//// [`rejected_value`](#rejected_value) retains the browser text for recovery.
 ////
 //// ## Shared cursors
 ////
@@ -174,6 +186,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 
 import lustre/attribute.{type Attribute}
 import lustre/effect.{type Effect}
@@ -246,6 +259,7 @@ const unknown_caret = -1
 type Backend(channel) {
   Backend(
     snapshot: fn(channel) -> Result(#(String, Int), String),
+    capture: fn(channel) -> Result(text_crdt_kernel.TextCrdtSnapshot, String),
     insert: fn(channel, Int, String) -> Result(Nil, String),
     delete_range: fn(channel, Int, Int) -> Result(Nil, String),
     replace_range: fn(channel, Int, Int, String) -> Result(Nil, String),
@@ -269,17 +283,8 @@ pub opaque type Editor(channel) {
     /// the view renders the frozen value of that session and not `value`, and
     /// the component does not change the input of the user.
     composing: Option(Composition),
-    /// The value that the element held at the last commit of a composition.
-    ///
-    /// The browsers disagree about the order of the `input` event and the
-    /// `compositionend` event. A browser that fires `input` after
-    /// `compositionend` reports this same value a moment later. To diff that
-    /// value again would apply the composition again. If a peer edited the text
-    /// during the session, it would also remove the work of that peer, because
-    /// the channel moved on and the browser has not painted the element yet. To
-    /// suppress exactly one echo is safe, because any real keystroke produces a
-    /// different value.
-    committed: Option(String),
+    browser: Option(Browser),
+    rejected_value: Option(String),
     error: Option(String),
     subscription: Option(SubscriptionToken),
     /// The peer cursors to draw, with their measured geometry.
@@ -348,17 +353,20 @@ type Composition {
     /// the session. The component also reads the final value against this
     /// value, to recover the composed text.
     frozen: String,
-    /// The graphemes of `frozen` that the session composes over. Those
-    /// graphemes are the selection at the moment that the session opened, and
-    /// the IME replaces all of them. An ordinary caret is the collapsed
-    /// case.
-    region: #(Int, Int),
-    /// The same region, but bound to content. The commit can thus account for a
-    /// remote edit from the session, and that includes an edit *inside* the
-    /// region, which moves the two ends by different amounts. The value is
-    /// `Error(Nil)` when the runtime cannot name those positions. The session
-    /// then still runs, and it has no correction.
-    span: Result(#(TextCrdtAnchor, TextCrdtAnchor), Nil),
+    /// The browser baseline can create anchors at both ends of the edit.
+    /// Remote edits can move the two ends by different amounts.
+    browser: Browser,
+  )
+}
+
+/// Browser coordinates stay bound to immutable content until an event confirms
+/// a new rendered value. Only the boundaries of an actual edit need anchors.
+type Browser {
+  Browser(
+    text: String,
+    anchor_at: fn(Int, Bias) -> Result(TextCrdtAnchor, Nil),
+    region: Option(#(Int, Int)),
+    input_type: String,
   )
 }
 
@@ -392,8 +400,22 @@ pub opaque type Msg {
   /// The user typed. The message carries the whole new value of the textarea,
   /// and the caret position after that input, in UTF-16 code units.
   UserInput(value: String, selection_start: Int, selection_end: Int)
+  BeforeInput(
+    value: String,
+    selection_start: Int,
+    selection_end: Int,
+    input_type: String,
+    is_composing: Bool,
+  )
+  InputEvent(
+    value: String,
+    selection_start: Int,
+    selection_end: Int,
+    is_composing: Option(Bool),
+  )
   /// The user moved the caret, or changed the selection, and made no edit.
   UserSelect(selection_start: Int, selection_end: Int)
+  BrowserSelected(value: String, selection_start: Int, selection_end: Int)
   /// An IME session opened. The message carries the value of the element and
   /// the caret position, as they were before the browser inserted any
   /// provisional text.
@@ -414,11 +436,16 @@ pub opaque type Msg {
 /// measurements.
 pub fn mutates_document(msg: Msg) -> Bool {
   case msg {
-    UserInput(..) | CompositionStarted(..) | CompositionEnded(..) -> True
+    UserInput(..)
+    | InputEvent(..)
+    | BeforeInput(..)
+    | CompositionStarted(..)
+    | CompositionEnded(..) -> True
     KernelEvent(_)
     | ClassicSubscribed(_, _)
     | P2pSubscribed(_)
     | UserSelect(..)
+    | BrowserSelected(..)
     | Measured(_) -> False
   }
 }
@@ -468,13 +495,18 @@ fn init_with(
         length: 0,
         selection: None,
         composing: None,
-        committed: None,
+        browser: None,
+        rejected_value: None,
         error: None,
         subscription: None,
         peers: [],
       ),
     )
 
+  let model = case browser_snapshot(model) {
+    Ok(browser) -> Model(..model, browser: Some(browser))
+    Error(reason) -> Model(..model, error: Some(reason))
+  }
   #(model, subscribe(instance))
 }
 
@@ -515,50 +547,102 @@ pub fn update(
     // measure/paint loop terminates.
     Measured(response) -> #(place(model, response), effect.none())
 
+    BeforeInput(
+      value:,
+      selection_start:,
+      selection_end:,
+      input_type:,
+      is_composing:,
+    ) ->
+      case model.composing {
+        Some(_) -> #(model, effect.none())
+        None -> {
+          let model =
+            remember_browser(
+              model,
+              value,
+              selection_start,
+              selection_end,
+              input_type,
+            )
+          case is_composing {
+            True ->
+              update(
+                model,
+                CompositionStarted(value:, selection_start:, selection_end:),
+              )
+            False -> #(model, effect.none())
+          }
+        }
+      }
+
+    InputEvent(value:, selection_start:, selection_end:, is_composing:) ->
+      case model.composing, is_composing {
+        Some(_), Some(False) ->
+          update(
+            model,
+            CompositionEnded(value:, selection_start:, selection_end:),
+          )
+        None, Some(True) ->
+          case model.browser {
+            Some(browser) -> #(
+              Model(
+                ..model,
+                composing: Some(Composition(frozen: browser.text, browser:)),
+              ),
+              effect.none(),
+            )
+            None -> #(
+              Model(
+                ..model,
+                error: Some("The composition has no known browser baseline"),
+                rejected_value: Some(value),
+              ),
+              effect.none(),
+            )
+          }
+        _, _ ->
+          update(model, UserInput(value:, selection_start:, selection_end:))
+      }
+
+    BrowserSelected(value:, selection_start:, selection_end:) ->
+      case model.composing {
+        Some(_) -> #(model, effect.none())
+        None ->
+          update(
+            remember_browser(model, value, selection_start, selection_end, ""),
+            UserSelect(selection_start:, selection_end:),
+          )
+      }
+
     // The textarea handed over its whole new value.
     UserInput(value:, selection_start:, selection_end:) ->
-      case model.composing, model.committed {
+      case model.composing {
         // Provisional IME text, not an edit. The session owns the element until
         // it commits, and every intermediate it produces is superseded by the
         // next one.
-        Some(_), Some(_) | Some(_), None -> #(model, effect.none())
-
-        // The echo of a commit this component already applied — see `committed`.
-        // Diffing it would re-apply the composition against a channel that has
-        // moved on, undoing any remote edit made during the session.
-        None, Some(committed) if committed == value -> #(
-          Model(..model, committed: None),
-          effect.none(),
-        )
-        // Diff against the channel's current optimistic string and send exactly
-        // one minimal operation.
-        None, Some(_) | None, None -> {
-          let model = Model(..model, committed: None)
-          let edit = grapheme_diff.diff(old: current(model), new: value)
-          let result = apply(model, edit)
-
-          // Snapshot *after* applying: on success this is the text the user
-          // just typed, and on a rejected index it snaps the textarea back to
-          // the truth the runtime kept. Either way the local kernel event that
-          // follows re-snapshots to the same string, so that write is a
-          // no-operation.
-          let model = record(snapshot(model), result, edit)
-
-          // Re-anchor against the string the *browser* holds, which is the one
-          // the reported offsets index into. It is the snapshot too, unless the
-          // operation was rejected — the one case where the two disagree.
-          let model =
-            locate(anchor(model, value, selection_start, selection_end))
-
-          case model.value == value {
-            // Accepted: the browser already placed the caret and is rendering
-            // the same string the model is. Nothing to restore — but the text
-            // grew or shrank, so the peers need re-measuring against it.
-            True -> #(model, measure(model))
-            // Rejected: the view is about to snap back to the runtime's text,
-            // so the caret needs placing in it.
-            False -> #(model, effect.batch([restore(model), measure(model)]))
+        Some(_) -> #(model, effect.none())
+        None -> {
+          let edit = case model.browser {
+            Some(browser) ->
+              infer_input(
+                model,
+                browser,
+                value,
+                grapheme_diff.from_input(
+                  old: browser.text,
+                  new: value,
+                  selection: browser.region,
+                  caret: case selection_start < 0 {
+                    True -> unknown_caret
+                    False -> grapheme_offset.from_utf16(value, selection_start)
+                  },
+                  input_type: browser.input_type,
+                ),
+              )
+            None -> Error("The browser value has no known baseline")
           }
+          finish_input(model, value, selection_start, selection_end, edit)
         }
       }
 
@@ -568,10 +652,18 @@ pub fn update(
         // provisional text; those offsets index a string the document has never
         // seen, so anchoring from them would put the caret nowhere real.
         Some(_) -> #(model, effect.none())
-        None -> #(
-          anchor(model, model.value, selection_start, selection_end),
-          effect.none(),
-        )
+        None -> {
+          let model = case model.browser {
+            Some(browser) -> {
+              let region =
+                browser_region(browser.text, selection_start, selection_end)
+              Model(..model, browser: Some(Browser(..browser, region:)))
+              |> select_browser(selection_start, selection_end)
+            }
+            None -> anchor(model, model.value, selection_start, selection_end)
+          }
+          #(model, effect.none())
+        }
       }
 
     // An IME session opened. Freeze what the view renders at the value the
@@ -579,29 +671,23 @@ pub fn update(
     // anchor the region being composed over so their effect can still be
     // accounted for at commit time.
     CompositionStarted(value:, selection_start:, selection_end:) -> {
-      // What the IME replaces is the *selection*, not the caret — so that is
-      // what the commit has to address, and a caret is simply the collapsed
-      // case of it. Anchoring only one end would leave the far end of a
-      // composed-over range addressed in stale coordinates.
-      let head = reported(model, value, selection_start)
-      let tail = case selection_end < 0 {
-        True -> head
-        False -> reported(model, value, selection_end)
+      case model.composing {
+        Some(_) -> #(model, effect.none())
+        None -> {
+          let model =
+            remember_browser(model, value, selection_start, selection_end, "")
+          case model.browser {
+            None -> #(model, effect.none())
+            Some(browser) -> #(
+              Model(
+                ..model,
+                composing: Some(Composition(frozen: value, browser:)),
+              ),
+              effect.none(),
+            )
+          }
+        }
       }
-      let region = #(int.min(head, tail), int.max(head, tail))
-
-      #(
-        Model(
-          ..model,
-          composing: Some(Composition(
-            frozen: value,
-            region:,
-            span: anchors(model, region.0, region.1),
-          )),
-          committed: None,
-        ),
-        effect.none(),
-      )
     }
 
     // The session committed. What the user composed is whatever now sits in
@@ -616,124 +702,258 @@ pub fn update(
           update(model, UserInput(value:, selection_start:, selection_end:))
 
         Some(composition) -> {
-          // Read once, before the operation lands: applying the composition can
-          // move or delete the very graphemes the span is anchored to, so a
-          // second reading afterwards would answer a different question.
-          let #(start, end) = site(model, composition)
-          let shift = start - composition.region.0
-          let edit = commit(composition, value, start, end, shift)
-          let result = apply(model, edit)
-
-          // Unfreeze: from here the view renders the channel again.
-          let model =
-            Model(..model, composing: None, committed: Some(value))
-            |> snapshot
-            |> record(result, edit)
-
-          // The reported offsets index `value`, which predates any remote edit
-          // that landed during the session, so they need carrying by however
-          // far the region's head moved — right for a caret sitting at or
-          // inside the composed text, which is where an IME leaves it. When
-          // the element reports nothing, fall back to resolving the anchors,
-          // which are already in the right coordinates.
-          let model = case selection_start < 0 || selection_end < 0 {
-            True -> resolve(model)
-            False ->
-              pin(
-                model,
-                grapheme_offset.from_utf16(value, selection_start) + shift,
-                grapheme_offset.from_utf16(value, selection_end) + shift,
-              )
-          }
-
-          // The rendered value just went from frozen to live, so the vdom is
-          // about to write the element and reset its caret to the end.
-          let model = locate(model)
-          #(model, effect.batch([restore(model), measure(model)]))
+          update(
+            Model(..model, composing: None, browser: Some(composition.browser)),
+            UserInput(value:, selection_start:, selection_end:),
+          )
         }
       }
   }
 }
 
-/// The current position of the composed-over region, in graphemes.
-///
-/// The session opened over a region of a string, and the peers can have edited
-/// that string several times after that. The function thus reads both ends of
-/// the region from the anchors. It does not assume that the two ends moved
-/// together. That is the purpose of an anchored span: an insert inside the
-/// region moves its tail and not its head, and one offset cannot report that.
-///
-/// Every fallback keeps the width of the region, because the user chose that
-/// width. Only the position is in question. If the function can name neither
-/// end, the region stays at the position where the user typed it. That result
-/// is correct whenever no peer edited the text before it, and it converges in
-/// every case.
-fn site(model: Editor(channel), composition: Composition) -> #(Int, Int) {
-  let #(origin_start, origin_end) = composition.region
-  let width = origin_end - origin_start
-
-  case composition.span {
-    Error(Nil) -> composition.region
-    Ok(#(head, tail)) ->
-      case
-        model.backend.resolve_anchor(model.channel, head),
-        model.backend.resolve_anchor(model.channel, tail)
-      {
-        // An interior edit is exactly the case where these two disagree by
-        // something other than the same amount.
-        Ok(start), Ok(end) -> #(start, int.max(start, end))
-        // One end names content this replica cannot place — rare, since an
-        // anchor on *deleted* content still resolves to the gap it left. Hang
-        // the region off the end that survived.
-        Ok(start), Error(Nil) -> #(start, start + width)
-        Error(Nil), Ok(end) -> #(int.max(0, end - width), end)
-        Error(Nil), Error(Nil) -> composition.region
+fn infer_input(
+  model: Editor(channel),
+  browser: Browser,
+  value: String,
+  identified: Result(Edit, Nil),
+) -> Result(Edit, String) {
+  case identified {
+    Ok(edit) -> Ok(edit)
+    Error(Nil) ->
+      case model.backend.snapshot(model.channel) {
+        Ok(#(live, _)) if live == browser.text ->
+          Ok(grapheme_diff.diff(old: browser.text, new: value))
+        Ok(_) ->
+          Error(
+            "The input metadata cannot identify an edit in the stale browser value",
+          )
+        Error(reason) -> Error(reason)
       }
   }
 }
 
-/// The one operation that applies everything that the user composed.
-///
-/// The two halves of the session answer separate questions, and this function
-/// keeps them separate. The final value of the element says *what the user
-/// typed*. The resolved span says *where that text goes and what it replaces*.
-///
-/// The function recovers the typed text against a known region, and it does not
-/// diff for that text. The extent of the region thus comes from the anchors. A
-/// diff would derive an extent again in the stale coordinates of the frozen
-/// string, and a caller can re-address such an extent only when the whole
-/// region moved as one block.
-fn commit(
-  composition: Composition,
+fn browser_snapshot(model: Editor(channel)) -> Result(Browser, String) {
+  use snapshot <- result.try(model.backend.capture(model.channel))
+  Ok(Browser(
+    text: text_crdt_kernel.snapshot_value(snapshot),
+    anchor_at: fn(index, bias) {
+      text_crdt_kernel.snapshot_anchor_at(snapshot, index, bias)
+      |> result.replace_error(Nil)
+    },
+    region: None,
+    input_type: "",
+  ))
+}
+
+fn browser_region(text: String, start: Int, end: Int) -> Option(#(Int, Int)) {
+  case start < 0 || end < 0 {
+    True -> None
+    False -> {
+      let a = grapheme_offset.from_utf16(text, start)
+      let b = grapheme_offset.from_utf16(text, end)
+      Some(#(int.min(a, b), int.max(a, b)))
+    }
+  }
+}
+
+fn remember_browser(
+  model: Editor(channel),
+  text: String,
+  start: Int,
+  end: Int,
+  input_type: String,
+) -> Editor(channel) {
+  let browser = case browser_snapshot(model) {
+    Ok(browser) if browser.text == text -> Some(browser)
+    _ ->
+      case model.browser {
+        Some(browser) if browser.text == text -> Some(browser)
+        _ -> None
+      }
+  }
+  let browser =
+    option.map(browser, fn(browser) {
+      Browser(..browser, region: browser_region(text, start, end), input_type:)
+    })
+  Model(..model, browser:)
+}
+
+fn boundary(
+  model: Editor(channel),
+  browser: Browser,
+  index: Int,
+  before: Bool,
+) -> Result(Int, String) {
+  let bias = case before {
+    True -> watershed.bias_before
+    False -> watershed.bias_after
+  }
+  use anchor <- result.try(
+    browser.anchor_at(index, bias)
+    |> result.map_error(fn(_) { "The browser edit has no content anchor" }),
+  )
+  model.backend.resolve_anchor(model.channel, anchor)
+  |> result.map_error(fn(_) { "The browser edit anchor cannot be resolved" })
+}
+
+fn translate(
+  model: Editor(channel),
+  browser: Browser,
+  edit: Edit,
+) -> Result(Edit, String) {
+  case edit {
+    grapheme_diff.NoChange -> Ok(edit)
+    grapheme_diff.Insert(index, value) -> {
+      use index <- result.try(boundary(model, browser, index, False))
+      Ok(grapheme_diff.Insert(index, value))
+    }
+    grapheme_diff.Delete(start, end) -> {
+      use start <- result.try(boundary(model, browser, start, True))
+      use end <- result.try(boundary(model, browser, end, False))
+      Ok(grapheme_diff.splice(start:, end: int.max(start, end), value: ""))
+    }
+    grapheme_diff.Replace(start, end, value) -> {
+      use start <- result.try(boundary(model, browser, start, True))
+      use end <- result.try(boundary(model, browser, end, False))
+      Ok(grapheme_diff.splice(start:, end: int.max(start, end), value:))
+    }
+  }
+}
+
+fn extent(edit: Edit) -> #(Int, Int, String) {
+  case edit {
+    grapheme_diff.NoChange -> #(0, 0, "")
+    grapheme_diff.Insert(index, value) -> #(index, index, value)
+    grapheme_diff.Delete(start, end) -> #(start, end, "")
+    grapheme_diff.Replace(start, end, value) -> #(start, end, value)
+  }
+}
+
+/// Read old positions outside the edit and new positions inside it. The
+/// captured views share persistent state; they do not create an anchor per
+/// character. A confirmed live browser value releases the older views.
+fn advance_browser(
+  model: Editor(channel),
+  browser: Browser,
+  text: String,
+  local: Edit,
+  translated: Edit,
+) -> Result(Browser, String) {
+  case local {
+    grapheme_diff.NoChange -> Ok(browser)
+    _ -> {
+      let #(start, end, inserted) = extent(local)
+      let #(site, _, _) = extent(translated)
+      let count = string.length(inserted)
+      use live <- result.try(browser_snapshot(model))
+      case live.text == text {
+        True -> Ok(live)
+        False -> {
+          let old_anchor = browser.anchor_at
+          let live_anchor = live.anchor_at
+          Ok(Browser(
+            text:,
+            anchor_at: fn(index, bias) {
+              case index < start, index <= start + count {
+                True, _ -> old_anchor(index, bias)
+                False, True -> live_anchor(site + index - start, bias)
+                False, False -> old_anchor(index - count + end - start, bias)
+              }
+            },
+            region: None,
+            input_type: "",
+          ))
+        }
+      }
+    }
+  }
+}
+
+fn select_browser(
+  model: Editor(channel),
+  start: Int,
+  end: Int,
+) -> Editor(channel) {
+  case model.browser {
+    None -> resolve(model)
+    Some(browser) ->
+      case browser_region(browser.text, start, end) {
+        None -> resolve(model)
+        Some(#(start, end)) ->
+          case
+            boundary(model, browser, start, start != end),
+            boundary(model, browser, end, False)
+          {
+            Ok(start), Ok(end) -> pin(model, start, int.max(start, end))
+            _, _ -> resolve(model)
+          }
+      }
+  }
+}
+
+fn finish_input(
+  model: Editor(channel),
   value: String,
   start: Int,
   end: Int,
-  shift: Int,
-) -> Edit {
-  case value == composition.frozen {
-    // An abandoned session — escaped, or committed to nothing. Replacing the
-    // region with its own text would be a no-operation on this replica and a
-    // deletion of anything a peer put inside it meanwhile.
-    True -> grapheme_diff.NoChange
-    False ->
-      case
-        grapheme_diff.replacement(
-          old: composition.frozen,
-          new: value,
-          region: composition.region,
-        )
-      {
-        Ok(composed) -> grapheme_diff.splice(start:, end:, value: composed)
-        // The element changed outside the region too, so the session is not
-        // describable as "this region became that text" — a browser reporting
-        // a stale value at `compositionstart`, say. Fall back to inferring the
-        // edit and carrying it by however far the region's head moved, which
-        // is right for everything except the interior case this span exists to
-        // fix.
-        Error(Nil) ->
-          grapheme_diff.diff(old: composition.frozen, new: value)
-          |> grapheme_diff.shift(by: shift)
+  local: Result(Edit, String),
+) -> #(Editor(channel), Effect(Msg)) {
+  let attempted =
+    result.try(local, fn(edit) {
+      case model.browser {
+        Some(browser) -> {
+          use translated <- result.try(translate(model, browser, edit))
+          use _ <- result.try(apply(model, translated))
+          Ok(#(browser, edit, translated))
+        }
+        None -> Error("The browser value has no known baseline")
       }
+    })
+  let model = snapshot(model)
+  let model = case attempted {
+    Ok(#(browser, local, translated)) -> {
+      case advance_browser(model, browser, value, local, translated) {
+        Ok(browser) -> {
+          let browser =
+            Browser(
+              ..browser,
+              region: browser_region(value, start, end),
+              input_type: "",
+            )
+          Model(
+            ..model,
+            browser: Some(browser),
+            error: None,
+            rejected_value: None,
+          )
+          |> select_browser(start, end)
+        }
+        Error(reason) ->
+          Model(
+            ..model,
+            browser: None,
+            error: Some(reason),
+            rejected_value: Some(value),
+          )
+      }
+    }
+    Error(reason) -> {
+      let action = case local {
+        Ok(edit) -> verb(edit)
+        Error(_) -> "input"
+      }
+      Model(
+        ..model,
+        error: Some(action <> " failed: " <> reason),
+        rejected_value: Some(value),
+      )
+      |> resolve
+    }
+  }
+  let model = locate(model)
+  case model.value == value {
+    True -> #(model, measure(model))
+    False -> #(model, effect.batch([restore(model), measure(model)]))
   }
 }
 
@@ -787,6 +1007,7 @@ pub fn view(
     list.append(attributes, [
       attribute.attribute(instance_attribute, model.instance),
       event.on("input", input_decoder()),
+      event.on("beforeinput", before_input_decoder()),
       // Caret-only moves. `selectionchange` on the element would be one
       // listener instead of four, but its bubbling behaviour is inconsistent
       // enough across browsers that this set is the conservative choice: it
@@ -991,6 +1212,12 @@ pub fn error(model: Editor(channel)) -> Option(String) {
   model.error
 }
 
+/// The browser value of the last rejected input, for recovery. A successful
+/// input clears it. Read [`error`](#error) for the reason the edit was refused.
+pub fn rejected_value(model: Editor(channel)) -> Option(String) {
+  model.rejected_value
+}
+
 /// The current selection of the user, as a half-open grapheme range. The result
 /// is `None` before that user places a caret, and after a remote edit deletes
 /// the content that both ends were anchored to. A collapsed caret is a range
@@ -1132,7 +1359,43 @@ pub fn stop(model: Model) -> Nil {
 // ── Event decoding ───────────────────────────────────────────────────────────
 
 fn input_decoder() -> Decoder(Msg) {
-  value_decoder(UserInput)
+  use value <- decode.subfield(["target", "value"], decode.string)
+  use selection_start <- decode.then(caret("selectionStart"))
+  use selection_end <- decode.then(caret("selectionEnd"))
+  use is_composing <- decode.then(decode.optionally_at(
+    ["isComposing"],
+    None,
+    decode.map(decode.bool, Some),
+  ))
+  decode.success(InputEvent(
+    value:,
+    selection_start:,
+    selection_end:,
+    is_composing:,
+  ))
+}
+
+fn before_input_decoder() -> Decoder(Msg) {
+  use value <- decode.subfield(["target", "value"], decode.string)
+  use selection_start <- decode.then(caret("selectionStart"))
+  use selection_end <- decode.then(caret("selectionEnd"))
+  use input_type <- decode.then(decode.optionally_at(
+    ["inputType"],
+    "",
+    decode.string,
+  ))
+  use is_composing <- decode.then(decode.optionally_at(
+    ["isComposing"],
+    False,
+    decode.bool,
+  ))
+  decode.success(BeforeInput(
+    value:,
+    selection_start:,
+    selection_end:,
+    input_type:,
+    is_composing:,
+  ))
 }
 
 /// The whole value of the element, with the caret position after that event.
@@ -1147,10 +1410,7 @@ fn value_decoder(to_msg: fn(String, Int, Int) -> Msg) -> Decoder(Msg) {
 }
 
 fn select_decoder() -> Decoder(Msg) {
-  use selection_start <- decode.then(caret("selectionStart"))
-  use selection_end <- decode.then(caret("selectionEnd"))
-
-  decode.success(UserSelect(selection_start:, selection_end:))
+  value_decoder(BrowserSelected)
 }
 
 /// One edge of the selection of the element, in UTF-16 code units.
@@ -1274,17 +1534,6 @@ fn anchors(
   }
 }
 
-/// A UTF-16 offset that an element reported, as a grapheme index into the
-/// current document. `text` is the string that those offsets index into, and it
-/// is not always the string that the model holds.
-fn reported(model: Editor(channel), text: String, offset: Int) -> Int {
-  int.clamp(
-    grapheme_offset.from_utf16(text, int.max(offset, 0)),
-    min: 0,
-    max: model.length,
-  )
-}
-
 // ── Peer cursor measurement ──────────────────────────────────────────────────
 
 /// Ask the mirror for the position of the range of each peer. The function runs
@@ -1396,6 +1645,7 @@ fn sequenced_backend() -> Backend(TextCrdt) {
         watershed.text_crdt_length(channel),
       ))
     },
+    capture: watershed.text_crdt_snapshot,
     insert: fn(channel, index, value) {
       watershed.text_crdt_insert(channel, index, value)
     },
@@ -1419,6 +1669,10 @@ fn sequenced_backend() -> Backend(TextCrdt) {
 fn crdt_backend() -> Backend(Handle(schema.TextCrdtChannel)) {
   Backend(
     snapshot: crdt_snapshot,
+    capture: fn(channel) {
+      crdt_js.text_crdt_snapshot(channel)
+      |> result.map_error(crdt_js.describe_error)
+    },
     insert: fn(channel, index, value) {
       case crdt_js.text_crdt_insert(channel, index:, value:) {
         Ok(Nil) -> Ok(Nil)
@@ -1480,34 +1734,11 @@ fn apply(model: Editor(channel), edit: Edit) -> Result(Nil, String) {
   }
 }
 
-/// The current optimistic string. If a read of the backend failed, the result is
-/// the last correct snapshot.
-fn current(model: Editor(channel)) -> String {
-  case model.backend.snapshot(model.channel) {
-    Ok(#(value, _)) -> value
-    Error(_) -> model.value
-  }
-}
-
 /// Read the optimistic state of the channel into the model again.
 fn snapshot(model: Editor(channel)) -> Editor(channel) {
   case model.backend.snapshot(model.channel) {
     Ok(#(value, length)) -> Model(..model, value:, length:)
     Error(_) -> model
-  }
-}
-
-/// Put the result of an edit into the model. The function clears the message on
-/// a success, and it keeps the message of the runtime on a failure.
-fn record(
-  model: Editor(channel),
-  result: Result(Nil, String),
-  edit: Edit,
-) -> Editor(channel) {
-  case result {
-    Ok(Nil) -> Model(..model, error: None)
-    Error(reason) ->
-      Model(..model, error: Some(verb(edit) <> " failed: " <> reason))
   }
 }
 

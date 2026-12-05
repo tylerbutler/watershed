@@ -60,7 +60,7 @@
 //// | event      | `detail`                                  | when                                    |
 //// | ---------- | ----------------------------------------- | --------------------------------------- |
 //// | `"change"` | `{ value: string, length: number }`       | the text moved — locally or remotely    |
-//// | `"error"`  | `{ message: string \| null }`             | an edit was rejected; `null` clears it  |
+//// | `"error"`  | `{ message: string \| null, rejectedValue: string \| null }` | an edit was rejected; `null` clears it |
 //// | `"cursor"` | [`cursor_to_json`](./textarea.html#cursor_to_json) shape, or `null` | this user's selection moved |
 ////
 //// `length` counts grapheme clusters, and not code units. The `"cursor"`
@@ -328,13 +328,20 @@ fn emitted(
     False -> changed(after)
   }
 
-  let errored = case textarea.error(after) == textarea.error(before) {
+  let errored = case
+    #(textarea.error(after), textarea.rejected_value(after))
+    == #(textarea.error(before), textarea.rejected_value(before))
+  {
     True -> effect.none()
     False ->
       event.emit(
         "error",
         json.object([
           #("message", json.nullable(textarea.error(after), json.string)),
+          #(
+            "rejectedValue",
+            json.nullable(textarea.rejected_value(after), json.string),
+          ),
         ]),
       )
   }

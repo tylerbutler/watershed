@@ -4372,6 +4372,22 @@ pub fn text_crdt_length(
 }
 
 @target(javascript)
+/// Capture the immutable optimistic text for later anchor creation.
+/// Use `text_crdt_kernel.snapshot_value` and `snapshot_anchor_at` to read it.
+pub fn text_crdt_snapshot(
+  handle: Handle(schema.TextCrdtChannel),
+) -> Result(text_crdt_kernel.TextCrdtSnapshot, P2pError) {
+  read(handle, channel.TextCrdtChannel, fn(state) {
+    case state {
+      channel.TextCrdtState(kernel) -> Ok(text_crdt_kernel.snapshot(kernel))
+      _ ->
+        Error(p2p.InvalidEnvelope(address(handle), "expected TextCrdt state"))
+    }
+  })
+  |> result.flatten
+}
+
+@target(javascript)
 /// Create a stable anchor at the gap before the optimistic grapheme at `index`.
 /// `bias_before` and `bias_after` set the bias. The result is a typed error when
 /// the index is out of bounds.

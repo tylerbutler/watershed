@@ -3209,6 +3209,19 @@ pub fn text_crdt_length(text: TextCrdt) -> Int {
 }
 
 @target(erlang)
+/// Capture the immutable optimistic text for later anchor creation.
+/// Use `text_crdt_kernel.snapshot_value` and `snapshot_anchor_at` to read it.
+pub fn text_crdt_snapshot(
+  text: TextCrdt,
+) -> Result(text_crdt_kernel.TextCrdtSnapshot, String) {
+  process.call(
+    text.runtime,
+    waiting: call_timeout_milliseconds,
+    sending: fn(reply) { runtime_beam.GetTextSnapshot(text.address, reply) },
+  )
+}
+
+@target(erlang)
 /// The graphemes in `[start, end)` of the optimistic string of the text. The
 /// result is an error string when the range `start..end` is invalid.
 pub fn text_crdt_substring(

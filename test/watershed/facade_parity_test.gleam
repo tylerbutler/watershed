@@ -239,6 +239,7 @@ fn kinds() -> List(Kind) {
         "text_crdt_replace_range",
         "text_crdt_value",
         "text_crdt_length",
+        "text_crdt_snapshot",
         "text_crdt_substring",
         "text_crdt_anchor_at",
         "text_crdt_resolve_anchor",

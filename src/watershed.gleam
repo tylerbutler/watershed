@@ -2697,6 +2697,15 @@ pub fn text_crdt_substring(
 }
 
 @target(javascript)
+/// Capture the immutable optimistic text for later anchor creation.
+/// Use `text_crdt_kernel.snapshot_value` and `snapshot_anchor_at` to read it.
+pub fn text_crdt_snapshot(
+  text: TextCrdt,
+) -> Result(text_crdt_kernel.TextCrdtSnapshot, String) {
+  runtime.text_crdt_snapshot(text.runtime, text.address)
+}
+
+@target(javascript)
 /// Create a stable anchor at the gap before the optimistic grapheme at `index`.
 /// `bias_before` and `bias_after` set the bias. The result is an error string
 /// when the index is out of bounds.
