@@ -1996,20 +1996,30 @@ pub fn shared_tree_runtime_route_identity_test() -> Nil {
   |> expect.to_equal(Ok("A/root"))
   fluid_container.route_key(fluid_container.Route("B", "root"))
   |> expect.to_equal(Ok("B/root"))
-  let route = fluid_container.Route("A/B", "root+value%")
+  let route = fluid_container.Route("A B", "root+value%")
   fluid_container.route_key(route)
-  |> expect.to_equal(Ok("A%2FB/root%2Bvalue%25"))
-  fluid_container.route_from_path("/A%2fB/root%2Bvalue%25")
+  |> expect.to_equal(Ok("A%20B/root%2Bvalue%25"))
+  fluid_container.route_from_path("/A%20B/root%2bvalue%25")
   |> expect.to_equal(Ok(route))
 }
 
 pub fn shared_tree_runtime_route_refuses_invalid_paths_test() -> Nil {
   list.each(
-    ["root", "/root", "/A/root/child", "/A/..", "/A/%2f", "/A/%", "//A/root"],
+    [
+      "root", "/root", "/A/root/child", "/A/..", "/A/%2f", "/A/%", "//A/root",
+      "/A%2fB/root", "/A/a%2Fb", "/A/%3A", "/A/a%3ab",
+    ],
     fn(path) { fluid_container.route_from_path(path) |> expect.to_be_error() },
   )
   fluid_container.route_key(fluid_container.Route("", "root"))
   |> expect.to_be_error()
+  [fluid_container.Route("A/B", "root"), fluid_container.Route("A", "a:b")]
+  |> list.each(fn(route) {
+    fluid_container.route_key(route)
+    |> expect.to_equal(
+      Error(fluid_container.InvalidRoute("route", "invalid path component")),
+    )
+  })
   Nil
 }
 

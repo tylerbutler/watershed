@@ -1,8 +1,11 @@
 import gleam/json
 import gleam/list
+import gleam/string
 import test_support/expect
 
+import watershed/channel
 import watershed/handle
+import watershed/map_kernel
 
 pub fn encode_handle_matches_corpus_marker_test() -> Nil {
   // The exact serialized form the TS oracle emits for a handle (see the
@@ -20,16 +23,12 @@ pub fn encode_parse_handle_test() -> Nil {
   }
 }
 
-pub fn parse_handle_rejects_multi_segment_test() -> Nil {
-  let multi =
-    json.object([
-      #("type", json.string(handle.fluid_handle_type)),
-      #("url", json.string("/a/b")),
-    ])
-  case handle.parse_handle(multi) {
-    Ok(_) -> panic as "expected multi-segment url to be rejected"
-    Error(_) -> Nil
-  }
+pub fn issue45_parse_handle_round_trips_routed_addresses_test() -> Nil {
+  ["child-a", "watershed/root", "A/nested/child", "A/space%20and%23hash"]
+  |> list.each(fn(address) {
+    handle.parse_handle(handle.encode_handle(address))
+    |> expect.to_equal(Ok(address))
+  })
 }
 
 pub fn parse_handle_rejects_extra_keys_test() -> Nil {
@@ -60,19 +59,46 @@ pub fn collect_handle_addresses_nested_and_dedup_test() -> Nil {
   list.any(addrs, fn(x) { x == "b" }) |> expect.to_be_true()
 }
 
-pub fn collect_handle_addresses_ignores_multi_segment_test() -> Nil {
-  let multi =
+pub fn issue45_collect_handle_addresses_keeps_nested_routes_test() -> Nil {
+  let value =
     json.object([
+      #("direct", handle.encode_handle("watershed/root")),
       #(
-        "h",
-        json.object([
-          #("type", json.string(handle.fluid_handle_type)),
-          #("url", json.string("/a/b")),
-        ]),
+        "nested",
+        json.array(
+          [
+            handle.encode_handle("watershed/root"),
+            json.object([#("child", handle.encode_handle("A/nested/child"))]),
+            handle.encode_handle("child-a"),
+          ],
+          fn(value) { value },
+        ),
       ),
     ])
-  let addrs = handle.collect_handle_addresses(multi)
-  list.length(addrs) |> expect.to_equal(0)
+  handle.collect_handle_addresses(value)
+  |> list.sort(string.compare)
+  |> expect.to_equal(["A/nested/child", "child-a", "watershed/root"])
+}
+
+pub fn issue45_channel_discovers_routed_attach_dependencies_test() -> Nil {
+  let state =
+    channel.MapState(
+      map_kernel.from_sequenced([
+        #(
+          "nested",
+          json.array(
+            [
+              handle.encode_handle("watershed/child"),
+              handle.encode_handle("watershed/child"),
+            ],
+            fn(value) { value },
+          ),
+        ),
+      ]),
+    )
+  channel.handle_addresses(state) |> expect.to_equal(["watershed/child"])
+  channel.routed_handle_addresses(state, "/watershed")
+  |> expect.to_equal(Ok(["watershed/child"]))
 }
 
 pub fn shared_tree_container_handle_keeps_datastore_identity_test() -> Nil {
@@ -114,14 +140,100 @@ pub fn shared_tree_container_handle_resolves_from_root_test() -> Nil {
   handle.resolve_path(marker, "/") |> expect.to_equal(Ok("/A/_C"))
 }
 
-pub fn shared_tree_container_handle_preserves_escaped_components_test() -> Nil {
+pub fn issue45_handle_preserves_legitimate_escaped_components_test() -> Nil {
   let marker =
     json.object([
       #("type", json.string("__fluid_handle__")),
-      #("url", json.string("/A%2FB/caf%C3%A9")),
+      #("url", json.string("/A%20B/caf%C3%A9%23%3F%25%2B")),
     ])
   handle.resolve_path(marker, "/context")
-  |> expect.to_equal(Ok("/A%2FB/caf%C3%A9"))
+  |> expect.to_equal(Ok("/A%20B/caf%C3%A9%23%3F%25%2B"))
+  handle.parse_handle(marker)
+  |> expect.to_equal(Ok("A%20B/caf%C3%A9%23%3F%25%2B"))
+  handle.collect_handle_addresses(marker)
+  |> expect.to_equal(["A%20B/caf%C3%A9%23%3F%25%2B"])
+}
+
+pub fn issue45_handle_accepts_false_payload_pending_test() -> Nil {
+  let marker =
+    json.object([
+      #("type", json.string(handle.fluid_handle_type)),
+      #("url", json.string("/watershed/root")),
+      #("payloadPending", json.bool(False)),
+    ])
+  handle.resolve_path(marker, "/other")
+  |> expect.to_equal(Ok("/watershed/root"))
+  handle.parse_handle(marker) |> expect.to_equal(Ok("watershed/root"))
+  handle.collect_handle_addresses(marker) |> expect.to_equal(["watershed/root"])
+  handle.collect_routed_addresses(marker, "/other")
+  |> expect.to_equal(Ok(["watershed/root"]))
+}
+
+pub fn issue45_handle_rejects_malformed_payload_pending_test() -> Nil {
+  [
+    json.null(),
+    json.string("false"),
+    json.int(0),
+    json.array([], fn(value) { value }),
+    json.object([]),
+  ]
+  |> list.each(fn(pending) {
+    let marker =
+      json.object([
+        #("type", json.string(handle.fluid_handle_type)),
+        #("url", json.string("/watershed/root")),
+        #("payloadPending", pending),
+      ])
+    handle.resolve_path(marker, "/other")
+    |> expect.to_equal(Error(handle.InvalidHandle("invalid handle marker")))
+    handle.parse_handle(marker) |> expect.to_equal(Error(Nil))
+    handle.collect_handle_addresses(marker) |> expect.to_equal([])
+    handle.collect_routed_addresses(marker, "/other")
+    |> expect.to_equal(Error(handle.InvalidHandle("invalid handle marker")))
+  })
+}
+
+pub fn issue45_handle_rejects_true_payload_pending_test() -> Nil {
+  let marker =
+    json.object([
+      #("type", json.string(handle.fluid_handle_type)),
+      #("url", json.string("/watershed/root")),
+      #("payloadPending", json.bool(True)),
+    ])
+  handle.resolve_path(marker, "/other")
+  |> expect.to_equal(Error(handle.UnsupportedHandle("pending handle payload")))
+  handle.parse_handle(marker) |> expect.to_equal(Error(Nil))
+  handle.collect_handle_addresses(marker) |> expect.to_equal([])
+  handle.collect_routed_addresses(marker, "/other")
+  |> expect.to_equal(Error(handle.UnsupportedHandle("pending handle payload")))
+}
+
+pub fn issue45_handle_rejects_decoded_colon_test() -> Nil {
+  ["/A/a:b", "/A/%3A", "/A/a%3ab"]
+  |> list.each(assert_invalid_component)
+}
+
+pub fn issue45_handle_rejects_decoded_embedded_slash_test() -> Nil {
+  ["/A/%2F", "/A/a%2Fb", "/a%2fb/root"]
+  |> list.each(assert_invalid_component)
+}
+
+fn assert_invalid_component(path: String) -> Nil {
+  let marker =
+    json.object([
+      #("type", json.string(handle.fluid_handle_type)),
+      #("url", json.string(path)),
+    ])
+  handle.resolve_path(marker, "/context")
+  |> expect.to_equal(Error(handle.InvalidHandle("invalid path component")))
+  handle.encode_path(path)
+  |> expect.to_equal(Error(handle.InvalidHandle("invalid path component")))
+  handle.reference_from_path(path)
+  |> expect.to_equal(Error(handle.InvalidHandle("invalid path component")))
+  handle.parse_handle(marker) |> expect.to_equal(Error(Nil))
+  handle.collect_handle_addresses(marker) |> expect.to_equal([])
+  handle.collect_routed_addresses(marker, "/context")
+  |> expect.to_equal(Error(handle.InvalidHandle("invalid path component")))
 }
 
 pub fn shared_tree_container_handle_accepts_non_ascii_components_test() -> Nil {

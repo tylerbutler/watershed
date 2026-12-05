@@ -134,11 +134,29 @@ pub fn invalid_child_handle_is_rejected_test() -> Nil {
 
 pub fn manifest_accepts_routed_child_handle_test() -> Nil {
   let manifest =
-    entry("tasks-1", "watershed/tasks", 1, json.object([]), "A%2FB/child")
+    entry(
+      "tasks-1",
+      "watershed/tasks",
+      1,
+      json.object([]),
+      "A%20B/child%2Bvalue%25",
+    )
   let assert Ok(decoded) =
     manifest |> workspace.encode_manifest |> workspace.decode_manifest
   handle.resolve_path(decoded.child_handle, "/")
-  |> expect.to_equal(Ok("/A%2FB/child"))
+  |> expect.to_equal(Ok("/A%20B/child%2Bvalue%25"))
+  handle.parse_handle(decoded.child_handle)
+  |> expect.to_equal(Ok("A%20B/child%2Bvalue%25"))
+}
+
+pub fn manifest_rejects_escaped_child_separators_test() -> Nil {
+  ["A%2FB/child", "A/a%2Fb", "A/%3A", "A/a%3ab"]
+  |> list.each(fn(address) {
+    entry("tasks-1", "watershed/tasks", 1, json.object([]), address)
+    |> workspace.encode_manifest
+    |> workspace.decode_manifest
+    |> expect.to_be_error()
+  })
 }
 
 pub fn connection_round_trip_test() -> Nil {

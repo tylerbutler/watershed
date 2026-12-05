@@ -105,32 +105,20 @@ pub fn encode_handle(address: String) -> Json {
   ])
 }
 
-/// The one path segment of a handle URL. The result is `Error(Nil)` for a URL
-/// that is not exactly `"/address"`.
-fn single_segment_url(url: String) -> Result(String, Nil) {
-  let length = string.length(url)
-  case
-    length > 1
-    && string.slice(url, 0, 1) == "/"
-    && !string.contains(string.slice(url, 1, length), "/")
-  {
-    True -> Ok(string.slice(url, 1, length))
-    False -> Error(Nil)
-  }
-}
-
-/// Decode a handle marker to its address. A marker is exactly
-/// `{type: fluid_handle_type, url: "/address"}`. The url must have one segment,
-/// and the object must have no other keys.
+/// Decode a handle marker with a nonempty absolute address.
+/// Only `type`, `url`, and an optional false `payloadPending` are accepted.
 fn marker_decoder() -> decode.Decoder(String) {
-  use object <- decode.then(decode.dict(decode.string, decode.string))
-  let address = case dict.size(object) == 2 {
+  use object <- decode.then(decode.dict(decode.string, decode.dynamic))
+  use #(url, pending) <- decode.then(contextual_marker_decoder())
+  let valid_keys =
+    list.all(dict.keys(object), fn(key) {
+      key == "type" || key == "url" || key == "payloadPending"
+    })
+  let address = case valid_keys && !pending && url != "/" {
     True ->
-      case dict.get(object, "type"), dict.get(object, "url") {
-        Ok(marker_type), Ok(url) if marker_type == fluid_handle_type ->
-          single_segment_url(url)
-        _, _ -> Error(Nil)
-      }
+      validate_path(url, True)
+      |> result.map(string.drop_start(_, 1))
+      |> result.replace_error(Nil)
     False -> Error(Nil)
   }
   case address {
@@ -145,10 +133,10 @@ pub fn parse_handle(value: Json) -> Result(String, Nil) {
 }
 
 fn contextual_marker_decoder() -> decode.Decoder(#(String, Bool)) {
-  use object <- decode.then(decode.dict(decode.string, decode.dynamic))
+  use _ <- decode.then(decode.dict(decode.string, decode.dynamic))
   use marker_type <- decode.field("type", decode.string)
   use url <- decode.field("url", decode.string)
-  let pending = dict.has_key(object, "payloadPending")
+  use pending <- decode.optional_field("payloadPending", False, decode.bool)
   case marker_type == fluid_handle_type {
     True -> decode.success(#(url, pending))
     False -> decode.failure(#("", False), "Fluid handle marker")
@@ -336,8 +324,8 @@ fn validate_path(path: String, absolute: Bool) -> Result(String, HandleError) {
               component == ""
               || decoded == "."
               || decoded == ".."
-              || decoded == "/"
-              || string.contains(component, ":")
+              || string.contains(decoded, "/")
+              || string.contains(decoded, ":")
             {
               True -> Error(InvalidHandle("invalid path component"))
               False -> Ok(Nil)

@@ -442,6 +442,72 @@ pub fn shared_tree_creation_rejects_unsafe_configuration_test() -> Nil {
   )
 }
 
+fn issue45_tenant_cases() -> List(#(String, Bool)) {
+  [
+    #("", False),
+    #(" ", False),
+    #(".", False),
+    #("..", False),
+    #("/", False),
+    #("tenant/child", False),
+    #("tenant?query", False),
+    #("tenant#fragment", False),
+    #(" tenant", False),
+    #("tenant ", False),
+    #("\ttenant", False),
+    #("tenant\n", False),
+    #("tenant", True),
+    #("tenant-1", True),
+    #("tenant.name", True),
+    #("tenant name", True),
+    #("tenant+name", True),
+  ]
+}
+
+fn assert_issue45_tenant_outcome(
+  outcome: Result(String, container.CreateError),
+  valid: Bool,
+) -> Nil {
+  case valid {
+    False -> {
+      let assert Error(container.InvalidConfiguration(_)) = outcome
+      Nil
+    }
+    True -> {
+      let assert Error(container.InvalidInitialTree(_)) = outcome
+      Nil
+    }
+  }
+}
+
+@target(erlang)
+pub fn issue45_tenant_validation_precedes_initial_tree_test() -> Nil {
+  issue45_tenant_cases()
+  |> list.each(fn(entry) {
+    container.create_tree(
+      container.CreateConfig("http://127.0.0.1:1", entry.0, "token"),
+      stored(),
+      None,
+    )
+    |> assert_issue45_tenant_outcome(entry.1)
+  })
+}
+
+@target(javascript)
+pub fn check_issue45_tenant_validation() -> Promise(Nil) {
+  issue45_tenant_cases()
+  |> list.map(fn(entry) {
+    container.create_tree(
+      container.CreateConfig("http://127.0.0.1:1", entry.0, "token"),
+      stored(),
+      None,
+    )
+    |> promise.map(assert_issue45_tenant_outcome(_, entry.1))
+  })
+  |> promise.await_list
+  |> promise.map(fn(_) { Nil })
+}
+
 pub fn shared_tree_creation_storage_errors_do_not_echo_credentials_test() -> Nil {
   list.each(
     [
