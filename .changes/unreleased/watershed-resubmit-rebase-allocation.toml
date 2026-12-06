@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "Reconnect resubmission includes IDs allocated while rebasing the final SharedTree batch, even when earlier stale operations are dropped."

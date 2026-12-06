@@ -8,11 +8,15 @@ import gleam/option.{None, Some}
 import gleam/string
 import spillway/types
 import test_support/expect
+import watershed/canonical_json
 import watershed/channel
+import watershed/client_id
 import watershed/container
 
+import watershed/directory_kernel
 import watershed/fluid_ids
 import watershed/handle
+import watershed/json_ot
 import watershed/map_kernel
 import watershed/runtime_core
 import watershed/tree/change as tree_change
@@ -1783,6 +1787,325 @@ pub fn shared_tree_resubmit_includes_rebase_rollback_allocation_test() -> Nil {
   let assert Ok(channel.TreeState(tree)) =
     dict.get(acknowledged.channels, "A/_C")
   tree_kernel.history_view(tree).pending |> expect.to_equal([])
+}
+
+pub fn issue26_dropped_directory_before_final_plain_tree_batch_test() -> Nil {
+  assert_dropped_directory_before_final_tree_batch(False)
+}
+
+pub fn issue26_dropped_directory_before_final_coalesced_tree_batch_test() -> Nil {
+  assert_dropped_directory_before_final_tree_batch(True)
+}
+
+fn assert_dropped_directory_before_final_tree_batch(coalesced: Bool) -> Nil {
+  let assert Ok(reader) = runtime_fixture.routed_core()
+  let writer = remote_writer_core()
+  let assert Ok(reader) =
+    runtime_core.create_detached(reader, "A/dir", channel.InitDirectory)
+  let assert Ok(#(reader, _, attachments)) =
+    runtime_core.set(
+      reader,
+      "A/root",
+      "directory",
+      handle.encode_handle("A/dir"),
+    )
+  let #(reader, writer) =
+    deliver_issue26_operations(reader, writer, reader.client_id, attachments)
+  let assert Ok(#(reader, _, [created])) =
+    runtime_core.directory_create_subdirectory(reader, "A/dir", "/", "stale")
+  let #(reader, writer) =
+    deliver_issue26_operations(reader, writer, reader.client_id, [created])
+  reader.in_flight |> expect.to_equal([])
+  let assert Ok(#(reader, _, [_])) =
+    runtime_core.directory_set(
+      reader,
+      "A/dir",
+      "/stale",
+      "lost",
+      json.string("unacknowledged"),
+    )
+  let assert [
+    runtime_core.InFlightBatch(
+      pending: [
+        runtime_core.InFlightOperation(
+          operation: channel.DirectoryOperation(stale_operation, message_id),
+          ..,
+        ),
+      ],
+      ..,
+    ),
+  ] = reader.in_flight
+  let assert Ok(#(reader, _, [first])) =
+    runtime_core.submit_tree_edits(reader, "A/_C", [
+      tree_types.SetField(["title"], tree_types.StringValue("local-first")),
+    ])
+  let reader = case coalesced {
+    False -> reader
+    True -> {
+      let assert Ok(#(reader, _, [second])) =
+        runtime_core.submit_tree_edits(reader, "A/_C", [
+          tree_types.SetField(["title"], tree_types.StringValue("local-last")),
+        ])
+      let assert Ok(#(reader, [_])) =
+        runtime_core.coalesce_outbound_operations(reader, [first, second])
+      reader
+    }
+  }
+  let assert [
+    directory_entry,
+    runtime_core.InFlightBatch(
+      items: original_items,
+      pending: original_pending,
+      batch_id: original_batch_id,
+      ..,
+    ),
+  ] = reader.in_flight
+  case coalesced {
+    False -> original_pending |> expect.to_equal([])
+    True -> { list.length(original_pending) > 1 } |> expect.to_be_true
+  }
+  let original_ranges =
+    list.filter_map(original_items, fn(item) {
+      case item {
+        fluid_container.IdAllocation(range) -> Ok(range)
+        _ -> Error(Nil)
+      }
+    })
+  let assert Some(compressor) = reader.compressor
+  let #(_, before_catch_up) = fluid_ids.take_creation_range(compressor)
+  before_catch_up |> expect.to_equal(None)
+  let assert Ok(#(writer, _, [deleted])) =
+    runtime_core.directory_delete_subdirectory(writer, "A/dir", "/", "stale")
+  let deletion =
+    map_message(writer, deleted, reader.last_seen_sequence_number + 1)
+  let assert Ok(#(writer, _)) = runtime_core.handle_sequenced(writer, deletion)
+  let assert Ok(#(writer, _, [remote])) =
+    runtime_core.submit_tree_edits(writer, "A/_C", [
+      tree_types.SetField(["title"], tree_types.StringValue("remote")),
+    ])
+  let remote_message =
+    map_message(writer, remote, writer.last_seen_sequence_number + 1)
+  let assert Ok(#(writer, _)) =
+    runtime_core.handle_sequenced(writer, remote_message)
+  let assert Ok(reader) =
+    runtime_core.adopt_reconnect(
+      reader,
+      runtime_fixture.connected(
+        "reader-rejoined",
+        [],
+        writer.last_seen_sequence_number,
+      ),
+    )
+  let assert Ok(#(reader, _)) = runtime_core.handle_sequenced(reader, deletion)
+  let assert Ok(#(reader, _)) =
+    runtime_core.handle_sequenced(reader, remote_message)
+  let reader = runtime_core.go_live(reader)
+  let assert [retained_directory, _] = reader.in_flight
+  retained_directory |> expect.to_equal(directory_entry)
+  let assert Ok(channel.DirectoryState(directory)) =
+    dict.get(reader.channels, "A/dir")
+  let #(_, dropped) =
+    directory_kernel.resubmit(
+      directory,
+      stale_operation,
+      message_id,
+      client_id.to_int(reader.client_id),
+    )
+  dropped |> expect.to_equal(None)
+  let assert Some(compressor) = reader.compressor
+  let assert #(_, Some(rebase_range)) =
+    fluid_ids.take_creation_range(compressor)
+  let assert Some(ids) = rebase_range.ids
+  { ids.count > 0 } |> expect.to_be_true
+  let assert Ok(channel.TreeState(tree)) = dict.get(reader.channels, "A/_C")
+  let assert Ok(prepared) = tree_kernel.resubmit_commits_with_schema(tree)
+  let expected_tree_count = case coalesced {
+    False -> 1
+    True -> 2
+  }
+  list.length(prepared) |> expect.to_equal(expected_tree_count)
+  let starting_csn = reader.next_client_sequence_number
+  let checkpoint = reader.last_seen_sequence_number
+  let assert Ok(#(reader, [resent])) = runtime_core.resubmit(reader)
+  resent.client_sequence_number |> expect.to_equal(starting_csn)
+  resent.reference_sequence_number |> expect.to_equal(checkpoint)
+  reader.next_client_sequence_number |> expect.to_equal(starting_csn + 1)
+  let assert [
+    runtime_core.InFlightBatch(
+      batch_id: rebuilt_batch_id,
+      pending: rebuilt_pending,
+      ..,
+    ),
+  ] = reader.in_flight
+  rebuilt_batch_id |> expect.to_equal(original_batch_id)
+  let assert Ok(batch) =
+    fluid_container.decode(resent.contents, resent.metadata)
+  let #(allocations, operations) =
+    list.partition(batch.messages, fn(message) {
+      case message.kind {
+        fluid_container.IdAllocation(_) -> True
+        _ -> False
+      }
+    })
+  list.map(allocations, fn(message) {
+    let assert fluid_container.IdAllocation(range) = message.kind
+    range
+  })
+  |> expect.to_equal(list.append(original_ranges, [rebase_range]))
+  list.take(batch.messages, list.length(allocations))
+  |> expect.to_equal(allocations)
+  list.length(operations) |> expect.to_equal(expected_tree_count)
+  case coalesced {
+    False -> rebuilt_pending |> expect.to_equal([])
+    True ->
+      list.length(rebuilt_pending)
+      |> expect.to_equal(list.length(batch.messages))
+  }
+  let wire_revisions =
+    list.flat_map(list.zip(operations, prepared), fn(entry) {
+      let #(message, #(expected, stored)) = entry
+      let assert fluid_container.ChannelOperation(route, contents) =
+        message.kind
+      fluid_container.route_key(route) |> expect.to_equal(Ok("A/_C"))
+      codec.decode_message_identity(
+        json.to_string(contents),
+        codec.DecodeContext(codec.Fluid310, compressor),
+      )
+      |> expect.to_equal(Ok(#(expected.originator, expected.revision)))
+      let assert Ok(decoded) =
+        codec.decode_message_with_schema(
+          json.to_string(contents),
+          codec.DecodeContext(codec.Fluid310, compressor),
+          stored,
+        )
+      let assert [shared_change.DataChange(_)] = decoded.commit.changes
+      let assert [shared_change.DataChange(_)] =
+        shared_change.to_changes(expected.change)
+      let encode_context =
+        codec.EncodeContext(codec.Fluid310, compressor, Some(stored))
+      let assert Ok(actual_encoded) =
+        codec.encode_message(decoded, encode_context)
+      let assert Ok(expected_encoded) =
+        codec.encode_message(
+          codec.TreeMessage(
+            codec.WireCommit(
+              expected.revision,
+              expected.originator,
+              shared_change.to_changes(expected.change),
+              None,
+            ),
+            [],
+          ),
+          encode_context,
+        )
+      let assert Ok(actual_json) =
+        json_ot.parse_json(json.to_string(actual_encoded))
+      let assert Ok(expected_json) =
+        json_ot.parse_json(json.to_string(expected_encoded))
+      let assert Ok(wire_json) = json_ot.parse_json(json.to_string(contents))
+      canonical_json.to_string(actual_json)
+      |> expect.to_equal(canonical_json.to_string(expected_json))
+      canonical_json.to_string(wire_json)
+      |> expect.to_equal(canonical_json.to_string(actual_json))
+      let assert Ok(decoded_change) =
+        shared_change.from_changes(decoded.commit.changes)
+      [
+        decoded.commit.revision,
+        ..shared_change.identity_revisions(decoded_change)
+      ]
+    })
+  let #(reader, writer) =
+    deliver_issue26_operations(reader, writer, reader.client_id, [resent])
+  reader.in_flight |> expect.to_equal([])
+  let assert Ok(channel.TreeState(tree)) = dict.get(reader.channels, "A/_C")
+  tree_kernel.history_view(tree).pending |> expect.to_equal([])
+  runtime_core.tree_read(reader, "A/_C", ["title"])
+  |> expect.to_equal(
+    Ok(
+      Some(
+        tree_types.StringValue(case coalesced {
+          False -> "local-first"
+          True -> "local-last"
+        }),
+      ),
+    ),
+  )
+  runtime_core.tree_read(reader, "A/_C", [])
+  |> expect.to_equal(runtime_core.tree_read(writer, "A/_C", []))
+  runtime_core.directory_has_subdirectory(reader, "A/dir", "/", "stale")
+  |> expect.to_equal(False)
+  runtime_core.directory_has_subdirectory(writer, "A/dir", "/", "stale")
+  |> expect.to_equal(False)
+  let assert Some(reader_compressor) = reader.compressor
+  let assert Some(writer_compressor) = writer.compressor
+  int.range(
+    from: ids.first_gen_count,
+    to: ids.first_gen_count + ids.count,
+    with: Nil,
+    run: fn(_, generation) {
+      let assert Ok(op_id) = fluid_ids.op_id(-generation)
+      let assert Ok(peer_id) =
+        fluid_ids.from_op(writer_compressor, op_id, rebase_range.session_id)
+      let assert Ok(stable) = fluid_ids.decompress(writer_compressor, peer_id)
+      assert_issue26_identity_on_both(
+        reader_compressor,
+        writer_compressor,
+        stable,
+      )
+    },
+  )
+  list.each(list.unique(wire_revisions), fn(revision) {
+    assert_issue26_identity_on_both(
+      reader_compressor,
+      writer_compressor,
+      revision,
+    )
+  })
+  let assert Ok(#(reader, _, [follow_up])) =
+    runtime_core.submit_tree_edits(reader, "A/_C", [
+      tree_types.SetField(["title"], tree_types.StringValue("follow-up")),
+    ])
+  follow_up.client_sequence_number |> expect.to_equal(starting_csn + 1)
+  let #(reader, writer) =
+    deliver_issue26_operations(reader, writer, reader.client_id, [follow_up])
+  reader.in_flight |> expect.to_equal([])
+  runtime_core.tree_read(reader, "A/_C", ["title"])
+  |> expect.to_equal(Ok(Some(tree_types.StringValue("follow-up"))))
+  runtime_core.tree_read(reader, "A/_C", [])
+  |> expect.to_equal(runtime_core.tree_read(writer, "A/_C", []))
+}
+
+fn deliver_issue26_operations(
+  reader: runtime_core.Core,
+  writer: runtime_core.Core,
+  author: String,
+  outbound: List(wire.OutboundOperation),
+) -> #(runtime_core.Core, runtime_core.Core) {
+  list.fold(outbound, #(reader, writer), fn(acc, outbound) {
+    let #(reader, writer) = acc
+    reader.last_seen_sequence_number
+    |> expect.to_equal(writer.last_seen_sequence_number)
+    let message =
+      types.SequencedDocumentMessage(
+        ..from_outbound(outbound),
+        client_id: Some(author),
+        sequence_number: reader.last_seen_sequence_number + 1,
+      )
+    let assert Ok(#(reader, _)) = runtime_core.handle_sequenced(reader, message)
+    let assert Ok(#(writer, _)) = runtime_core.handle_sequenced(writer, message)
+    #(reader, writer)
+  })
+}
+
+fn assert_issue26_identity_on_both(
+  reader: fluid_ids.Compressor,
+  writer: fluid_ids.Compressor,
+  stable: fluid_ids.StableId,
+) -> Nil {
+  let assert Ok(Some(reader_id)) = fluid_ids.recompress(reader, stable)
+  let assert Ok(Some(writer_id)) = fluid_ids.recompress(writer, stable)
+  fluid_ids.decompress(reader, reader_id) |> expect.to_equal(Ok(stable))
+  fluid_ids.decompress(writer, writer_id) |> expect.to_equal(Ok(stable))
 }
 
 pub fn shared_tree_resubmit_allocates_in_original_batch_order_after_rebase_test() -> Nil {
