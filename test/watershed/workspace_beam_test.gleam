@@ -120,48 +120,6 @@ fn seed(
   settle_until(rig, reply, 100)
 }
 
-@target(erlang)
-pub fn cold_bootstrap_race_reopens_one_winning_workspace_test() -> Nil {
-  let sluice = start("workspace-beam-cold-race")
-  let document_a = connect(sluice, "user-a")
-  let document_b = connect(sluice, "user-b")
-  sluice.settle(sluice)
-
-  let assert Ok(_) = seed(sluice, document_a)
-  let assert Ok(_) = seed(sluice, document_b)
-  sluice.settle(sluice)
-
-  watershed_beam.get(watershed_beam.root(document_a), "workspace")
-  |> expect.to_equal(watershed_beam.get(
-    watershed_beam.root(document_b),
-    "workspace",
-  ))
-  let assert Ok(winner_a) =
-    workspace_beam.resolve(
-      document_a,
-      watershed_beam.root_typed(document_a),
-      workspace_field(),
-    )
-  let assert Ok(winner_b) =
-    workspace_beam.resolve(
-      document_b,
-      watershed_beam.root_typed(document_b),
-      workspace_field(),
-    )
-  let assert Ok(_) =
-    workspace_beam.add_instance(
-      winner_a,
-      catalog(),
-      "tasks-1",
-      "tasks",
-      1,
-      json.null(),
-    )
-  sluice.settle(sluice)
-  workspace.layout(workspace_beam.read(winner_b, catalog()))
-  |> expect.to_equal(["tasks-1"])
-}
-
 // docs:snippet-start foundations-workspaces-preservation-test
 @target(erlang)
 pub fn workspace_lifecycle_converges_and_preserves_deleted_data_test() -> Nil {

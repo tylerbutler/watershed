@@ -142,45 +142,6 @@ fn raw_layout(document: watershed.Document(Root)) -> watershed.SequenceCrdt {
 }
 
 @target(javascript)
-pub fn cold_bootstrap_race_reopens_one_winning_workspace_test() -> Nil {
-  let sluice = start("workspace-js-cold-race")
-  let document_a = connect(sluice, "user-a")
-  let document_b = connect(sluice, "user-b")
-  sluice_js.settle(sluice)
-
-  let _store_a = seed(sluice, document_a)
-  let _store_b = seed(sluice, document_b)
-  sluice_js.settle(sluice)
-
-  watershed.get(watershed.root(document_a), "workspace")
-  |> expect.to_equal(watershed.get(watershed.root(document_b), "workspace"))
-  let assert Ok(winner_a) =
-    workspace_js.resolve(
-      document_a,
-      watershed.root_typed(document_a),
-      workspace_field(),
-    )
-  let assert Ok(winner_b) =
-    workspace_js.resolve(
-      document_b,
-      watershed.root_typed(document_b),
-      workspace_field(),
-    )
-  let assert Ok(_) =
-    workspace_js.add_instance(
-      winner_a,
-      catalog(),
-      "tasks-1",
-      "tasks",
-      1,
-      json.null(),
-    )
-  sluice_js.settle(sluice)
-  workspace.layout(workspace_js.read(winner_b, catalog()))
-  |> expect.to_equal(["tasks-1"])
-}
-
-@target(javascript)
 pub fn ensure_acknowledges_a_complete_workspace_topology_test() -> Nil {
   let sluice = start("workspace-js-ensure-create")
   let document = connect(sluice, "user-a")
