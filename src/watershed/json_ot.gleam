@@ -18,6 +18,7 @@
 //// `sd` string operations. Use the `text0` subtype (`t` with `o`) instead, the
 //// same as current json0 usage.
 
+import gleam/bit_array
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
@@ -167,6 +168,11 @@ fn object_set(
   insert_sorted(without, key, value)
 }
 
+// canonical_json imports this module, so its comparator cannot be imported here.
+fn compare_keys(left: String, right: String) -> order.Order {
+  bit_array.compare(<<left:utf8>>, <<right:utf8>>)
+}
+
 fn insert_sorted(
   members: List(#(String, JsonValue)),
   key: String,
@@ -175,7 +181,7 @@ fn insert_sorted(
   case members {
     [] -> [#(key, value)]
     [first, ..rest] ->
-      case string.compare(key, first.0) {
+      case compare_keys(key, first.0) {
         order.Lt -> [#(key, value), first, ..rest]
         _ -> [first, ..insert_sorted(rest, key, value)]
       }
@@ -1896,7 +1902,7 @@ fn dict_to_sorted_list(
   d: Dict(String, JsonValue),
 ) -> List(#(String, JsonValue)) {
   dict.to_list(d)
-  |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+  |> list.sort(fn(a, b) { compare_keys(a.0, b.0) })
 }
 
 /// Parse a JSON string into a `JsonValue`. The tests and the summaries use

@@ -13,6 +13,32 @@ fn apply_ok(document: JsonValue, operation: json_ot.Operation) -> JsonValue {
   result
 }
 
+pub fn cross_runtime_decoded_object_key_order_test() -> Nil {
+  parse("{\"\u{10000}\":\"astral\",\"\u{e000}\":\"bmp\",\"a\":\"ascii\"}")
+  |> expect.to_equal(
+    VObject([
+      #("a", VString("ascii")),
+      #("\u{e000}", VString("bmp")),
+      #("\u{10000}", VString("astral")),
+    ]),
+  )
+}
+
+pub fn cross_runtime_inserted_object_key_order_test() -> Nil {
+  apply_ok(VObject([]), [
+    json_ot.object_insert([Key("\u{10000}")], VString("astral")),
+    json_ot.object_insert([Key("\u{e000}")], VString("bmp")),
+    json_ot.object_insert([Key("a")], VString("ascii")),
+  ])
+  |> expect.to_equal(
+    VObject([
+      #("a", VString("ascii")),
+      #("\u{e000}", VString("bmp")),
+      #("\u{10000}", VString("astral")),
+    ]),
+  )
+}
+
 // ── number ──────────────────────────────────────────────────────────────────
 
 pub fn number_add_at_root_test() -> Nil {

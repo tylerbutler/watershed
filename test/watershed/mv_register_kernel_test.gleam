@@ -6,6 +6,15 @@ import lattice_registers/mv_register
 import test_support/expect
 import watershed/mv_register_kernel as mv
 
+pub fn cross_runtime_concurrent_values_and_event_test() -> Nil {
+  let #(state, _, _) = mv.p2p_set(mv.new(replica_id.new("a")), "\u{10000}")
+  let #(_, _, operation) = mv.p2p_set(mv.new(replica_id.new("b")), "\u{e000}")
+  let #(state, events) = mv.apply_remote(state, operation)
+  mv.values(state) |> expect.to_equal(["\u{e000}", "\u{10000}"])
+  mv.sequenced_values(state) |> expect.to_equal(["\u{e000}", "\u{10000}"])
+  events |> expect.to_equal([mv.ValuesChanged(["\u{e000}", "\u{10000}"])])
+}
+
 // docs:snippet-start mv-register-concurrent-resolution
 pub fn concurrent_writes_survive_until_observed_resolution_test() -> Nil {
   let #(a, _, write_a, id_a) =

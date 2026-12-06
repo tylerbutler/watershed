@@ -202,11 +202,11 @@ pub fn get(state: OrMapState, key: String) -> Result(OrMapValue, Nil) {
 }
 
 pub fn entries(state: OrMapState) -> List(#(String, OrMapValue)) {
-  map_entries(state.optimistic, state.mode)
+  map_entries(state.optimistic)
 }
 
 pub fn sequenced_entries(state: OrMapState) -> List(#(String, OrMapValue)) {
-  map_entries(state.sequenced, state.mode)
+  map_entries(state.sequenced)
 }
 
 pub fn increment(
@@ -1767,12 +1767,9 @@ fn tally_of(state: OrMapState, key: String) -> Int {
   }
 }
 
-fn map_entries(map: ORMap, mode: OrMapMode) -> List(#(String, OrMapValue)) {
+fn map_entries(map: ORMap) -> List(#(String, OrMapValue)) {
   or_map.keys(map)
-  |> list.sort(by: case mode {
-    OrSetMode -> canonical_json.compare
-    TallyMode | RegisterMode | MvRegisterMode -> string.compare
-  })
+  |> list.sort(canonical_json.compare)
   |> list.filter_map(fn(key) {
     case or_map.get(map, key) {
       Ok(value) ->
@@ -1796,7 +1793,9 @@ fn crdt_to_value(value: crdt.Crdt(String)) -> Result(OrMapValue, Nil) {
         |> list.sort(canonical_json.compare),
       ))
     crdt.CrdtMvRegister(register) ->
-      Ok(MvRegister(mv_register.value(register) |> list.sort(string.compare)))
+      Ok(MvRegister(
+        mv_register.value(register) |> list.sort(canonical_json.compare),
+      ))
     crdt.CrdtGCounter(_)
     | crdt.CrdtGSet(_)
     | crdt.CrdtTwoPSet(_)
@@ -1812,24 +1811,13 @@ fn events_between(
   before: List(#(String, OrMapValue)),
   after: List(#(String, OrMapValue)),
 ) -> List(OrMapEvent) {
-  let compare = case
-    list.any(list.append(before, after), fn(entry) {
-      case entry.1 {
-        SetMembers(_) -> True
-        Tally(_) | Register(_) | MvRegister(_) -> False
-      }
-    })
-  {
-    True -> canonical_json.compare
-    False -> string.compare
-  }
   let keys =
     list.append(
       list.map(before, fn(entry) { entry.0 }),
       list.map(after, fn(entry) { entry.0 }),
     )
     |> list.unique
-    |> list.sort(by: compare)
+    |> list.sort(canonical_json.compare)
 
   list.filter_map(keys, fn(key) {
     case entry_value(before, key), entry_value(after, key) {

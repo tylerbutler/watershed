@@ -2,7 +2,7 @@
 
 import gleam/list
 import gleam/order
-import gleam/string
+import watershed/canonical_json
 import watershed/json_ot.{type JsonValue, VNull}
 
 pub opaque type Attributes {
@@ -13,8 +13,26 @@ pub fn empty() -> Attributes {
   Attributes([])
 }
 
+/// Sort attribute keys and nested object keys by UTF-8 bytes.
+/// Keep the last value for each duplicate key. Preserve array order and scalars.
 pub fn from_list(entries: List(#(String, JsonValue))) -> Attributes {
-  Attributes(entries |> list.fold([], put))
+  Attributes(
+    entries
+    |> list.fold([], fn(acc, entry) {
+      put(acc, #(entry.0, normalize_value(entry.1)))
+    }),
+  )
+}
+
+fn normalize_value(value: JsonValue) -> JsonValue {
+  case value {
+    json_ot.VObject(entries) -> json_ot.VObject(to_list(from_list(entries)))
+    json_ot.VArray(items) -> json_ot.VArray(list.map(items, normalize_value))
+    json_ot.VNull
+    | json_ot.VBool(_)
+    | json_ot.VNumber(_)
+    | json_ot.VString(_) -> value
+  }
 }
 
 pub fn to_list(attributes: Attributes) -> List(#(String, JsonValue)) {
@@ -119,7 +137,7 @@ fn insert_sorted(
   case entries {
     [] -> [entry]
     [first, ..rest] ->
-      case string.compare(entry.0, first.0) {
+      case canonical_json.compare(entry.0, first.0) {
         order.Lt -> [entry, first, ..rest]
         _ -> [first, ..insert_sorted(rest, entry)]
       }

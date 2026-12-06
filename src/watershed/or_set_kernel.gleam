@@ -10,9 +10,9 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/set
-import gleam/string
 import lattice_core/replica_id.{type ReplicaId}
 import lattice_sets/or_set.{type ORSet}
+import watershed/canonical_json
 
 pub type OrSetState {
   OrSetState(
@@ -60,12 +60,12 @@ pub fn contains(state: OrSetState, element: String) -> Bool {
 
 pub fn values(state: OrSetState) -> List(String) {
   set.to_list(or_set.value(state.optimistic))
-  |> list.sort(string.compare)
+  |> list.sort(canonical_json.compare)
 }
 
 pub fn sequenced_values(state: OrSetState) -> List(String) {
   set.to_list(or_set.value(state.sequenced))
-  |> list.sort(string.compare)
+  |> list.sort(canonical_json.compare)
 }
 
 pub fn add(
@@ -332,7 +332,9 @@ fn events_between(
   after: List(String),
 ) -> List(OrSetEvent) {
   let keys =
-    list.append(before, after) |> list.unique |> list.sort(string.compare)
+    list.append(before, after)
+    |> list.unique
+    |> list.sort(canonical_json.compare)
   list.filter_map(keys, fn(element) {
     let was_present = list.any(before, fn(value) { value == element })
     let is_present = list.any(after, fn(value) { value == element })

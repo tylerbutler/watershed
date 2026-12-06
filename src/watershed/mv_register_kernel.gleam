@@ -8,9 +8,9 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import lattice_core/replica_id.{type ReplicaId}
 import lattice_registers/mv_register.{type MVRegister}
+import watershed/canonical_json
 
 pub type MvRegisterState {
   MvRegisterState(
@@ -54,7 +54,7 @@ pub fn sequenced_values(state: MvRegisterState) -> List(String) {
 }
 
 fn visible(register: MVRegister(String)) -> List(String) {
-  register |> mv_register.value |> list.sort(string.compare)
+  register |> mv_register.value |> list.sort(canonical_json.compare)
 }
 
 fn events_between(

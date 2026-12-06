@@ -3,6 +3,22 @@ import lattice_core/replica_id
 import test_support/expect
 import watershed/or_set_kernel.{ElementAdded, ElementRemoved}
 
+pub fn cross_runtime_merged_values_and_events_test() -> Nil {
+  let #(peer, _, _) = or_set_kernel.p2p_add(new_a(), "\u{10000}")
+  let #(peer, _, _) = or_set_kernel.p2p_add(peer, "\u{e000}")
+  let #(peer, _, _) = or_set_kernel.p2p_add(peer, "a")
+  let #(state, events) = or_set_kernel.p2p_merge(new_b(), peer.sequenced)
+  or_set_kernel.values(state) |> expect.to_equal(["a", "\u{e000}", "\u{10000}"])
+  or_set_kernel.sequenced_values(state)
+  |> expect.to_equal(["a", "\u{e000}", "\u{10000}"])
+  events
+  |> expect.to_equal([
+    ElementAdded("a"),
+    ElementAdded("\u{e000}"),
+    ElementAdded("\u{10000}"),
+  ])
+}
+
 fn replica(name: String) -> replica_id.ReplicaId {
   replica_id.new(name)
 }
