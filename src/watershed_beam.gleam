@@ -80,6 +80,8 @@ import watershed/git_storage.{type SummaryVersion}
 @target(erlang)
 import watershed/handle
 @target(erlang)
+import watershed/internal/bootstrap
+@target(erlang)
 import watershed/json_ot
 @target(erlang)
 import watershed/json_ot_kernel
@@ -1193,7 +1195,8 @@ pub fn typed_children(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(erlang)
-fn require_map_owner(
+@internal
+pub fn require_map_owner(
   typed_map: TypedMap(s),
   owner: process.Subject(runtime_beam.Msg),
 ) -> Result(Nil, String) {
@@ -1718,49 +1721,6 @@ pub fn resolve_fifo_work_queue_field(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(erlang)
-const resolve_retry_milliseconds = 200
-
-@target(erlang)
-const resolve_attempts = 25
-
-@target(erlang)
-/// Wait for synchronization within the resolve budget. Report a timeout if the
-/// document does not synchronize.
-fn await_synced(
-  document: Document(root),
-  attempts: Int,
-) -> Result(Nil, String) {
-  case is_synced(document), attempts <= 0 {
-    True, _ -> Ok(Nil)
-    False, True ->
-      Error("ensure: timed out waiting for document synchronization")
-    False, False -> {
-      process.sleep(resolve_retry_milliseconds)
-      await_synced(document, attempts - 1)
-    }
-  }
-}
-
-@target(erlang)
-/// Resolve a field to its channel, retrying while the handle is absent or the
-/// referenced channel's attach operation is still in flight.
-fn resolve_with_retry(
-  resolve: fn() -> Result(Option(shared), String),
-  attempts: Int,
-) -> Result(shared, String) {
-  case resolve(), attempts {
-    Ok(Some(shared)), _ -> Ok(shared)
-    Ok(None), n if n <= 1 ->
-      Error("ensure: no channel handle appeared under the field")
-    Error(reason), n if n <= 1 -> Error(reason)
-    _, _ -> {
-      process.sleep(resolve_retry_milliseconds)
-      resolve_with_retry(resolve, attempts - 1)
-    }
-  }
-}
-
-@target(erlang)
 /// Wait for synchronization before reading `key`. Adopt an existing channel,
 /// or seed a candidate and wait for its write to synchronize before resolving.
 /// Either wait can return a timeout. A timeout does not undo a submitted seed.
@@ -1773,13 +1733,14 @@ fn ensure_channel(
   resolve: fn() -> Result(Option(shared), String),
 ) -> Result(shared, String) {
   use _ <- result.try(require_map_owner(typed_map, document.runtime))
-  use _ <- result.try(await_synced(document, resolve_attempts))
+  let synced = fn() { is_synced(document) }
+  use _ <- result.try(bootstrap.await_synced_beam(synced))
   case has(typed_map.map, key) {
-    True -> resolve_with_retry(resolve, resolve_attempts)
+    True -> bootstrap.resolve_with_retry_beam(resolve)
     False -> {
       use _ <- result.try(seed())
-      use _ <- result.try(await_synced(document, resolve_attempts))
-      resolve_with_retry(resolve, resolve_attempts)
+      use _ <- result.try(bootstrap.await_synced_beam(synced))
+      bootstrap.resolve_with_retry_beam(resolve)
     }
   }
 }

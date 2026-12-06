@@ -1,12 +1,77 @@
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 import test_support/expect
+import watershed/channel
 import watershed/component
 import watershed/handle
+import watershed/map_kernel
 import watershed/port
 import watershed/port_graph
+import watershed/sluice/frame
+import watershed/wire/op
 import watershed/workspace
+
+/// A handshake for the manually delivered workspace attachment fixtures.
+pub fn workspace_connected() -> json.Json {
+  frame.encode_connected(
+    client_id: "reader",
+    tenant_id: "default",
+    document_id: "workspace-attach",
+    scopes: ["doc:read", "doc:write"],
+    checkpoint_sequence_number: 0,
+    initial_clients: ["reader", "writer"],
+    initial_messages: [],
+    timestamp: 0,
+    presence_v1: True,
+  )
+}
+
+pub fn workspace_frame(sequence: Int, contents: json.Json) -> json.Json {
+  frame.encode_operation_event([
+    frame.Sequenced(
+      client_id: Some("writer"),
+      sequence_number: sequence,
+      minimum_sequence_number: 0,
+      client_sequence_number: sequence,
+      reference_sequence_number: sequence - 1,
+      operation_type: "op",
+      contents: contents,
+      metadata: None,
+      timestamp: 0,
+      data: None,
+      compression: None,
+    ),
+  ])
+}
+
+pub fn workspace_map_attach(
+  address: String,
+  entries: List(#(String, json.Json)),
+) -> json.Json {
+  op.encode_attach(address, channel.MapSnapshot(entries)) |> expect.to_be_ok()
+}
+
+pub fn workspace_sequence_attach(address: String) -> json.Json {
+  let snapshot =
+    channel.new(channel.InitSequenceCrdt, "writer")
+    |> channel.snapshot
+    |> expect.to_be_ok()
+  op.encode_attach(address, snapshot) |> expect.to_be_ok()
+}
+
+pub fn workspace_field_write(
+  address: String,
+  key: String,
+  child_address: String,
+) -> json.Json {
+  op.encode_map_envelope(
+    address,
+    map_kernel.Set(key, handle.encode_handle(child_address)),
+  )
+  |> expect.to_be_ok()
+}
 
 fn task_config_decoder() -> decode.Decoder(String) {
   use title <- decode.field("title", decode.string)
