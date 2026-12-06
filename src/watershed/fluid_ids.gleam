@@ -664,16 +664,13 @@ pub fn from_op(
             False, False -> Error(UnknownId(id.value))
           }
         }
-        _ -> {
-          let limit = case state.clusters {
-            [] -> 0
-            [last, ..] -> last.base_final + last.count
-          }
-          case id.value < limit {
+        Some(cluster) -> {
+          case id.value - cluster.base_final < cluster.count {
             True -> Ok(SessionSpaceId(id.value))
             False -> Error(UnknownId(id.value))
           }
         }
+        None -> Error(UnknownId(id.value))
       }
     False if origin == state.local ->
       case is_local(state, -id.value) {
@@ -754,8 +751,9 @@ pub fn recompress(
           )
         False, False -> Error(UnknownId(-gen))
       }
-    Ok(#(cluster, gen)) ->
+    Ok(#(cluster, gen)) if gen - cluster.first_gen < cluster.count ->
       Ok(Some(SessionSpaceId(cluster.base_final + { gen - cluster.first_gen })))
+    Ok(_) -> Ok(None)
     Error(Nil) ->
       case uuid_difference(stable.uuid, state.local.uuid) {
         Some(offset) if offset < max_safe_integer ->

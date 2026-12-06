@@ -2695,7 +2695,11 @@ fn summary_forest_data(
       Ok(forest.DetachedTreeData(AtomId(major, minor), root_id, None, value))
     }),
   )
-  Ok(forest.ForestData(Some(root), detached, max_id + 1))
+  let next_root_id = case max_id == 9_007_199_254_740_991 {
+    True -> forest.exhausted_detached_root_id
+    False -> max_id + 1
+  }
+  Ok(forest.ForestData(Some(root), detached, next_root_id))
 }
 
 fn summary_parts(
@@ -2722,7 +2726,13 @@ fn summary_parts(
     })
   #(
     summary.ForestSummary(list.append(root_fields, repair_fields)),
-    summary.DetachedFieldIndex(entries, next_root_id - 1),
+    summary.DetachedFieldIndex(
+      entries,
+      case next_root_id == forest.exhausted_detached_root_id {
+        True -> 9_007_199_254_740_991
+        False -> next_root_id - 1
+      },
+    ),
   )
 }
 

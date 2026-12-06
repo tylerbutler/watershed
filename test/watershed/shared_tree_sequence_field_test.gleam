@@ -1638,6 +1638,30 @@ pub fn shared_tree_sequence_move_notifications_are_typed_and_deduplicated_test()
   Nil
 }
 
+pub fn shared_tree_issue47_alias_accepts_inclusive_safe_endpoint_test() {
+  let a = revision("04")
+  let b = revision("05")
+  let assert Ok(aliases) =
+    sequence_field.new_alias_context([
+      #(Some(a), max_safe_integer - 1),
+      #(Some(b), 0),
+    ])
+  let assert Ok(#(last, aliases)) =
+    sequence_field.alias(atom(Some(b), 0), aliases)
+  last |> expect.to_equal(max_safe_integer)
+  sequence_field.alias_max_id(aliases) |> expect.to_equal(max_safe_integer)
+  sequence_field.new_alias_context([
+    #(Some(a), max_safe_integer - 1),
+    #(Some(b), 1),
+  ])
+  |> expect.to_be_error
+  let assert Ok(aliases) =
+    sequence_field.new_alias_context([#(Some(a), max_safe_integer)])
+  let assert Ok(#(last, _)) =
+    sequence_field.alias(atom(Some(a), max_safe_integer), aliases)
+  last |> expect.to_equal(max_safe_integer)
+}
+
 pub fn shared_tree_sequence_aliases_reserve_revisions_once_test() {
   let a = revision("04")
   let b = revision("05")

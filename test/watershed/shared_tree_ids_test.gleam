@@ -63,6 +63,53 @@ pub fn shared_tree_id_finalization_preserves_identity_test() {
   fluid_ids.take_creation_range(state) |> expect.to_equal(#(state, None))
 }
 
+pub fn shared_tree_issue47_remote_reserved_gaps_are_unknown_test() {
+  let owner = session(session_a)
+  let receiver = session(session_b)
+  let later = session("30000000-0000-4000-8000-000000000003")
+  let assert Ok(state) =
+    fluid_ids.new(receiver)
+    |> fluid_ids.finalize(range(owner, 1, 1, 3, [#(1, 1)]))
+  let assert Ok(state) =
+    fluid_ids.finalize(state, range(later, 1, 1, 3, [#(1, 1)]))
+  let assert Ok(gap) = fluid_ids.op_id(1)
+  fluid_ids.from_op(state, gap, owner)
+  |> expect.to_equal(Error(fluid_ids.UnknownId(1)))
+  let assert Ok(stable_gap) =
+    fluid_ids.stable_id("10000000-0000-4000-8000-000000000002")
+  fluid_ids.recompress(state, stable_gap) |> expect.to_equal(Ok(None))
+  let assert Ok(known) = fluid_ids.op_id(0)
+  let assert Ok(known) = fluid_ids.from_op(state, known, owner)
+  fluid_ids.decompress(state, known)
+  |> expect.to_equal(fluid_ids.stable_id(session_a))
+  let assert Ok(state) = fluid_ids.finalize(state, range(owner, 2, 1, 3, []))
+  let assert Ok(accepted) = fluid_ids.from_op(state, gap, owner)
+  fluid_ids.session_space_id_to_int(accepted) |> expect.to_equal(1)
+  fluid_ids.decompress(state, accepted) |> expect.to_equal(Ok(stable_gap))
+  fluid_ids.recompress(state, stable_gap)
+  |> expect.to_equal(Ok(Some(accepted)))
+  let assert Ok(next_gap) = fluid_ids.op_id(2)
+  fluid_ids.from_op(state, next_gap, owner)
+  |> expect.to_equal(Error(fluid_ids.UnknownId(2)))
+}
+
+pub fn shared_tree_issue47_local_eager_ids_remain_available_test() {
+  let owner = session(session_a)
+  let assert Ok(state) = fluid_ids.new(owner) |> fluid_ids.with_cluster_size(3)
+  let #(state, _) = generate(state, 1)
+  let assert #(state, Some(first)) = fluid_ids.take_creation_range(state)
+  let assert Ok(state) = fluid_ids.finalize(state, first)
+  let assert Ok(#(state, eager)) = fluid_ids.generate(state)
+  fluid_ids.session_space_id_to_int(eager) |> expect.to_equal(1)
+  let assert Ok(stable) = fluid_ids.decompress(state, eager)
+  let assert Ok(op) = fluid_ids.to_op(state, eager)
+  fluid_ids.from_op(state, op, owner) |> expect.to_equal(Ok(eager))
+  fluid_ids.recompress(state, stable) |> expect.to_equal(Ok(Some(eager)))
+  let assert Ok(unallocated) = fluid_ids.op_id(2)
+  fluid_ids.from_op(state, unallocated, owner)
+  |> expect.to_equal(Error(fluid_ids.UnknownId(2)))
+}
+
 pub fn shared_tree_ids_uuid_and_integer_validation_test() {
   [
     "",

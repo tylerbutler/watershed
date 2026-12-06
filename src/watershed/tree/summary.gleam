@@ -14,6 +14,8 @@ import watershed/tree/shared_change
 import watershed/tree/types.{type TreeError, AtomId, CorruptData, SequencePoint}
 import watershed/tree_kernel
 
+const max_safe_integer = 9_007_199_254_740_991
+
 const root_field_key = "rootFieldKey"
 
 const repair_prefix = "repair-"
@@ -31,6 +33,11 @@ pub fn from_wire(
     summary_codec.DetachedFieldIndex(entries, max_id),
     summary_codec.EditManagerSummary(trunk, peers),
   ) = data
+  use next_root_id <- result.try(case max_id {
+    _ if max_id == max_safe_integer -> Ok(forest.exhausted_detached_root_id)
+    _ if max_id >= 0 && max_id < max_safe_integer -> Ok(max_id + 1)
+    _ -> Error(CorruptData("detachedFieldIndex.maxId", "invalid watermark"))
+  })
   let revisions =
     list.append(
       list.map(trunk, revision),
@@ -153,7 +160,7 @@ pub fn from_wire(
   tree_kernel.snapshot_from_summary(
     view_id,
     stored,
-    forest.ForestData(root, detached, max_id + 1),
+    forest.ForestData(root, detached, next_root_id),
     history_snapshot,
     data.history,
   )
@@ -277,7 +284,10 @@ pub fn to_wire(
     summary_codec.ForestSummary(fields),
     summary_codec.DetachedFieldIndex(
       detached,
-      int.max(0, data.next_detached_root_id - 1),
+      case data.next_detached_root_id == forest.exhausted_detached_root_id {
+        True -> max_safe_integer
+        False -> int.max(0, data.next_detached_root_id - 1)
+      },
     ),
     summary_codec.EditManagerSummary(trunk, peers),
   ))

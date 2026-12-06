@@ -991,7 +991,7 @@ fn reserve_alias(
       let count = original_max + 1
       let offset = max_local_id + 1
       use _ <- result.try(check(
-        count == 0 || offset <= max_safe_integer - count,
+        count == 0 || offset <= max_safe_integer - { count - 1 },
         "alias reservation exceeds the safe integer range",
       ))
       Ok(AliasContext(

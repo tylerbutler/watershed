@@ -9,6 +9,23 @@ import watershed/tree/schema_builder as builder
 @target(erlang)
 import watershed_beam as facade
 
+pub fn shared_tree_issue47_nonrevertible_commit_disposes_redo_test() {
+  let stack = history.History(["undo"], ["redo", "older redo"])
+  history.route(stack, tree.DefaultCommit, True, None)
+  |> expect.to_equal(
+    history.Routed(history.History(["undo"], []), [
+      "redo",
+      "older redo",
+    ]),
+  )
+  history.route(stack, tree.DefaultCommit, False, None)
+  |> expect.to_equal(history.Routed(stack, []))
+  history.route(stack, tree.UndoCommit, True, None)
+  |> expect.to_equal(history.Routed(stack, []))
+  history.route(stack, tree.RedoCommit, True, None)
+  |> expect.to_equal(history.Routed(stack, []))
+}
+
 pub fn tree_api_history_routes_local_kinds_and_releases_redo_test() {
   let initial = history.new()
   history.route(initial, tree.DefaultCommit, False, Some("remote"))
