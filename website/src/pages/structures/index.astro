@@ -22,12 +22,6 @@ import { categories } from "../../data/structures";
         family to see how each structure works, what it can render
         optimistically, and what it is best for.
       </p>
-      <div class="cta-row">
-        <a class="cta-quiet" href="/foundations/schema">See how a field is typed →</a>
-        <a class="cta-quiet" href="/guide">Build an app with these →</a>
-        <a class="cta-quiet" href="/models">Compare DDS · CRDT · OT →</a>
-        <a class="cta-quiet" href="/#demo">Watch them converge ↓</a>
-      </div>
     </div>
   </header>
 
@@ -56,6 +50,13 @@ import { categories } from "../../data/structures";
       ))
     }
   </main>
+
+  <nav class="cta-row" aria-label="Related structure guides">
+    <a class="cta-quiet" href="/foundations/schema">See how a field is typed →</a>
+    <a class="cta-quiet" href="/guide">Build an app with these →</a>
+    <a class="cta-quiet" href="/models">Compare DDS · CRDT · OT →</a>
+    <a class="cta-quiet" href="/#demo">Watch them converge ↓</a>
+  </nav>
 
   <section class="kernels" id="kernels" aria-labelledby="kernels-title">
     <h2 id="kernels-title">Under every structure, a kernel</h2>
@@ -140,7 +141,9 @@ import { categories } from "../../data/structures";
   }
 
   .cta-row {
-    margin-top: var(--space-xl);
+    max-width: 68rem;
+    margin-inline: auto;
+    padding: 0 var(--content-pad) var(--space-2xl);
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-lg);

@@ -13,10 +13,17 @@ import Sheet from "../layouts/Sheet.astro";
     </div>
   </header>
   <main class="s-main">
-    <div class="s-inner" id="search">
-      <noscript>
-        <p class="s-note">Search needs JavaScript. The full index is at the foot of every sheet.</p>
-      </noscript>
+    <div class="s-inner">
+      <label class="s-search-label" for="sheet-query">Find a structure or behavior</label>
+      <p class="s-search-help" id="search-help">
+        Try a shorter term, such as <code>counter</code> or <code>reconnect</code>.
+        Or browse the <a href="/guide">Guide</a> or <a href="/structures">Field atlas</a>.
+      </p>
+      <div id="search">
+        <noscript>
+          <p class="s-note">Search needs JavaScript. The full index is at the foot of every sheet.</p>
+        </noscript>
+      </div>
     </div>
   </main>
 </Sheet>
@@ -42,13 +49,21 @@ import Sheet from "../layouts/Sheet.astro";
     const PagefindUI = window.PagefindUI;
     if (!PagefindUI) throw new Error("Pagefind UI did not load");
     new PagefindUI({ element: "#search", showSubResults: true, showImages: false, resetStyles: false });
-    host?.querySelector<HTMLInputElement>("input")?.focus();
+    const input = host?.querySelector<HTMLInputElement>("input");
+    if (input) {
+      input.id = "sheet-query";
+      input.setAttribute("aria-describedby", "search-help");
+      input.focus();
+    }
   }
 
   mountSearch().catch(() => {
     if (host) {
+      const devNote = import.meta.env.DEV
+        ? " The search index is available in production builds, not on the dev server."
+        : "";
       host.innerHTML =
-        "<p class=\"s-note\">The search index is built with the site (<code>pnpm build</code>) and is not available on the dev server.</p>";
+        `<p class="s-note" role="status">The search interface couldn't load. <a href="">Reload to retry</a>, or use the Guide and Field atlas links above.${devNote}</p>`;
     }
   });
 </script>
@@ -88,6 +103,17 @@ import Sheet from "../layouts/Sheet.astro";
     color: var(--muted);
   }
 
+  .s-search-label {
+    display: block;
+    font-weight: 600;
+  }
+
+  .s-search-help {
+    margin: var(--space-xs) 0 var(--space-lg);
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+
   /* Pagefind UI, printed on the sheet: ink rules, no rounding, sheet type. */
   #search {
     --pagefind-ui-scale: 0.9;
@@ -105,5 +131,10 @@ import Sheet from "../layouts/Sheet.astro";
     background: var(--hairline-faint);
     color: var(--ink);
     font-weight: 650;
+  }
+
+  #search :global(.pagefind-ui__search-input::placeholder) {
+    color: var(--muted);
+    opacity: 1;
   }
 </style>

@@ -20,7 +20,19 @@ const activeId = activeSectionId(path);
       <span class="si-name">watershed</span>
       <span class="si-tag annot">Collaborative data structures for Gleam</span>
     </a>
-    <nav class="si-nav" aria-label="Sheet index">
+    <button
+      class="si-toggle annot"
+      type="button"
+      aria-controls="sheet-index-links"
+      aria-expanded="false"
+      hidden
+    >
+      Sheets
+      <svg width="12" height="8" viewBox="0 0 12 8" fill="none" aria-hidden="true">
+        <path d="m1 1 5 5 5-5" stroke="currentColor" stroke-width="1.5" />
+      </svg>
+    </button>
+    <nav id="sheet-index-links" class="si-nav" aria-label="Sheet index">
       {
         topNavigationGroups.map((group) => (
           <span class="si-group">
@@ -29,8 +41,10 @@ const activeId = activeSectionId(path);
                 href={item.href}
                 class:list={["si-link", "annot", { "si-link-out": item.external }]}
                 aria-current={item.id === activeId ? "page" : undefined}
+                aria-keyshortcuts={item.id === "search" ? "Control+k Meta+k" : undefined}
               >
                 {item.label}
+                {item.id === "search" && <kbd class="si-search-key" data-search-key aria-hidden="true">Ctrl K</kbd>}
                 {item.external && <span aria-hidden="true"> ↗</span>}
               </a>
             ))}
@@ -107,6 +121,31 @@ const activeId = activeSectionId(path);
     gap: var(--space-xs) var(--space-lg);
   }
 
+  .si-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: 2.75rem;
+    padding: var(--space-xs) var(--space-sm);
+    border: 1px solid var(--hairline);
+    background: var(--bg);
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  .si-toggle:hover {
+    border-color: var(--ink);
+  }
+
+  .si-toggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+
+  .si-toggle[hidden],
+  .si-nav[hidden] {
+    display: none;
+  }
+
   .si-group {
     display: inline-flex;
     align-items: baseline;
@@ -119,6 +158,11 @@ const activeId = activeSectionId(path);
     color: var(--muted);
     padding-bottom: 0.15rem;
     transition: color var(--dur-feedback) var(--ease-out-quart);
+  }
+
+  .si-search-key {
+    margin-inline-start: 0.4em;
+    font: inherit;
   }
 
   .si-link:hover,
@@ -185,6 +229,17 @@ const activeId = activeSectionId(path);
   /* Narrow screens: the row scrolls, so fade its trailing edge as a cue and
      leave room for the last link to scroll clear of the fade. */
   @media (max-width: 760px) {
+    .si-primary {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+    }
+
+    .si-nav {
+      grid-column: 1 / -1;
+      padding-block: var(--space-xs);
+    }
+
     .si-context {
       mask-image: linear-gradient(to right, black calc(100% - 2rem), transparent);
       padding-inline-end: 2rem;
@@ -222,6 +277,46 @@ const activeId = activeSectionId(path);
 </style>
 
 <script>
+  const toggle = document.querySelector<HTMLButtonElement>(".si-toggle");
+  const index = document.getElementById("sheet-index-links");
+  const mobile = matchMedia("(max-width: 760px)");
+  function syncIndex() {
+    if (!toggle || !index) return;
+    toggle.hidden = !mobile.matches;
+    index.hidden = mobile.matches;
+    toggle.setAttribute("aria-expanded", String(!index.hidden));
+  }
+  toggle?.addEventListener("click", () => {
+    if (!index) return;
+    index.hidden = !index.hidden;
+    toggle.setAttribute("aria-expanded", String(!index.hidden));
+  });
+  index?.closest<HTMLElement>(".sheet-index")?.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !mobile.matches || !toggle || !index) return;
+    index.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.focus();
+  });
+  mobile.addEventListener("change", syncIndex);
+  syncIndex();
+
+  const search = document.querySelector<HTMLAnchorElement>('.si-nav a[href="/search"]');
+  const searchKey = search?.querySelector("[data-search-key]");
+  if (searchKey && navigator.platform.startsWith("Mac")) searchKey.textContent = "⌘ K";
+  document.addEventListener("keydown", (event) => {
+    if (
+      event.defaultPrevented || event.repeat || !search ||
+      !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
+      event.key.toLowerCase() !== "k"
+    ) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (
+      target.isContentEditable || target.closest("input, textarea, select")
+    )) return;
+    event.preventDefault();
+    search.click();
+  });
+
   // Bring the current sheet into view in a sideways-scrolling sub-nav,
   // without moving the page vertically.
   const current = document.querySelector<HTMLElement>(

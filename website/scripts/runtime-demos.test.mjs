@@ -79,6 +79,10 @@ test("demo playback starts at half speed and remains adjustable", { timeout: 120
       assert.equal(response?.status(), 200);
       await page.waitForSelector(slider);
       assert.deepEqual(await playback(), ["0.5", "0.5×"]);
+      if (path === "/guide/race") {
+        await page.focus(".gr-clock summary");
+        await page.keyboard.press("Enter");
+      }
       await page.focus(slider);
       await page.keyboard.press("ArrowRight");
       assert.deepEqual(await playback(), ["0.75", "0.75×"]);

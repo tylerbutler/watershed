@@ -179,6 +179,15 @@ const waves = [wave(0.4), wave(2.1), wave(4.4)];
 
   /* bedrock hatching: the geological symbol for the layer everything rests on */
   .bedrock {
+    padding-bottom: calc(var(--space-lg) + 1rem);
+    background: var(--bg);
+  }
+
+  .bedrock::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 1rem;
     background: repeating-linear-gradient(
       -45deg,
       transparent 0 9px,

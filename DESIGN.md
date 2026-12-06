@@ -107,8 +107,10 @@ sections themselves get plain headings — no per-section eyebrows.
 - Scroll reveals (`src/scripts/motion.js`) animate *visible-by-default*
   content with WAAPI at trigger time — nothing is hidden if JS fails.
   Variants: `rise` (up) and `settle` (strata settle downward).
-- Demo ops travel as dots (magenta toward the sequencer, ink outward). On
-  first reveal the demo submits one scripted op so convergence is witnessed
+- Demo ops travel as dots (magenta toward the sequencer, ink outward).
+  Counter-family sheets keep client paper above the transport layer so
+  moving labels never cover the totals or pending deltas. On first reveal
+  the demo submits one scripted op so convergence is witnessed
   without interaction (skipped after user input). Under reduced motion the
   scripted op still runs — dotless and without the reveal delay — so the
   visitor lands on `SN 1` and a populated op log instead of an inert rig:
@@ -143,19 +145,32 @@ sections themselves get plain headings — no per-section eyebrows.
   The map badge counts pending *keys* (`1 key pending`) while the status
   counts held *writes* (`2 writes to resubmit`). A map write that replaces
   another client's write its author never saw logs `· overwrites #NN`.
-- **Gauge strip** (`.gauge-strip`, homepage demo): below 1080px the stacked
-  rig can't show action and evidence together, so a recorder strip pins to the
-  viewport bottom while the section is in view — per-client mono gauge values
-  (magenta italic while pending) under a one-line key naming the gauges in
-  column order, plus a race button proxy. It mirrors the map
-  replicas' DOM via MutationObserver; map view only.
+- **Gauge strip** (`.gauge-strip`, map and counter-family demos): below 1080px the stacked
+  rig can't show action and evidence together, so an in-flow recorder precedes
+  the full rig: per-client mono gauge values (magenta italic while pending),
+  a key naming the gauges in column order, and a race button proxy. It never
+  covers the client controls. Counter-family views show each client's total
+  and pending delta, with a mode-specific race label. It mirrors the active
+  replicas' DOM via MutationObserver, never a separate model of kernel state.
+- **Guide race**: actions and convergence status precede the real boards.
+  Below 1080px the boards remain side by side, with the sequencer beneath.
+  Narrow screens reduce panel gutters. The notes-only lesson omits unused
+  vote tallies at every size; note text, authors, counts, and pending state remain.
+  Animation speed and jitter live in the native **Clock settings** disclosure.
+- **Field atlas**: family choices precede the secondary reading routes.
+  The hub introduces its taxonomy, then immediately offers a family to open.
+- **Search accelerator**: Ctrl+K (Cmd+K on Mac) opens the search sheet with
+  its input focused. The index advertises the shortcut; editable fields,
+  modified alternatives, and handled events keep their native keys.
 - The field-notes toggle lives with the merge-rule copy above the rig, next to
   where its panel appears (`rig.before`), not down in the control bar. A small
   question-mark stamp explains the annotations on pointer hover; the checkbox
   receives the same explanation through `aria-describedby`.
 - Demo gauges are river gauges: values clamp at 0 and each row's `−` disables
   at the floor. Reset/race writes are clamped the same way.
-- Bedrock hatching: `repeating-linear-gradient(-45deg, …)` diagonal in `--contour-faint`.
+- Bedrock hatching: `repeating-linear-gradient(-45deg, …)` diagonal in
+  `--contour-faint`, confined to a lower rail so the shared-core text sits
+  on uninterrupted paper.
 - Astro scoped styles don't reach JS-created elements — use `:global()` for
   anything rendered from `demo.js`.
 - The demo imports the real compiled kernels from
@@ -247,11 +262,16 @@ sections themselves get plain headings — no per-section eyebrows.
   the nav (`alsoMatch` in `src/data/navigation.ts`); `/sharedtree` lights
   Models and `/patterns` lights Guide.
 - A **Skip to content** link precedes the sheet index on every page.
+- Below 760px, the **Sheets** button discloses the full primary index.
+  Contextual navigation stays visible; Escape closes the index and returns
+  focus to the button. Desktop and no-JavaScript views keep the links visible.
 - Code figures and the install line get a **Copy** button
   (`src/scripts/copy-code.ts`).
 - **Search** (`/search`) uses Pagefind, indexed by `postbuild`. Only the
   sheet body is indexed (`data-pagefind-body`); breadcrumbs and the Ecosystem
-  footer are ignored. The dev server has no index.
+  footer are ignored. The dev server has no index. The input has a visible
+  label and readable placeholder; query hints and Guide / Field atlas links
+  provide a route onward when nothing matches or the index cannot load.
 - The install line pins the commit the site was built from
   (`src/data/pin.ts`: `WORKERS_CI_COMMIT_SHA`, else `git rev-parse HEAD`).
 - Annotations that list Gleam identifiers use `.annot--code`, which keeps

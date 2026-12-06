@@ -15,7 +15,7 @@ const clients = [
 
 <section
   id="guide-race-demo"
-  class="gr"
+  class:list={["gr", { "gr--notes": notesOnly }]}
   aria-labelledby="guide-race-title"
 >
   <div class="gr-head" data-reveal="rise">
@@ -32,6 +32,62 @@ const clients = [
       accepts it, the note turns black on both boards. Both notes remain.
     </p>
   </div>
+
+  <div class="gr-controls" data-reveal="rise">
+    <button type="button" class="race-btn" data-guide-race-add disabled>
+      Add two notes
+    </button>
+    <button type="button" class="race-btn" data-guide-race-votes disabled hidden={notesOnly}>
+      Cast three votes
+    </button>
+    <button
+      type="button"
+      class="reset-btn"
+      data-guide-race-reset
+      aria-label="Reset the retro board race demo"
+      disabled
+    >
+      Reset
+    </button>
+    <details class="gr-clock">
+      <summary>Clock settings</summary>
+      <div>
+        <label class="gr-pace">
+          <span class="annot">Animation speed</span>
+          <input
+            type="range"
+            min="0.25"
+            max="2"
+            step="0.25"
+            value={DEFAULT_PLAYBACK_SPEED}
+            data-guide-race-pace
+            title="Playback only; does not affect simulated ordering."
+            disabled
+          />
+          <output data-guide-race-pace-out>{DEFAULT_PLAYBACK_SPEED}×</output>
+        </label>
+        <label class="gr-toggle">
+          <input
+            type="checkbox"
+            data-guide-race-latency-variance
+            title="Add random ±100 ms per hop; arrival order may change."
+            disabled
+          />
+          <span class="annot">Jitter ±100&nbsp;ms</span>
+        </label>
+      </div>
+    </details>
+    <p class="status" data-guide-race-status role="status">
+      <span class="stamp booting">Loading</span>
+      starting the live demo…
+    </p>
+  </div>
+
+  <p class="controls-hint">
+    {notesOnly
+      ? "Reset to race again."
+      : "Each button runs one clean race. Reset the board to try again."}
+  </p>
 
   <div class="gr-rig" data-guide-race-rig>
     {
@@ -51,7 +107,7 @@ const clients = [
             <header class="gr-lane-head">
               <div>
                 <h4>Went well</h4>
-                <p class="annot">add-wins notes · signed vote tally</p>
+                <p class="annot">{notesOnly ? "add-wins notes" : "add-wins notes · signed vote tally"}</p>
               </div>
               <span class="annot" data-note-count>1 note</span>
             </header>
@@ -82,59 +138,6 @@ const clients = [
 
     <div class="flow-layer" data-flow-layer aria-hidden="true"></div>
   </div>
-
-  <div class="gr-controls" data-reveal="rise">
-    <label class="gr-pace">
-      <span class="annot">Animation speed</span>
-      <input
-        type="range"
-        min="0.25"
-        max="2"
-        step="0.25"
-        value={DEFAULT_PLAYBACK_SPEED}
-        data-guide-race-pace
-        title="Playback only; does not affect simulated ordering."
-        disabled
-      />
-      <output data-guide-race-pace-out>{DEFAULT_PLAYBACK_SPEED}×</output>
-    </label>
-    <label class="gr-toggle">
-      <input
-        type="checkbox"
-        data-guide-race-latency-variance
-        title="Add random ±100 ms per hop; arrival order may change."
-        disabled
-      />
-      <span class="annot">Jitter ±100&nbsp;ms</span>
-    </label>
-
-    <button type="button" class="race-btn" data-guide-race-add disabled>
-      Add two notes at once
-    </button>
-    <button type="button" class="race-btn" data-guide-race-votes disabled hidden={notesOnly}>
-      Cast three votes
-    </button>
-    <button
-      type="button"
-      class="reset-btn"
-      data-guide-race-reset
-      aria-label="Reset the retro board race demo"
-      disabled
-    >
-      Reset
-    </button>
-
-    <p class="status" data-guide-race-status role="status">
-      <span class="stamp booting">Loading</span>
-      starting the live demo…
-    </p>
-  </div>
-
-  <p class="controls-hint">
-    {notesOnly
-      ? "Reset restores the starting board."
-      : "Each button runs one clean race. Reset restores the starting board."}
-  </p>
 
   <noscript>
     <p class="demo-noscript">
@@ -230,7 +233,8 @@ const clients = [
     border-bottom: 1px solid var(--hairline);
   }
 
-  .gr-client-head h3 {
+  .gr .gr-client-head h3 {
+    margin: 0;
     font-size: 1rem;
     font-weight: 650;
     font-stretch: 115%;
@@ -263,6 +267,7 @@ const clients = [
   }
 
   .gr-lane-head h4 {
+    margin: 0;
     font-size: 0.95rem;
     font-weight: 600;
     letter-spacing: 0.01em;
@@ -325,6 +330,10 @@ const clients = [
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
+  }
+
+  .gr--notes .gr-board :global(.gr-vote-wrap) {
+    display: none;
   }
 
   .gr-board :global(.gr-vote) {
@@ -477,7 +486,26 @@ const clients = [
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-xl);
+    gap: var(--space-sm);
+  }
+
+  .gr-clock summary {
+    padding: 0.65rem 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .gr-clock[open] {
+    flex-basis: 100%;
+  }
+
+  .gr-clock > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-md) var(--space-xl);
+    padding-block: var(--space-sm);
   }
 
   .gr-pace,
@@ -514,7 +542,8 @@ const clients = [
   .race-btn {
     padding: 0.65rem 1.2rem;
     border: 1px solid var(--ink);
-    background: var(--bg);
+    background: var(--ink);
+    color: var(--bg);
     font-weight: 600;
     cursor: pointer;
     transition:
@@ -523,7 +552,7 @@ const clients = [
   }
 
   .race-btn:hover:enabled {
-    background: var(--hairline-faint);
+    background: var(--muted);
   }
 
   .race-btn:active:enabled {
@@ -558,7 +587,9 @@ const clients = [
     cursor: default;
   }
 
-  .status {
+  .gr .status {
+    margin: 0;
+    flex-basis: 100%;
     font-size: var(--text-sm);
     color: var(--muted);
     display: flex;
@@ -590,8 +621,13 @@ const clients = [
 
   @media (max-width: 1080px) {
     .gr-rig {
-      grid-template-areas: "a" "seq" "b";
-      grid-template-columns: 1fr;
+      grid-template-areas: "a b" "seq seq";
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .gr-channel {
+      flex-direction: row;
+      padding-top: 0;
     }
 
     .gr-op-log {
@@ -600,10 +636,48 @@ const clients = [
   }
 
   @media (max-width: 36rem) {
+    .gr-rig {
+      gap: var(--space-sm) var(--space-xs);
+      margin-top: var(--space-md);
+    }
+
     .gr-lane-head,
     .gr-client-head {
       flex-direction: column;
       align-items: flex-start;
+      gap: var(--space-2xs);
+      padding: var(--space-xs);
+    }
+
+    .gr-client-head h3 {
+      font-size: 0.85rem;
+    }
+
+    .gr-board {
+      margin: var(--space-xs);
+    }
+
+    .gr-board :global(.gr-notes) {
+      padding: var(--space-xs);
+      gap: var(--space-xs);
+    }
+
+    .gr-board :global(.gr-note) {
+      padding: var(--space-xs);
+      gap: var(--space-xs);
+    }
+
+    .gr-board :global(.gr-note-text) {
+      font-size: 0.9375rem;
+    }
+
+    .gr-board :global(.gr-note-meta .annot) {
+      font-size: 0.6875rem;
+      letter-spacing: 0;
+    }
+
+    .gr--notes .gr-lane-head p {
+      display: none;
     }
 
     .gr-board :global(.gr-note-meta) {
