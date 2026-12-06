@@ -1,5 +1,5 @@
 name = "watershed_lustre"
-version = "0.1.0"
+version = "0.2.0"
 description = "Lustre effect bindings for watershed — connect, subscription, and timer effects that make the JS DDS client feel framework-native"
 licences = ["MIT"]
 repository = { type = "github", user = "tylerbutler", repo = "watershed" }

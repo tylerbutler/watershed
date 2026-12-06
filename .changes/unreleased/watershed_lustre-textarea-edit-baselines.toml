@@ -1,3 +1,0 @@
-package = "watershed_lustre"
-kind = "Fixed"
-body = "Keep unrelated concurrent remote text when a textarea receives more input after IME composition, and use selection and input metadata to target the intended repeated characters. Rejected browser input is available through `textarea.rejected_value` for recovery."
