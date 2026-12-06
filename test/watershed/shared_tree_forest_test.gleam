@@ -418,7 +418,7 @@ pub fn shared_tree_forest_import_refuses_invalid_metadata_test() -> Nil {
   let assert [entry] = data.detached
   let assert Ok(too_large) = int.parse("9007199254740992")
   [
-    forest.ForestData(..data, next_detached_root_id: -1),
+    forest.ForestData(..data, next_detached_root_id: -2),
     forest.ForestData(..data, next_detached_root_id: 0),
     forest.ForestData(..data, next_detached_root_id: too_large),
     forest.ForestData(..data, root: None),
@@ -528,6 +528,57 @@ pub fn shared_tree_forest_ownership_cycle_is_atomic_test() -> Nil {
   forest.read_node(detached, reference) |> expect.to_equal(Ok(leaf))
 }
 
+pub fn shared_tree_issue47_last_detached_root_allocates_once_test() {
+  let maximum = 9_007_199_254_740_991
+  let assert Ok(state) =
+    forest.import_data(
+      view_a(),
+      stored_schema(),
+      forest.ForestData(Some(root()), [], maximum),
+    )
+  let state =
+    apply(
+      state,
+      forest.DeltaData(..empty_delta(), build: [
+        forest.Build(atom(0), [types.NumberValue(1.0)]),
+      ]),
+    )
+  let assert Ok(data) = forest.export_data(state)
+  let assert [entry] = data.detached
+  entry.forest_root_id |> expect.to_equal(maximum)
+  data.next_detached_root_id |> expect.to_equal(-1)
+  let assert Ok(state) = forest.import_data(view_b(), stored_schema(), data)
+  let assert Ok(build) =
+    forest.delta(
+      forest.DeltaData(..empty_delta(), build: [
+        forest.Build(atom(1), [types.NumberValue(2.0)]),
+      ]),
+    )
+  forest.apply_delta(state, build)
+  |> expect.to_equal(
+    Error(types.CorruptData("detached index", "root identifiers are exhausted")),
+  )
+  forest.export_data(state) |> expect.to_equal(Ok(data))
+  let destroyed =
+    apply(
+      state,
+      forest.DeltaData(..empty_delta(), destroy: [forest.Destroy(atom(0), 1)]),
+    )
+  let assert Ok(empty) = forest.export_data(destroyed)
+  empty.detached |> expect.to_equal([])
+  let assert Ok(restored) = forest.import_data(view_a(), stored_schema(), empty)
+  forest.apply_delta(restored, build) |> expect.to_be_error
+  forest.import_data(
+    view_a(),
+    stored_schema(),
+    forest.ForestData(..data, detached: [
+      forest.DetachedTreeData(..entry, forest_root_id: maximum + 1),
+    ]),
+  )
+  |> expect.to_be_error
+  Nil
+}
+
 pub fn shared_tree_forest_safe_integer_boundaries_test() -> Nil {
   let assert Ok(initial) = forest.new(view_a(), stored_schema(), Some(root()))
   let high = atom(9_007_199_254_740_991)
@@ -549,7 +600,10 @@ pub fn shared_tree_forest_safe_integer_boundaries_test() -> Nil {
     forest.import_data(
       view_b(),
       stored_schema(),
-      forest.ForestData(..data, next_detached_root_id: high.local_id),
+      forest.ForestData(
+        ..data,
+        next_detached_root_id: forest.exhausted_detached_root_id,
+      ),
     )
   let assert Ok(before) = forest.export_data(exhausted)
   let assert Ok(build) =

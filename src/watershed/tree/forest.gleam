@@ -22,6 +22,9 @@ import watershed/tree/types.{
 
 const max_safe_integer = 9_007_199_254_740_991
 
+/// No detached root IDs remain. This value is not a root ID.
+pub const exhausted_detached_root_id = -1
+
 const largest_finite = 1.7976931348623157e308
 
 type Node {
@@ -132,6 +135,7 @@ pub type DetachedTreeData {
   )
 }
 
+/// The next detached root ID is nonnegative or `exhausted_detached_root_id`.
 pub type ForestData {
   ForestData(
     root: Option(TreeValue),
@@ -573,7 +577,8 @@ pub fn import_data(
   data: ForestData,
 ) -> Result(Forest, TreeError) {
   use _ <- result.try(check(
-    data.next_detached_root_id >= 0
+    data.next_detached_root_id == exhausted_detached_root_id
+      || data.next_detached_root_id >= 0
       && data.next_detached_root_id <= max_safe_integer,
     "detached index",
     "invalid allocation watermark",
@@ -595,7 +600,11 @@ pub fn import_data(
       use _ <- result.try(validate_atom(entry.id, 1))
       use _ <- result.try(check(
         entry.forest_root_id >= 0
-          && entry.forest_root_id < data.next_detached_root_id,
+          && entry.forest_root_id <= max_safe_integer
+          && {
+          data.next_detached_root_id == exhausted_detached_root_id
+          || entry.forest_root_id < data.next_detached_root_id
+        },
         atom_location(entry.id),
         "detached root exceeds allocation watermark",
       ))
@@ -886,15 +895,19 @@ fn register(
   ))
   let next = state.detached.next_root_id
   use _ <- result.try(check(
-    next < max_safe_integer,
+    next >= 0 && next <= max_safe_integer,
     "detached index",
     "root identifiers are exhausted",
   ))
   let state = put_entry(state, id, DetachedEntry(node_id, next, revision))
+  let next = case next == max_safe_integer {
+    True -> exhausted_detached_root_id
+    False -> next + 1
+  }
   Ok(
     Forest(
       ..state,
-      detached: DetachedIndex(..state.detached, next_root_id: next + 1),
+      detached: DetachedIndex(..state.detached, next_root_id: next),
     ),
   )
 }

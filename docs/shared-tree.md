@@ -437,14 +437,14 @@ entry. Settlement reports the sequenced outcome, not a successful local edit
 or merge.
 
 ```gleam
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import watershed/tree
 import watershed/tree/error
 import watershed/tree/history_stack as history
 
 pub type HistoryMessage {
-  Captured(tree.CommitKind, tree.Revertible)
+  Captured(tree.CommitKind, Bool, Option(tree.Revertible))
   Settled(tree.CommitOutcome)
   Disposed(tree.Revertible)
 }
@@ -455,12 +455,12 @@ pub fn watch_history(
   report: fn(error.Error) -> Nil,
 ) -> Result(tree.Subscription, error.Error) {
   tree.subscribe_commits(handle, fn(event) {
-    let tree.CommitEvent(kind, _, factory, settlement) = event
+    let tree.CommitEvent(kind, local, factory, settlement) = event
     case factory {
-      None -> Nil
+      None -> enqueue(Captured(kind, local, None))
       Some(acquire) ->
         case acquire(fn(entry) { enqueue(Disposed(entry)) }) {
-          Ok(entry) -> enqueue(Captured(kind, entry))
+          Ok(entry) -> enqueue(Captured(kind, local, Some(entry)))
           Error(error) -> report(error)
         }
     }
@@ -490,9 +490,11 @@ pub fn undo(
 
 `enqueue` must defer application updates: commit callbacks must not reenter
 an update loop during a revert. The Lustre bindings do this with microtasks.
-Route a captured entry with `history.route(stack, kind, True, Some(entry))`.
+Route each captured commit with `history.route(stack, kind, local, entry)`.
 It returns the next stack and entries to dispose when a new default commit
-clears redo. Undo commits route to redo; redo commits route to undo.
+clears redo, including schema commits with no revertible. Remote commits leave
+both stacks unchanged. Edits that produce no commit need no routing.
+Undo commits route to redo; redo commits route to undo.
 For redo, use `next_redo` and `consume_redo`. Consume an entry only after
 reversion succeeds. `prune` removes disposed entries; `clear` returns all
 remaining entries for cleanup. The helper is pure: it subscribes to nothing,
@@ -619,6 +621,10 @@ transactions, unmerged local branches, detached graphs, pending attachments or
 aliases, pending ordinary DDS edits, and incomplete replay rather than losing
 that state. Settle or dispose those before capturing. The checkpoint is a
 local recovery format, not a Fluid summary or a portable branch format.
+
+At the detached-root ID limit, checkpoints use `nextRoot: -1` to record
+exhaustion. Readers without this sentinel support reject those checkpoints,
+so keep a compatible reader when upgrading or rolling back.
 
 `just shared-tree-recovery-interop` exercises disk capture, process kill, and
 fresh-process restoration through pinned Floodgate for all JavaScript/BEAM

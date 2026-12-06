@@ -115,6 +115,35 @@ fn roundtrip(value: json.Json) -> json.Json {
   |> json_ot.to_json
 }
 
+pub fn shared_tree_issue47_exhausted_recovery_watermark_roundtrips_test() {
+  let view_id = view("30000000-0000-4000-8000-000000000003")
+  let initial = initial_state(local_session(), view_id)
+  let assert Ok(data) = tree_kernel.capture_recovery(initial)
+  let forest.ForestData(root, detached, _) = data.visible
+  let exhausted =
+    forest.ForestData(root, detached, forest.exhausted_detached_root_id)
+  let assert Ok(state) =
+    tree_kernel.restore_recovery(
+      tree_kernel.RecoveryState(
+        ..data,
+        visible: exhausted,
+        sequenced: exhausted,
+      ),
+      view_id,
+    )
+  let compressor = fluid_ids.new(local_session())
+  let assert Ok(encoded) = recovery.capture(state, compressor)
+  let assert Ok(restored) =
+    recovery.restore(
+      roundtrip(encoded),
+      view("40000000-0000-4000-8000-000000000004"),
+      compressor,
+    )
+  let assert Ok(restored_data) = tree_kernel.capture_recovery(restored)
+  restored_data.visible |> expect.to_equal(exhausted)
+  restored_data.sequenced |> expect.to_equal(exhausted)
+}
+
 pub fn pending_move_recovery_preserves_native_history_test() {
   let #(compressor, ids) = revisions(12)
   let assert [

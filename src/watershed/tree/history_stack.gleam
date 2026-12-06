@@ -17,6 +17,8 @@ pub fn new() -> History(entry) {
   History([], [])
 }
 
+/// Route accepted commit events. Do not call for edits that produce no commit.
+/// A local default commit clears redo even when no revertible is available.
 pub fn route(
   history: History(entry),
   kind: tree.CommitKind,
@@ -24,7 +26,12 @@ pub fn route(
   entry: Option(entry),
 ) -> Routed(entry) {
   case local, entry {
-    False, _ | _, None -> Routed(history, [])
+    False, _ -> Routed(history, [])
+    True, None ->
+      case kind {
+        tree.DefaultCommit -> Routed(History(history.undo, []), history.redo)
+        tree.UndoCommit | tree.RedoCommit -> Routed(history, [])
+      }
     True, Some(entry) -> {
       let History(undo:, redo:) = history
       case kind {

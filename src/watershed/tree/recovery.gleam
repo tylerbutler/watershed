@@ -1,4 +1,5 @@
 //// Local versioned checkpoints for pending SharedTree state.
+//// Forest `nextRoot` uses `forest.exhausted_detached_root_id` after exhaustion.
 
 import gleam/int
 import gleam/json.{type Json}

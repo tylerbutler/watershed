@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "Clear SharedTree redo after local commits without revertibles, restore exhausted detached-root allocation from summaries, accept alias ranges ending at the maximum safe ID, and reject unfinalized remote IDs while preserving local eager allocation."

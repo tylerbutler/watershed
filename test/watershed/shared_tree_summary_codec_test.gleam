@@ -844,6 +844,80 @@ pub fn shared_tree_summary_rejects_handles_and_wrong_versions_test() {
   Nil
 }
 
+pub fn shared_tree_issue47_maximum_summary_watermark_roundtrips_test() {
+  let assert Ok(owner) =
+    fluid_ids.session_id("10000000-0000-4000-8000-000000000001")
+  let compressor = fluid_ids.new(owner)
+  let assert Ok(view_id) =
+    fluid_ids.stable_id("00000000-0000-4000-8000-000000000012")
+  let assert Ok(stored) =
+    schema.stored_from_string(
+      "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.string\":{\"kind\":{\"leaf\":1}}},\"root\":{\"kind\":\"Optional\",\"types\":[\"com.fluidframework.leaf.string\"]}}",
+    )
+  let maximum = 9_007_199_254_740_991
+  let value =
+    summary.TreeSummaryData(
+      stored,
+      summary.ForestSummary([
+        #("repair-9007199254740991", [types.StringValue("retained")]),
+      ]),
+      summary.DetachedFieldIndex(
+        [
+          summary.DetachedField(summary.RootRevision, 0, maximum),
+        ],
+        maximum,
+      ),
+      summary.EditManagerSummary([], []),
+    )
+  let assert Ok(view) = schema.view_from_json(schema.stored_to_json(stored))
+  list.each([-2, -1, maximum + 1], fn(invalid) {
+    tree_summary.from_wire(
+      summary.TreeSummaryData(
+        ..value,
+        detached: summary.DetachedFieldIndex([], invalid),
+      ),
+      view_id,
+      compressor,
+      0,
+      0,
+    )
+    |> expect.to_be_error
+  })
+  list.each(
+    [
+      value,
+      summary.TreeSummaryData(
+        ..value,
+        forest: summary.ForestSummary([]),
+        detached: summary.DetachedFieldIndex([], maximum),
+      ),
+    ],
+    fn(value) {
+      let assert Ok(encoded) =
+        summary.encode(
+          value,
+          owner,
+          codec.EncodeContext(codec.Fluid310, compressor, Some(stored)),
+        )
+      let assert Ok(decoded) =
+        summary.decode(
+          encoded,
+          None,
+          owner,
+          codec.DecodeContext(codec.Fluid310, compressor),
+        )
+      let assert Ok(snapshot) =
+        tree_summary.from_wire(decoded, view_id, compressor, 0, 0)
+      let #(_, data, _) = tree_kernel.snapshot_parts(snapshot)
+      data.next_detached_root_id |> expect.to_equal(-1)
+      let assert Ok(state) =
+        tree_runtime.restore(snapshot, view_id, view, compressor)
+      let assert Ok(snapshot) = tree_kernel.snapshot(state)
+      tree_summary.to_wire(snapshot) |> expect.to_equal(Ok(value))
+    },
+  )
+}
+
 pub fn shared_tree_summary_accepts_absent_optional_root_test() {
   let assert Ok(owner) =
     fluid_ids.session_id("10000000-0000-4000-8000-000000000001")
