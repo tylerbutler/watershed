@@ -277,6 +277,275 @@ pub fn directory_snapshot_round_trips_test() -> Nil {
   channel.same_snapshot(snapshot, decoded) |> expect.to_be_true()
 }
 
+pub fn issue46_attach_snapshot_preserves_view_without_changing_summary_test() -> Nil {
+  let state = directory_kernel.new()
+  let assert Ok(#(state, _, operation, _)) =
+    directory_kernel.set(state, "/", "confirmed", json.int(1))
+  let state = ack(state, operation)
+  let assert Ok(#(state, _, Some(operation), _)) =
+    directory_kernel.create_subdirectory(state, "/", "sequenced", 1)
+  let state = ack(state, operation)
+  let assert Ok(#(state, _, operation, _)) =
+    directory_kernel.set(state, "/sequenced", "old", json.int(2))
+  let state = ack(state, operation)
+  let assert Ok(#(state, _, _, _)) =
+    directory_kernel.delete(state, "/", "confirmed")
+  let assert Ok(#(state, _, _, _)) = directory_kernel.clear(state, "/sequenced")
+  let assert Ok(#(state, _, _, _)) =
+    directory_kernel.set(state, "/sequenced", "new", json.int(3))
+  let assert Ok(#(state, _, Some(_), _)) =
+    directory_kernel.create_subdirectory(state, "/", "pending", 1)
+  let assert Ok(#(state, _, _, _)) =
+    directory_kernel.set(state, "/pending", "new", json.int(4))
+  let assert Ok(#(state, _, Some(_), _)) =
+    directory_kernel.create_subdirectory(state, "/", "removed", 1)
+  let assert Ok(#(state, _, Some(_), last_id)) =
+    directory_kernel.delete_subdirectory(state, "/", "removed")
+
+  let assert Ok(channel.DirectorySnapshot(summary)) =
+    channel.snapshot(channel.DirectoryState(state))
+  summary.storage |> expect.to_equal([#("confirmed", json.int(1))])
+  let assert [#("sequenced", child)] = summary.subdirectories
+  child.storage |> expect.to_equal([#("old", json.int(2))])
+
+  let assert Ok(snapshot) =
+    channel.attach_snapshot(channel.DirectoryState(state))
+  let encoded = checked.value(channel.encode_snapshot(snapshot))
+  let assert Ok(snapshot) =
+    json.parse(
+      json.to_string(encoded),
+      checked.value(channel.snapshot_decoder(channel.DirectoryChannel)),
+    )
+  let assert Ok(channel.DirectoryState(loaded)) =
+    channel.from_snapshot(snapshot, replica: id_b)
+  directory_kernel.entries(loaded, "/") |> expect.to_equal([])
+  directory_kernel.subdirectories(loaded, "/")
+  |> expect.to_equal(["sequenced", "pending"])
+  directory_kernel.entries(loaded, "/sequenced")
+  |> expect.to_equal([#("new", json.int(3))])
+  directory_kernel.entries(loaded, "/pending")
+  |> expect.to_equal([#("new", json.int(4))])
+  directory_kernel.last_pending_message_id(loaded)
+  |> expect.to_equal(Error(Nil))
+  let assert Ok(channel.DirectoryState(attached)) =
+    channel.attach_state(channel.DirectoryState(state), replica: id_a)
+  directory_kernel.last_pending_message_id(attached)
+  |> expect.to_equal(Error(Nil))
+  let assert Ok(#(attached, _, operation, message_id)) =
+    directory_kernel.set(attached, "/pending", "new", json.int(5))
+  message_id |> expect.to_equal(last_id + 1)
+  let attached = ack(attached, operation)
+  directory_kernel.get(attached, "/pending", "new")
+  |> expect.to_equal(Ok(json.int(5)))
+  let assert Ok(#(attached, _, Some(_), _)) =
+    directory_kernel.create_subdirectory(attached, "/pending", "folded", 1)
+  let #(attached, _) =
+    directory_kernel.apply_remote(
+      attached,
+      directory_kernel.CreateSubDirectory("/pending", "folded"),
+      directory_kernel.SequencedMeta(2, 50, 49, 0),
+      1,
+    )
+  let #(attached, _) =
+    directory_kernel.apply_remote(
+      attached,
+      directory_kernel.Set("/pending/folded", "peer", json.int(6)),
+      directory_kernel.SequencedMeta(3, 51, 50, 0),
+      1,
+    )
+  directory_kernel.get(attached, "/pending/folded", "peer")
+  |> expect.to_equal(Ok(json.int(6)))
+}
+
+pub fn issue46_detached_directory_edits_survive_actual_attachment_test() -> Nil {
+  let simulation = new_simulation()
+  let a =
+    runtime_core.create_detached(
+      simulation.a,
+      directory_address,
+      channel.InitDirectory,
+    )
+    |> expect.to_be_ok
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_set(
+      a,
+      directory_address,
+      "/",
+      "old",
+      json.int(1),
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_clear(a, directory_address, "/"))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_set(
+      a,
+      directory_address,
+      "/",
+      "keep",
+      json.int(2),
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_set(
+      a,
+      directory_address,
+      "/",
+      "drop",
+      json.int(3),
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_delete(a, directory_address, "/", "drop"))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_create_subdirectory(
+      a,
+      directory_address,
+      "/",
+      "nested",
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_set(
+      a,
+      directory_address,
+      "/nested",
+      "old",
+      json.int(4),
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_clear(a, directory_address, "/nested"))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_set(
+      a,
+      directory_address,
+      "/nested",
+      "keep",
+      json.int(5),
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_set(
+      a,
+      directory_address,
+      "/nested",
+      "drop",
+      json.int(6),
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_delete(
+      a,
+      directory_address,
+      "/nested",
+      "drop",
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_create_subdirectory(
+      a,
+      directory_address,
+      "/nested",
+      "leaf",
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_set(
+      a,
+      directory_address,
+      "/nested/leaf",
+      "keep",
+      json.int(7),
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_create_subdirectory(
+      a,
+      directory_address,
+      "/",
+      "removed",
+    ))
+  let assert #(a, []) =
+    expect_ok(runtime_core.directory_delete_subdirectory(
+      a,
+      directory_address,
+      "/",
+      "removed",
+    ))
+  let assert #(a, [attach, reference]) =
+    expect_ok(runtime_core.set(
+      a,
+      "watershed/root",
+      "tree",
+      handle.encode_handle(directory_address),
+    ))
+  assert_attached_directory_view(a)
+  let simulation =
+    broadcast(Simulation(..simulation, a: a), id_a, [attach, reference])
+  assert_attached_directory_view(simulation.a)
+  assert_attached_directory_view(simulation.b)
+  let assert #(b, [edit]) =
+    expect_ok(runtime_core.directory_set(
+      simulation.b,
+      directory_address,
+      "/nested/leaf",
+      "keep",
+      json.int(8),
+    ))
+  let simulation = broadcast(Simulation(..simulation, b: b), id_b, [edit])
+  list.each([simulation.a, simulation.b], fn(core) {
+    runtime_core.directory_get(core, directory_address, "/nested/leaf", "keep")
+    |> expect.to_equal(Ok(json.int(8)))
+  })
+  let assert #(a, [edit]) =
+    expect_ok(runtime_core.directory_set(
+      simulation.a,
+      directory_address,
+      "/nested",
+      "keep",
+      json.int(9),
+    ))
+  let simulation = broadcast(Simulation(..simulation, a: a), id_a, [edit])
+  list.each([simulation.a, simulation.b], fn(core) {
+    runtime_core.directory_get(core, directory_address, "/nested", "keep")
+    |> expect.to_equal(Ok(json.int(9)))
+  })
+  let assert #(a, [create]) =
+    expect_ok(runtime_core.directory_create_subdirectory(
+      simulation.a,
+      directory_address,
+      "/nested",
+      "after-attach",
+    ))
+  let simulation = broadcast(Simulation(..simulation, a: a), id_a, [create])
+  let assert #(b, [edit]) =
+    expect_ok(runtime_core.directory_set(
+      simulation.b,
+      directory_address,
+      "/nested/after-attach",
+      "keep",
+      json.int(10),
+    ))
+  let simulation = broadcast(Simulation(..simulation, b: b), id_b, [edit])
+  list.each([simulation.a, simulation.b], fn(core) {
+    runtime_core.directory_get(
+      core,
+      directory_address,
+      "/nested/after-attach",
+      "keep",
+    )
+    |> expect.to_equal(Ok(json.int(10)))
+  })
+}
+
+fn assert_attached_directory_view(core: Core) -> Nil {
+  runtime_core.directory_entries(core, directory_address, "/")
+  |> expect.to_equal([#("keep", json.int(2))])
+  runtime_core.directory_subdirectories(core, directory_address, "/")
+  |> expect.to_equal(["nested"])
+  runtime_core.directory_entries(core, directory_address, "/nested")
+  |> expect.to_equal([#("keep", json.int(5))])
+  runtime_core.directory_subdirectories(core, directory_address, "/nested")
+  |> expect.to_equal(["leaf"])
+  runtime_core.directory_entries(core, directory_address, "/nested/leaf")
+  |> expect.to_equal([#("keep", json.int(7))])
+  let assert Ok(channel.DirectoryState(kernel)) =
+    dict.get(core.channels, directory_address)
+  directory_kernel.last_pending_message_id(kernel)
+  |> expect.to_equal(Error(Nil))
+}
+
 /// Ack a directory operation locally, sequencing it at the next SN (test-only:
 /// sequence_number numbers here are nominal, the round-trip only reads
 /// sequenced storage).

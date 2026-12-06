@@ -924,8 +924,8 @@ fn add_creator(creators: List(Int), client: Int) -> List(Int) {
 /// up, and this node comes last.
 fn dispose_events_only(node: DirectoryNode) -> List(DirectoryEvent) {
   let child_events =
-    list.flat_map(node.subdirectory_order, fn(name) {
-      case dict.get(node.subdirectories, name) {
+    list.flat_map(aliased_child_names(node), fn(name) {
+      case optimistic_child(node, name, False) {
         Ok(child) -> dispose_events_only(child)
         Error(_) -> []
       }
@@ -937,8 +937,8 @@ fn dispose_events_only(node: DirectoryNode) -> List(DirectoryEvent) {
 /// down, and the children come after it.
 fn undispose_events_only(node: DirectoryNode) -> List(DirectoryEvent) {
   let child_events =
-    list.flat_map(node.subdirectory_order, fn(name) {
-      case dict.get(node.subdirectories, name) {
+    list.flat_map(aliased_child_names(node), fn(name) {
+      case optimistic_child(node, name, False) {
         Ok(child) -> undispose_events_only(child)
         Error(_) -> []
       }
@@ -1276,7 +1276,7 @@ fn remote_create_subdirectory(
       // arrived (FF's re-stamp guard in `processCreateSubDirectoryMessage`); an
       // already-sequenced instance keeps its original sequence_number.
       let revived = case
-        node.create.sequence_number != -1
+        { node.detached_created || node.create.sequence_number != -1 }
         && node.create.sequence_number <= meta.sequence_number
         && revived.create.sequence_number == -1
       {
@@ -1339,7 +1339,10 @@ fn remote_delete_subdirectory(
       let masked = has_pending_remove_named(node, name)
       let events = case local || masked {
         True -> []
-        False -> [SubDirectoryDeleted(child_path, False)]
+        False -> [
+          SubDirectoryDeleted(child_path, False),
+          ..dispose_events_only(previous)
+        ]
       }
       #(node, events)
     }
@@ -1559,7 +1562,7 @@ fn ack_create_subdirectory(
               False -> #(marker_node, [])
             }
             let child = case
-              node.create.sequence_number != -1
+              { node.detached_created || node.create.sequence_number != -1 }
               && node.create.sequence_number <= meta.sequence_number
               && child.create.sequence_number == -1
             {
@@ -1772,13 +1775,12 @@ fn rollback_set(
 ) -> Result(#(DirectoryState, List(DirectoryEvent)), KernelError) {
   rollback_storage(state, operation, path, fn(node) {
     let storage_state = node.storage
+    let previous = storage_get(storage_state, key)
     case remove_last_lifetime_set(storage_state.pending, key, message_id) {
       Error(_) -> Error("no pending set for key " <> key)
       Ok(#(pending, _restored_value)) -> {
         let storage = StorageState(..storage_state, pending: pending)
-        // Compensating event: value reverts to the prior optimistic value.
         let node = DirectoryNode(..node, storage: storage)
-        let previous = storage_get(storage, key)
         Ok(
           #(node, [ValueChanged(path, key, option.from_result(previous), True)]),
         )
@@ -1796,6 +1798,7 @@ fn rollback_delete(
 ) -> Result(#(DirectoryState, List(DirectoryEvent)), KernelError) {
   rollback_storage(state, operation, path, fn(node) {
     let storage_state = node.storage
+    let previous = storage_get(storage_state, key)
     case
       remove_pending_entry(
         storage_state.pending,
@@ -1807,7 +1810,7 @@ fn rollback_delete(
         let storage = StorageState(..storage_state, pending: pending)
         let node = DirectoryNode(..node, storage: storage)
         let events = case storage_get(storage, key) {
-          Ok(restored) -> [ValueChanged(path, key, Some(restored), True)]
+          Ok(_) -> [ValueChanged(path, key, option.from_result(previous), True)]
           Error(Nil) -> []
         }
         Ok(#(node, events))
@@ -1829,7 +1832,17 @@ fn rollback_clear(
       Ok(pending) -> {
         let storage = StorageState(..storage_state, pending: pending)
         let node = DirectoryNode(..node, storage: storage)
-        Ok(#(node, []))
+        let events =
+          list.filter_map(storage_entries(storage), fn(entry) {
+            let #(key, restored) = entry
+            let previous = storage_get(storage_state, key)
+            case previous == Ok(restored) {
+              True -> Error(Nil)
+              False ->
+                Ok(ValueChanged(path, key, option.from_result(previous), True))
+            }
+          })
+        Ok(#(node, events))
       }
     }
   })
@@ -2366,7 +2379,7 @@ fn some_operation(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Summary (recursive, sequenced-only, pending excluded)
+// Summary (sequenced only) and attachment (optimistic view)
 // ─────────────────────────────────────────────────────────────────────────────
 
 pub type DirectorySummary {
@@ -2380,21 +2393,38 @@ pub type DirectorySummary {
 }
 
 pub fn summary_tree(state: DirectoryState) -> DirectorySummary {
-  summary_node(state.root)
+  summary_node(state.root, False)
 }
 
-fn summary_node(node: DirectoryNode) -> DirectorySummary {
-  let storage =
-    list.filter_map(node.storage.insertion_order, fn(key) {
-      case dict.get(node.storage.sequenced, key) {
-        Ok(value) -> Ok(#(key, value))
-        Error(_) -> Error(Nil)
-      }
-    })
+/// Capture the visible tree for attachment. Detached edits become confirmed
+/// data in the attached channel. Pending metadata does not enter the summary.
+pub fn attach_summary(state: DirectoryState) -> DirectorySummary {
+  summary_node(state.root, True)
+}
+
+fn summary_node(node: DirectoryNode, optimistic: Bool) -> DirectorySummary {
+  let storage = case optimistic {
+    True -> storage_entries(node.storage)
+    False ->
+      list.filter_map(node.storage.insertion_order, fn(key) {
+        case dict.get(node.storage.sequenced, key) {
+          Ok(value) -> Ok(#(key, value))
+          Error(_) -> Error(Nil)
+        }
+      })
+  }
+  let names = case optimistic {
+    True -> optimistic_subdirectory_names(node)
+    False -> node.subdirectory_order
+  }
   let subdirectories =
-    list.filter_map(node.subdirectory_order, fn(name) {
-      case dict.get(node.subdirectories, name) {
-        Ok(child) -> Ok(#(name, summary_node(child)))
+    list.filter_map(names, fn(name) {
+      let child = case optimistic {
+        True -> optimistic_child(node, name, False)
+        False -> sequenced_child(node, name)
+      }
+      case child {
+        Ok(child) -> Ok(#(name, summary_node(child, optimistic)))
         Error(_) -> Error(Nil)
       }
     })
@@ -2402,7 +2432,8 @@ fn summary_node(node: DirectoryNode) -> DirectorySummary {
     storage: storage,
     create: node.create,
     creators: node.creators,
-    detached_created: node.detached_created,
+    detached_created: node.detached_created
+      || { optimistic && node.create.sequence_number == -1 },
     subdirectories: subdirectories,
   )
 }
