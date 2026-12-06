@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Fixed"
-body = "Summary publication now matches the proposal's author and client sequence number on JavaScript and BEAM. A peer's publication or rejection can no longer settle your pending summary, and late uploads or timeouts from an earlier connection cannot settle a newer attempt."

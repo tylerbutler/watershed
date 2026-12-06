@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Fixed"
-body = "Return an error when resolving the root of a closed BEAM document. Add cancellable BEAM channel subscriptions that return the narrowly typed subject and an unsubscribe token, including typed maps and fields. Unsubscribe is idempotent and safe when the runtime closes; messages already delivered remain queued."
