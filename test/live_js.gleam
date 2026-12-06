@@ -23,6 +23,8 @@
 @target(javascript)
 import envoy
 @target(javascript)
+import gleam/bool
+@target(javascript)
 import gleam/int
 @target(javascript)
 import gleam/javascript/promise.{type Promise}
@@ -207,6 +209,326 @@ fn offline_edits_flush_on_go_online() -> Promise(Bool) {
     #("isolated", isolated),
     #("merged", merged),
   ])
+}
+
+@target(javascript)
+/// Run the measured long-gap case from `smoke/long_gap_reconnect.mjs`.
+/// The observer records real frames without changing their delivery.
+pub fn long_gap_reconnect(
+  observe_push: fn(String, String) -> Nil,
+  stage: fn(String, Int) -> Nil,
+  old_session_closed: fn() -> Bool,
+  now: fn() -> Int,
+  own: fn(fn() -> Nil) -> Nil,
+  cancelled: fn() -> Bool,
+) -> Promise(Bool) {
+  let document_id =
+    "watershed-js-long-gap-" <> int.to_string(100_000 + int.random(900_000))
+  log("live_js: document " <> document_id)
+  use a <- promise.await(long_gap_client(
+    document_id,
+    "user-a",
+    observe_push,
+    own,
+    cancelled,
+  ))
+  use <- bool.guard(cancelled(), promise.resolve(False))
+  case a {
+    Error(reason) -> {
+      log("  FAIL long_gap_reconnect: " <> reason)
+      promise.resolve(False)
+    }
+    Ok(a) -> {
+      use b <- promise.await(long_gap_client(
+        document_id,
+        "user-b",
+        fn(_, _) { Nil },
+        own,
+        cancelled,
+      ))
+      use <- bool.guard(cancelled(), promise.resolve(False))
+      case b {
+        Error(reason) -> {
+          watershed.close(a)
+          log("  FAIL long_gap_reconnect: " <> reason)
+          promise.resolve(False)
+        }
+        Ok(b) -> {
+          long_gap_case(a, b, stage, old_session_closed, now, cancelled)
+        }
+      }
+    }
+  }
+}
+
+@target(javascript)
+fn long_gap_client(
+  document_id: String,
+  user: String,
+  observe: fn(String, String) -> Nil,
+  own: fn(fn() -> Nil) -> Nil,
+  cancelled: fn() -> Bool,
+) -> Promise(Result(Document(root), String)) {
+  use <- bool.guard(
+    cancelled(),
+    promise.resolve(Error("Long-gap case cancelled")),
+  )
+  use token <- promise.await(watershed.dev_token(
+    secret: secret,
+    tenant: tenant,
+    document: document_id,
+    user_id: user,
+  ))
+  use <- bool.guard(
+    cancelled(),
+    promise.resolve(Error("Long-gap case cancelled")),
+  )
+  let #(ready, resolve) = promise.start()
+  let document =
+    watershed.connect_observing(
+      WatershedConfig(url, tenant, document_id, token, user),
+      observe_push: fn(event, payload) {
+        observe(event, json.to_string(payload))
+      },
+      on_ready: resolve,
+    )
+  own(fn() {
+    watershed.close(document)
+    resolve(Error("Long-gap case cancelled"))
+  })
+  case cancelled() {
+    True -> resolve(Error("Long-gap case cancelled"))
+    False -> Nil
+  }
+  let _ = {
+    use _ <- promise.map(sleep(10_000))
+    resolve(Error("Initial connection timed out for " <> user))
+  }
+  use result <- promise.map(ready)
+  case cancelled(), result {
+    True, _ -> {
+      watershed.close(document)
+      Error("Long-gap case cancelled")
+    }
+    False, Ok(_) -> Ok(document)
+    False, Error(reason) -> {
+      watershed.close(document)
+      Error(reason)
+    }
+  }
+}
+
+@target(javascript)
+fn long_gap_case(
+  a: Document(root),
+  b: Document(root),
+  stage: fn(String, Int) -> Nil,
+  old_session_closed: fn() -> Bool,
+  now: fn() -> Int,
+  cancelled: fn() -> Bool,
+) -> Promise(Bool) {
+  let map_a = watershed.root(a)
+  let map_b = watershed.root(b)
+  watershed.stop_auto_summarize(a)
+  watershed.stop_auto_summarize(b)
+  watershed.set(map_a, "base-keep", json.int(1))
+  watershed.set(map_a, "base-delete", json.int(1))
+  use settled <- promise.await(long_gap_wait(
+    100,
+    fn() {
+      watershed.is_synced(a)
+      && watershed.is_synced(b)
+      && watershed.entries(map_a) == watershed.entries(map_b)
+      && watershed.size(map_a) == 2
+    },
+    cancelled,
+  ))
+  use <- long_gap_require(settled, "setup", a, b, cancelled)
+  let assert Some(s0) = watershed.diagnostics(a).last_seen_sequence_number
+  stage("offline-start", s0)
+  watershed.go_offline(a)
+  use _ <- promise.await(sleep(teardown_milliseconds))
+  use closed <- promise.await(long_gap_wait(100, old_session_closed, cancelled))
+  use <- long_gap_require(
+    closed && watershed.diagnostics(a).phase == "reconnecting",
+    "old session closed",
+    a,
+    b,
+    cancelled,
+  )
+  watershed.set(map_a, "local-early", json.string("kept"))
+  watershed.delete(map_a, "base-delete")
+  let assert Some(sb) = watershed.diagnostics(b).last_seen_sequence_number
+  use written <- promise.await(long_gap_write(
+    b,
+    map_b,
+    1,
+    sb,
+    now() + 180_000,
+    now,
+    cancelled,
+  ))
+  use <- long_gap_require(
+    written,
+    "1050 acknowledged messages",
+    a,
+    b,
+    cancelled,
+  )
+  watershed.set(map_a, "local-late", json.string("kept"))
+  let assert Some(remote_end) =
+    watershed.diagnostics(b).last_seen_sequence_number
+  use <- long_gap_require(
+    remote_end - sb == 1050
+      && remote_end - s0 > 1000
+      && watershed.diagnostics(a).last_seen_sequence_number == Some(s0)
+      && watershed.diagnostics(a).in_flight_count > 0
+      && watershed.get(map_a, "local-early") == Ok(json.string("kept"))
+      && watershed.get(map_a, "local-late") == Ok(json.string("kept"))
+      && watershed.get(map_a, "base-delete") == Error(Nil)
+      && watershed.get(map_a, "peer-0001") == Error(Nil)
+      && watershed.get(map_a, "peer-1050") == Error(Nil)
+      && watershed.get(map_b, "local-early") == Error(Nil)
+      && watershed.get(map_b, "local-late") == Error(Nil)
+      && watershed.get(map_b, "base-delete") == Ok(json.int(1)),
+    "measured gap and retained edits",
+    a,
+    b,
+    cancelled,
+  )
+  stage("resume", remote_end)
+  watershed.go_online(a)
+  use recovered <- promise.await(long_gap_wait(
+    300,
+    fn() {
+      watershed.diagnostics(a).phase == "ready"
+      && watershed.diagnostics(a).resubmit_checkpoint == None
+      && watershed.diagnostics(a).in_flight_count == 0
+      && watershed.diagnostics(a).buffered_out_of_order_count == 0
+      && watershed.is_synced(a)
+      && watershed.is_synced(b)
+      && watershed.size(map_a) == 1053
+      && watershed.entries(map_a) == watershed.entries(map_b)
+      && long_gap_values(map_a)
+    },
+    cancelled,
+  ))
+  use <- long_gap_require(
+    recovered,
+    "1053 entries before probe",
+    a,
+    b,
+    cancelled,
+  )
+  let assert Some(seen) = watershed.diagnostics(a).last_seen_sequence_number
+  stage("before-probe", seen)
+  watershed.set(map_a, "after-probe", json.string("live"))
+  use live <- promise.await(long_gap_wait(
+    100,
+    fn() {
+      watershed.is_synced(a)
+      && watershed.is_synced(b)
+      && watershed.get(map_b, "after-probe") == Ok(json.string("live"))
+      && watershed.size(map_a) == 1054
+      && watershed.entries(map_a) == watershed.entries(map_b)
+    },
+    cancelled,
+  ))
+  finish("long_gap_reconnect", a, b, [
+    #("1054 entries after probe", live && !cancelled()),
+  ])
+}
+
+@target(javascript)
+fn long_gap_write(
+  document: Document(root),
+  map: SharedMap,
+  index: Int,
+  previous: Int,
+  deadline: Int,
+  now: fn() -> Int,
+  cancelled: fn() -> Bool,
+) -> Promise(Bool) {
+  use <- bool.guard(cancelled(), promise.resolve(False))
+  case index > 1050, now() >= deadline {
+    True, _ -> promise.resolve(True)
+    False, True -> promise.resolve(False)
+    False, False -> {
+      watershed.set(map, long_gap_key(index), json.int(index))
+      use synced <- promise.await(long_gap_wait(
+        50,
+        fn() { now() >= deadline || watershed.is_synced(document) },
+        cancelled,
+      ))
+      case
+        synced
+        && now() < deadline
+        && watershed.is_synced(document)
+        && watershed.diagnostics(document).last_seen_sequence_number
+        == Some(previous + 1)
+      {
+        False -> promise.resolve(False)
+        True ->
+          long_gap_write(
+            document,
+            map,
+            index + 1,
+            previous + 1,
+            deadline,
+            now,
+            cancelled,
+          )
+      }
+    }
+  }
+}
+
+@target(javascript)
+fn long_gap_key(index: Int) -> String {
+  "peer-" <> string.pad_start(int.to_string(index), to: 4, with: "0")
+}
+
+@target(javascript)
+fn long_gap_values(map: SharedMap) -> Bool {
+  watershed.get(map, "base-keep") == Ok(json.int(1))
+  && watershed.get(map, "base-delete") == Error(Nil)
+  && watershed.get(map, "local-early") == Ok(json.string("kept"))
+  && watershed.get(map, "local-late") == Ok(json.string("kept"))
+  && int.range(from: 1, to: 1051, with: True, run: fn(valid, index) {
+    valid && watershed.get(map, long_gap_key(index)) == Ok(json.int(index))
+  })
+}
+
+@target(javascript)
+fn long_gap_wait(
+  attempts: Int,
+  check: fn() -> Bool,
+  cancelled: fn() -> Bool,
+) -> Promise(Bool) {
+  use <- bool.guard(cancelled(), promise.resolve(False))
+  case check(), attempts <= 0 {
+    True, _ -> promise.resolve(True)
+    False, True -> promise.resolve(False)
+    False, False -> {
+      use _ <- promise.await(sleep(100))
+      long_gap_wait(attempts - 1, check, cancelled)
+    }
+  }
+}
+
+@target(javascript)
+fn long_gap_require(
+  condition: Bool,
+  name: String,
+  a: Document(root),
+  b: Document(root),
+  cancelled: fn() -> Bool,
+  next: fn() -> Promise(Bool),
+) -> Promise(Bool) {
+  case condition && !cancelled() {
+    True -> next()
+    False -> finish("long_gap_reconnect", a, b, [#(name, False)])
+  }
 }
 
 @target(javascript)
