@@ -18,7 +18,11 @@ import watershed
 @target(javascript)
 import watershed/component
 @target(javascript)
+import watershed/internal/bootstrap
+@target(javascript)
 import watershed/port_graph
+@target(javascript)
+import watershed/runtime
 @target(javascript)
 import watershed/schema.{type ChildField, child_key}
 @target(javascript)
@@ -61,38 +65,120 @@ pub opaque type Subscription {
 @target(javascript)
 /// Adopt an existing workspace or create a complete workspace subtree.
 ///
-/// When the workspace child is absent, the function builds the whole
-/// subtree — the workspace map, the manifest map, and the layout and
-/// connection sequences — while every channel is still detached, and then
-/// attaches all of it with the one write that stores the workspace child on
-/// `root`. Recursive handle discovery attaches the nested channels together
-/// with the workspace map, so there is no window with a partially attached
-/// topology, and this path never waits on a timer.
+/// Wait for initial synchronization before reading the workspace field.
+/// If it is absent, build the whole subtree while detached and attach it with
+/// one root write. Wait for that write to synchronize, then adopt the handle
+/// visible in the root. Retry missing channels and channels still attaching.
+/// Adoption does not create missing nested channels.
 ///
-/// When the workspace child is already present, the function adopts it. It
-/// resolves the child through the existing, retrying `ensure_child`, because
-/// a handle that a remote peer just wrote can still be mid-attach, and then
-/// it resolves the three channels directly: a workspace that this function
-/// created always carries all three together.
-///
-/// A cold-start race has the same semantics as before: two callers can
-/// converge on one root handle, but a later remote write to the root field
-/// can still replace the handle that an earlier caller received.
+/// Each wait has the existing bounded bootstrap budget. A timeout does not
+/// undo a submitted seed. A later remote write can still replace the root
+/// field after this call completes.
 pub fn ensure(
   document: watershed.Document(root),
   root: watershed.TypedMap(parent),
   field: ChildField(parent, workspace.WorkspaceSchema),
   done: fn(Result(Workspace(root), WorkspaceError)) -> Nil,
 ) -> Nil {
-  case watershed.has(watershed.untyped(root), child_key(field)) {
-    False -> done(create(document, root, field))
-    True ->
-      watershed.ensure_child(document, root, field, fn(result) {
-        case result {
-          Error(reason) -> done(Error(StorageError(reason)))
-          Ok(map) -> done(open(document, map))
+  case watershed.require_map_owner(root, watershed.runtime_of(document)) {
+    Error(reason) -> done(Error(StorageError(reason)))
+    Ok(Nil) -> ensure_owned(document, root, field, done)
+  }
+}
+
+@target(javascript)
+fn ensure_owned(
+  document: watershed.Document(root),
+  root: watershed.TypedMap(parent),
+  field: ChildField(parent, workspace.WorkspaceSchema),
+  done: fn(Result(Workspace(root), WorkspaceError)) -> Nil,
+) -> Nil {
+  let schedule = fn(action, delay) {
+    runtime.schedule(watershed.runtime_of(document), action, delay)
+  }
+  let synced = fn() { watershed.is_synced(document) }
+  use synchronized <- bootstrap.await_synced_js(synced, schedule)
+  case synchronized {
+    Error(reason) -> done(Error(StorageError(reason)))
+    Ok(Nil) ->
+      case watershed.has(watershed.untyped(root), child_key(field)) {
+        True -> adopt(document, root, field, done)
+        False ->
+          case create(document, root, field) {
+            Error(reason) -> done(Error(reason))
+            Ok(_) -> {
+              use synchronized <- bootstrap.await_synced_js(synced, schedule)
+              case synchronized {
+                Error(reason) -> done(Error(StorageError(reason)))
+                Ok(Nil) -> adopt(document, root, field, done)
+              }
+            }
+          }
+      }
+  }
+}
+
+@target(javascript)
+fn adopt(
+  document: watershed.Document(root),
+  root: watershed.TypedMap(parent),
+  field: ChildField(parent, workspace.WorkspaceSchema),
+  done: fn(Result(Workspace(root), WorkspaceError)) -> Nil,
+) -> Nil {
+  let schedule = fn(action, delay) {
+    runtime.schedule(watershed.runtime_of(document), action, delay)
+  }
+  use resolved <- bootstrap.resolve_with_retry_js(
+    fn() { watershed.resolve_child(document, root, field) },
+    schedule,
+  )
+  case resolved {
+    Error(reason) -> done(Error(StorageError(reason)))
+    Ok(map) -> {
+      use resolved <- bootstrap.resolve_with_retry_js(
+        fn() {
+          watershed.resolve_map_field(document, map, workspace.manifest_field())
+        },
+        schedule,
+      )
+      case resolved {
+        Error(reason) -> done(Error(StorageError(reason)))
+        Ok(manifest) -> {
+          use resolved <- bootstrap.resolve_with_retry_js(
+            fn() {
+              watershed.resolve_sequence_crdt_field(
+                document,
+                map,
+                workspace.layout_field(),
+              )
+            },
+            schedule,
+          )
+          case resolved {
+            Error(reason) -> done(Error(StorageError(reason)))
+            Ok(layout) -> {
+              use resolved <- bootstrap.resolve_with_retry_js(
+                fn() {
+                  watershed.resolve_sequence_crdt_field(
+                    document,
+                    map,
+                    workspace.connections_field(),
+                  )
+                },
+                schedule,
+              )
+              case resolved {
+                Error(reason) -> done(Error(StorageError(reason)))
+                Ok(connections) ->
+                  done(
+                    Ok(Workspace(document, map, manifest, layout, connections)),
+                  )
+              }
+            }
+          }
         }
-      })
+      }
+    }
   }
 }
 

@@ -16,6 +16,8 @@ import gleam/string
 @target(erlang)
 import watershed/component
 @target(erlang)
+import watershed/internal/bootstrap
+@target(erlang)
 import watershed/port_graph
 @target(erlang)
 import watershed/schema.{type ChildField, child_key}
@@ -50,21 +52,75 @@ pub opaque type Workspace(root) {
 
 @target(erlang)
 /// Adopt an existing workspace or create a complete workspace subtree.
+///
+/// Wait for initial synchronization before reading the workspace field.
+/// Seed a complete detached subtree only if the field is absent. Wait for
+/// that write to synchronize, then adopt the handle visible in the root.
+/// Retry missing channels and channels still attaching. Adoption does not
+/// create missing nested channels. Each wait has the bounded bootstrap budget.
+/// A timeout does not undo a seed. A later write can still replace the field.
 pub fn ensure(
   document: watershed_beam.Document(root),
   root: watershed_beam.TypedMap(parent),
   field: ChildField(parent, workspace.WorkspaceSchema),
 ) -> Result(Workspace(root), WorkspaceError) {
-  case watershed_beam.has(watershed_beam.untyped(root), child_key(field)) {
-    False -> create(document, root, field)
-    True -> {
-      use map <- result.try(
-        watershed_beam.ensure_child(document, root, field)
-        |> result.map_error(StorageError),
+  use _ <- result.try(
+    watershed_beam.require_map_owner(
+      root,
+      watershed_beam.runtime_subject(document),
+    )
+    |> result.map_error(StorageError),
+  )
+  let synced = fn() { watershed_beam.is_synced(document) }
+  use _ <- result.try(
+    bootstrap.await_synced_beam(synced) |> result.map_error(StorageError),
+  )
+  use _ <- result.try(
+    case watershed_beam.has(watershed_beam.untyped(root), child_key(field)) {
+      True -> Ok(Nil)
+      False -> {
+        use _ <- result.try(create(document, root, field))
+        bootstrap.await_synced_beam(synced) |> result.map_error(StorageError)
+      }
+    },
+  )
+  use map <- result.try(
+    bootstrap.resolve_with_retry_beam(fn() {
+      watershed_beam.resolve_child(document, root, field)
+    })
+    |> result.map_error(StorageError),
+  )
+  use manifest <- result.try(
+    bootstrap.resolve_with_retry_beam(fn() {
+      watershed_beam.resolve_map_field(
+        document,
+        map,
+        workspace.manifest_field(),
       )
-      open(document, map)
-    }
-  }
+    })
+    |> result.map_error(StorageError),
+  )
+  use layout <- result.try(
+    bootstrap.resolve_with_retry_beam(fn() {
+      watershed_beam.resolve_sequence_crdt_field(
+        document,
+        map,
+        workspace.layout_field(),
+      )
+    })
+    |> result.map_error(StorageError),
+  )
+  use connections <- result.try(
+    bootstrap.resolve_with_retry_beam(fn() {
+      watershed_beam.resolve_sequence_crdt_field(
+        document,
+        map,
+        workspace.connections_field(),
+      )
+    })
+    |> result.map_error(StorageError),
+  )
+  Ok(Workspace(document, map, manifest, layout, connections))
 }
 
 @target(erlang)

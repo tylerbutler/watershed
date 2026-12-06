@@ -93,6 +93,8 @@ import watershed/git_storage.{type SummaryVersion}
 @target(javascript)
 import watershed/handle
 @target(javascript)
+import watershed/internal/bootstrap
+@target(javascript)
 import watershed/json_ot
 @target(javascript)
 import watershed/json_ot_kernel
@@ -1056,7 +1058,8 @@ fn put_channel_field(
 }
 
 @target(javascript)
-fn require_map_owner(
+@internal
+pub fn require_map_owner(
   typed_map: TypedMap(s),
   owner: runtime.Runtime,
 ) -> Result(Nil, String) {
@@ -1590,57 +1593,6 @@ pub fn resolve_directory_field(
 // each takes a `done` continuation and waits/retries on the runtime
 // scheduler; the BEAM facade blocks and returns instead.
 
-@target(javascript)
-const resolve_retry_milliseconds = 200
-
-@target(javascript)
-const resolve_attempts = 25
-
-@target(javascript)
-/// Wait for synchronization within the resolve budget. Report a timeout if the
-/// document does not synchronize.
-fn await_synced(
-  document: Document(root),
-  attempts: Int,
-  next: fn(Result(Nil, String)) -> Nil,
-) -> Nil {
-  case is_synced(document), attempts <= 0 {
-    True, _ -> next(Ok(Nil))
-    False, True ->
-      next(Error("ensure: timed out waiting for document synchronization"))
-    False, False ->
-      runtime.schedule(
-        document.runtime,
-        fn() { await_synced(document, attempts - 1, next) },
-        resolve_retry_milliseconds,
-      )
-  }
-}
-
-@target(javascript)
-/// Resolve a field to its channel. The function tries again on a timer while the
-/// handle is absent, and while the attach operation of the channel that it
-/// references is still in flight.
-fn resolve_with_retry(
-  document: Document(root),
-  resolve: fn() -> Result(Option(shared), String),
-  attempts: Int,
-  done: fn(Result(shared, String)) -> Nil,
-) -> Nil {
-  case resolve(), attempts {
-    Ok(Some(shared)), _ -> done(Ok(shared))
-    Ok(None), n if n <= 1 ->
-      done(Error("ensure: no channel handle appeared under the field"))
-    Error(reason), n if n <= 1 -> done(Error(reason))
-    _, _ ->
-      runtime.schedule(
-        document.runtime,
-        fn() { resolve_with_retry(document, resolve, attempts - 1, done) },
-        resolve_retry_milliseconds,
-      )
-  }
-}
-
 // docs:snippet-start watershed-ensure-channel
 @target(javascript)
 /// Wait for synchronization before reading `key`. Adopt an existing channel,
@@ -1671,21 +1623,25 @@ fn ensure_owned_channel(
   resolve: fn() -> Result(Option(shared), String),
   done: fn(Result(shared, String)) -> Nil,
 ) -> Nil {
-  use synced <- await_synced(document, resolve_attempts)
-  case synced {
+  let synced = fn() { is_synced(document) }
+  let schedule = fn(action, delay) {
+    runtime.schedule(document.runtime, action, delay)
+  }
+  use synchronized <- bootstrap.await_synced_js(synced, schedule)
+  case synchronized {
     Error(reason) -> done(Error(reason))
     Ok(Nil) ->
       case has(typed_map.map, key) {
-        True -> resolve_with_retry(document, resolve, resolve_attempts, done)
+        True -> bootstrap.resolve_with_retry_js(resolve, schedule, done)
         False ->
           case seed() {
             Error(reason) -> done(Error(reason))
             Ok(Nil) -> {
-              use synced <- await_synced(document, resolve_attempts)
-              case synced {
+              use synchronized <- bootstrap.await_synced_js(synced, schedule)
+              case synchronized {
                 Error(reason) -> done(Error(reason))
                 Ok(Nil) ->
-                  resolve_with_retry(document, resolve, resolve_attempts, done)
+                  bootstrap.resolve_with_retry_js(resolve, schedule, done)
               }
             }
           }

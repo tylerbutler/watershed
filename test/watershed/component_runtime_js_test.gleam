@@ -239,7 +239,7 @@ fn started_runtime_with_observers(
   let sluice = sluice_js.start(tenant: "default", document: name)
   let document = sluice_js.connect(sluice, "user-a")
   sluice_js.settle(sluice)
-  let store = ensure_workspace(document)
+  let store = ensure_workspace(sluice, document)
   let assert Ok(catalog) =
     component.new_catalog()
     |> component.register(tasks_descriptor())
@@ -320,17 +320,31 @@ fn started_runtime_with_observers(
 
 @target(javascript)
 fn ensure_workspace(
+  sluice: sluice_js.Sluice,
   document: watershed.Document(Root),
 ) -> workspace_js.Workspace(Root) {
-  let opened = transport_js.new_cell(None)
+  sluice_js.settle(sluice)
+  let opened = begin_workspace(document)
+  sluice_js.settle(sluice)
+  sluice_js.advance(sluice, 200)
+  let assert [Ok(store)] = transport_js.get_cell(opened)
+  store
+}
+
+@target(javascript)
+fn begin_workspace(
+  document: watershed.Document(Root),
+) -> Cell(
+  List(Result(workspace_js.Workspace(Root), workspace_js.WorkspaceError)),
+) {
+  let opened = transport_js.new_cell([])
   workspace_js.ensure(
     document,
     watershed.root_typed(document),
     workspace_field(),
-    fn(result) { transport_js.set_cell(opened, Some(result)) },
+    fn(result) { record(opened, result) },
   )
-  let assert Some(Ok(store)) = transport_js.get_cell(opened)
-  store
+  opened
 }
 
 @target(javascript)
@@ -594,7 +608,7 @@ pub fn a_late_start_is_stopped_after_its_instance_is_deleted_test() -> Nil {
     sluice_js.start(tenant: "default", document: "component-runtime-late-start")
   let document = sluice_js.connect(sluice, "user-a")
   sluice_js.settle(sluice)
-  let store = ensure_workspace(document)
+  let store = ensure_workspace(sluice, document)
   let starts = transport_js.new_cell([])
   let stops = transport_js.new_cell([])
   let deferred: Cell(Option(fn(Result(Running, String)) -> Nil)) =
@@ -657,7 +671,7 @@ pub fn a_failed_identity_is_not_retried_by_unrelated_topology_changes_test() -> 
     sluice_js.start(tenant: "default", document: "component-runtime-failed")
   let document = sluice_js.connect(sluice, "user-a")
   sluice_js.settle(sluice)
-  let store = ensure_workspace(document)
+  let store = ensure_workspace(sluice, document)
   let starts = transport_js.new_cell([])
   let stops = transport_js.new_cell([])
   let broken =
@@ -732,8 +746,26 @@ pub fn cold_workspace_runtimes_reopen_the_same_winner_test() -> Nil {
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
-  let store_a = ensure_workspace(document_a)
-  let store_b = ensure_workspace(document_b)
+  let opened_a = begin_workspace(document_a)
+  let opened_b = begin_workspace(document_b)
+  transport_js.get_cell(opened_a) |> expect.to_equal([])
+  transport_js.get_cell(opened_b) |> expect.to_equal([])
+  let assert Ok(store_a) =
+    workspace_js.resolve(
+      document_a,
+      watershed.root_typed(document_a),
+      workspace_field(),
+    )
+  let assert Ok(store_b) =
+    workspace_js.resolve(
+      document_b,
+      watershed.root_typed(document_b),
+      workspace_field(),
+    )
+  let distinct_candidates =
+    watershed.get(watershed.root(document_a), "workspace")
+    != watershed.get(watershed.root(document_b), "workspace")
+  distinct_candidates |> expect.to_be_true()
   let catalog = catalog()
   let assert Ok(_) =
     workspace_js.add_instance(
@@ -772,6 +804,12 @@ pub fn cold_workspace_runtimes_reopen_the_same_winner_test() -> Nil {
 
   let winner = component_runtime_js.layout(runtime_a)
   winner |> expect.to_equal(component_runtime_js.layout(runtime_b))
+  let assert [Ok(adopted_a)] = transport_js.get_cell(opened_a)
+  let assert [Ok(adopted_b)] = transport_js.get_cell(opened_b)
+  workspace.layout(workspace_js.read(adopted_a, catalog))
+  |> expect.to_equal(winner)
+  workspace.layout(workspace_js.read(adopted_b, catalog))
+  |> expect.to_equal(winner)
   case winner {
     ["tasks"] -> {
       component_runtime_js.running(runtime_a, "tasks")
@@ -803,7 +841,7 @@ pub fn startup_opens_a_winner_replaced_before_subscription_test() -> Nil {
   let document_b = sluice_js.connect(sluice, "user-b")
   sluice_js.settle(sluice)
 
-  let stale_store = ensure_workspace(document_b)
+  let stale_store = ensure_workspace(sluice, document_b)
   let room_catalog = catalog()
   let assert Ok(_) =
     workspace_js.add_instance(
@@ -817,7 +855,7 @@ pub fn startup_opens_a_winner_replaced_before_subscription_test() -> Nil {
   sluice_js.settle(sluice)
 
   watershed.delete(watershed.root(document_a), "workspace")
-  let winning_store = ensure_workspace(document_a)
+  let winning_store = ensure_workspace(sluice, document_a)
   let assert Ok(_) =
     workspace_js.add_instance(
       winning_store,
@@ -1087,7 +1125,7 @@ fn deferred_runtime(name: String) -> DeferredRuntime {
   let sluice = sluice_js.start(tenant: "default", document: name)
   let document = sluice_js.connect(sluice, "user-a")
   sluice_js.settle(sluice)
-  let store = ensure_workspace(document)
+  let store = ensure_workspace(sluice, document)
   let starts = transport_js.new_cell([])
   let stops = transport_js.new_cell([])
   let reports = transport_js.new_cell([])
@@ -1426,7 +1464,7 @@ pub fn throwing_context_or_start_terminates_and_releases_owned_values_test() -> 
       sluice_js.start(tenant: "default", document: "throw-start-" <> stage)
     let document = sluice_js.connect(sluice, "user-a")
     sluice_js.settle(sluice)
-    let store = ensure_workspace(document)
+    let store = ensure_workspace(sluice, document)
     let stops = transport_js.new_cell([])
     let reports = transport_js.new_cell([])
     let outputs = transport_js.new_cell(None)
