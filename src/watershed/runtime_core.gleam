@@ -1871,7 +1871,7 @@ pub fn resubmit(
     )
   <- result.try(
     list.try_fold(
-      core.in_flight,
+      list.index_map(core.in_flight, fn(entry, index) { #(entry, index) }),
       #(
         core,
         core.compressor,
@@ -1880,7 +1880,8 @@ pub fn resubmit(
         [],
         [],
       ),
-      fn(acc, entry) {
+      fn(acc, indexed_entry) {
+        let #(entry, original_index) = indexed_entry
         let #(
           core,
           compressor,
@@ -1899,7 +1900,7 @@ pub fn resubmit(
                 entry,
                 client_sequence_number,
                 !list.any(
-                  list.drop(core.in_flight, list.length(entries) + 1),
+                  list.drop(core.in_flight, original_index + 1),
                   in_flight_has_tree_items(core, _),
                 ),
               ),
@@ -1925,7 +1926,7 @@ pub fn resubmit(
                     entry,
                     client_sequence_number,
                     !list.any(
-                      list.drop(core.in_flight, list.length(entries) + 1),
+                      list.drop(core.in_flight, original_index + 1),
                       in_flight_has_tree_items(core, _),
                     ),
                   ),
