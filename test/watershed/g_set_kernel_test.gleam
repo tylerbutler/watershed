@@ -2,6 +2,23 @@ import gleam/json
 import test_support/expect
 import watershed/g_set_kernel.{ElementAdded}
 
+pub fn cross_runtime_merged_values_and_events_test() -> Nil {
+  let #(peer, _, _) = g_set_kernel.p2p_add(g_set_kernel.new(), "\u{10000}")
+  let #(peer, _, _) = g_set_kernel.p2p_add(peer, "\u{e000}")
+  let #(peer, _, _) = g_set_kernel.p2p_add(peer, "a")
+  let #(state, events) =
+    g_set_kernel.p2p_merge(g_set_kernel.new(), peer.sequenced)
+  g_set_kernel.values(state) |> expect.to_equal(["a", "\u{e000}", "\u{10000}"])
+  g_set_kernel.sequenced_values(state)
+  |> expect.to_equal(["a", "\u{e000}", "\u{10000}"])
+  events
+  |> expect.to_equal([
+    ElementAdded("a"),
+    ElementAdded("\u{e000}"),
+    ElementAdded("\u{10000}"),
+  ])
+}
+
 fn expect_coherent(state: g_set_kernel.GSetState) -> Nil {
   case g_set_kernel.check_cache_coherence(state) {
     Ok(Nil) -> Nil

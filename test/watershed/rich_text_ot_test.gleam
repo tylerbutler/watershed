@@ -7,10 +7,79 @@ import simplifile
 import test_support/expect
 import watershed/json_ot.{type JsonValue, VNull, VObject, VString}
 import watershed/rich_text_ot
+import watershed/rich_text_ot/attribute_map
 import watershed/rich_text_ot/operation_iterator
 import watershed/rich_text_ot/utf16
 
 const fixture_directory = "test/fixtures/rich_text_ot"
+
+pub fn cross_runtime_attribute_key_order_test() -> Nil {
+  let attributes =
+    rich_text_ot.attributes([
+      #("\u{10000}", VString("astral")),
+      #("\u{e000}", VString("bmp")),
+      #("a", VString("ascii")),
+    ])
+  attribute_map.to_list(attributes)
+  |> expect.to_equal([
+    #("a", VString("ascii")),
+    #("\u{e000}", VString("bmp")),
+    #("\u{10000}", VString("astral")),
+  ])
+}
+
+pub fn cross_runtime_nested_attributes_round_trip_test() -> Nil {
+  let attributes =
+    rich_text_ot.attributes([
+      #(
+        "nested",
+        VObject([
+          #("z", VString("discarded")),
+          #(
+            "a",
+            json_ot.VArray([
+              VObject([
+                #("\u{10000}", json_ot.VNumber(json_ot.NFloat(1.5))),
+                #("\u{e000}", json_ot.VNumber(json_ot.NInt(2))),
+              ]),
+              VNull,
+              VString("last"),
+            ]),
+          ),
+          #("z", VString("kept")),
+        ]),
+      ),
+    ])
+  let assert Ok(document) =
+    rich_text_ot.document_insert_text(
+      rich_text_ot.empty_document(),
+      "x",
+      attributes,
+    )
+  let assert Ok(round_trip) =
+    rich_text_ot.parse_document(encoded_document(document))
+  round_trip |> expect.to_equal(document)
+  attribute_map.to_list(attributes)
+  |> expect.to_equal([
+    #(
+      "nested",
+      VObject([
+        #(
+          "a",
+          json_ot.VArray([
+            VObject([
+              #("\u{e000}", json_ot.VNumber(json_ot.NInt(2))),
+              #("\u{10000}", json_ot.VNumber(json_ot.NFloat(1.5))),
+            ]),
+            VNull,
+            VString("last"),
+          ]),
+        ),
+        #("z", VString("kept")),
+      ]),
+    ),
+  ])
+}
 
 pub fn rich_text_ot_fixture_test() -> Nil {
   let assert Ok(files) = simplifile.read_directory(fixture_directory)

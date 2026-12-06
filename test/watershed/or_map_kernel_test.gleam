@@ -19,6 +19,70 @@ fn replica(name: String) -> replica_id.ReplicaId {
   replica_id.new(name)
 }
 
+pub fn cross_runtime_map_keys_and_merge_events_test() -> Nil {
+  [TallyMode, RegisterMode, MvRegisterMode, or_map_kernel.OrSetMode]
+  |> list.each(fn(mode) {
+    let source =
+      ["\u{10000}", "\u{e000}", "a"]
+      |> list.fold(or_map_kernel.new(replica("a"), mode), fn(state, key) {
+        let assert Ok(#(state, _, _)) = case mode {
+          TallyMode -> or_map_kernel.p2p_increment(state, key, 1)
+          RegisterMode -> or_map_kernel.p2p_set_register(state, key, "v", 1)
+          MvRegisterMode -> or_map_kernel.p2p_set_mv_register(state, key, "v")
+          or_map_kernel.OrSetMode ->
+            or_map_kernel.p2p_add_member(state, key, "v")
+        }
+        state
+      })
+    let assert Ok(#(state, events)) =
+      or_map_kernel.p2p_merge(
+        or_map_kernel.new(replica("b"), mode),
+        or_map_kernel.sequenced(source),
+      )
+    let value = case mode {
+      TallyMode -> Tally(1)
+      RegisterMode -> Register("v")
+      MvRegisterMode -> MvRegister(["v"])
+      or_map_kernel.OrSetMode -> or_map_kernel.SetMembers(["v"])
+    }
+    let expected = [
+      #("a", value),
+      #("\u{e000}", value),
+      #("\u{10000}", value),
+    ]
+    or_map_kernel.entries(state) |> expect.to_equal(expected)
+    or_map_kernel.sequenced_entries(state) |> expect.to_equal(expected)
+    or_map_kernel.keys(state)
+    |> expect.to_equal(["a", "\u{e000}", "\u{10000}"])
+    events
+    |> expect.to_equal(
+      ["a", "\u{e000}", "\u{10000}"]
+      |> list.map(fn(key) {
+        case mode {
+          TallyMode -> TallyUpdated(key, 1, 1)
+          RegisterMode -> RegisterUpdated(key, "v")
+          MvRegisterMode -> MvRegisterUpdated(key, ["v"])
+          or_map_kernel.OrSetMode -> or_map_kernel.SetMembersUpdated(key, ["v"])
+        }
+      }),
+    )
+  })
+}
+
+pub fn cross_runtime_map_concurrent_values_and_event_test() -> Nil {
+  let assert Ok(#(a, _, _)) =
+    or_map_kernel.p2p_set_mv_register(new_mv("a"), "key", "\u{10000}")
+  let assert Ok(#(_, _, operation)) =
+    or_map_kernel.p2p_set_mv_register(new_mv("b"), "key", "\u{e000}")
+  let #(state, events) = remote(a, operation)
+  or_map_kernel.get(state, "key")
+  |> expect.to_equal(Ok(MvRegister(["\u{e000}", "\u{10000}"])))
+  events
+  |> expect.to_equal([
+    MvRegisterUpdated("key", ["\u{e000}", "\u{10000}"]),
+  ])
+}
+
 fn new_tally(name: String) -> or_map_kernel.OrMapState {
   or_map_kernel.new(replica(name), TallyMode)
 }

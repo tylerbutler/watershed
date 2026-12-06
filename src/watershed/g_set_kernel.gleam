@@ -8,8 +8,8 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/set
-import gleam/string
 import lattice_sets/g_set.{type GSet}
+import watershed/canonical_json
 
 pub type GSetState {
   GSetState(
@@ -54,13 +54,13 @@ pub fn contains(state: GSetState, element: String) -> Bool {
 pub fn values(state: GSetState) -> List(String) {
   g_set.value(state.optimistic)
   |> set.to_list
-  |> list.sort(string.compare)
+  |> list.sort(canonical_json.compare)
 }
 
 pub fn sequenced_values(state: GSetState) -> List(String) {
   g_set.value(state.sequenced)
   |> set.to_list
-  |> list.sort(string.compare)
+  |> list.sort(canonical_json.compare)
 }
 
 pub fn add(
