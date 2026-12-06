@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "Retain detached SharedDirectory edits on attachment, report accurate rollback value changes, and notify pending nested descendants when their parent is disposed."

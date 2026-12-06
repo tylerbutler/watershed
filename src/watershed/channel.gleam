@@ -821,11 +821,8 @@ pub fn attach_snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
         Ok(document) -> Ok(JsonOtSnapshot(document))
         Error(_) -> Ok(JsonOtSnapshot(json_ot_kernel.summary(kernel)))
       }
-    // Directory attach carries the sequenced tree only; detached local edits
-    // (pending, non-summarized) are treated like the other non-optimistic
-    // kernels here. The demo and multi-client flows always attach first.
     DirectoryState(kernel) ->
-      Ok(DirectorySnapshot(directory_kernel.summary_tree(kernel)))
+      Ok(DirectorySnapshot(directory_kernel.attach_summary(kernel)))
     // The queue kernel keeps a single state (no pending/sequenced split), so
     // the optimistic attach view equals the confirmed summary; detached
     // adds/acquires are already folded into it and travel in the attach.
@@ -878,6 +875,16 @@ pub fn attach_state(
       Ok(SequenceCrdtState(sequence_crdt_kernel.promote_attach(kernel)))
     TextCrdtState(kernel) ->
       Ok(TextCrdtState(text_crdt_kernel.promote_attach(kernel)))
+    DirectoryState(kernel) -> {
+      let attached =
+        directory_kernel.from_summary(directory_kernel.attach_summary(kernel))
+      Ok(DirectoryState(
+        directory_kernel.DirectoryState(
+          ..attached,
+          next_message_id: kernel.next_message_id,
+        ),
+      ))
+    }
     MapState(_)
     | CounterState(_)
     | PnCounterState(_)
@@ -888,7 +895,6 @@ pub fn attach_state(
     | TaskManagerState(_)
     | PactMapState(_)
     | JsonOtState(_)
-    | DirectoryState(_)
     | FifoWorkQueueState(_)
     | RichTextOtState(_) ->
       case attach_snapshot(state) {

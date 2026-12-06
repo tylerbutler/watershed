@@ -271,8 +271,117 @@ pub fn remote_delete_disposes_and_clears_test() -> Nil {
   let #(state, _) = remote(state, Set("/b", "k", json.int(1)), meta(1, 2, 1, 0))
   let #(state, events) =
     remote(state, DeleteSubDirectory("/", "b"), meta(1, 3, 2, 0))
-  events |> expect.to_equal([SubDirectoryDeleted("/b", False)])
+  events |> expect.to_equal([SubDirectoryDeleted("/b", False), Disposed("/b")])
   directory_kernel.has_subdirectory(state, "/", "b") |> expect.to_be_false()
+}
+
+pub fn issue46_local_delete_disposes_pending_descendants_once_test() -> Nil {
+  let #(state, _, _, _) = create_sub(directory_kernel.new(), "/", "a")
+  let #(state, _) =
+    remote(state, CreateSubDirectory("/", "a"), meta(1, 1, 0, 0))
+  let #(state, _, _, _) = create_sub(state, "/a", "nested")
+  let #(state, _, _, _) = create_sub(state, "/a/nested", "leaf")
+  let #(state, _, _, _) = create_sub(state, "/a", "hidden")
+  let #(state, _, _, _) =
+    local_sub(directory_kernel.delete_subdirectory(state, "/a", "hidden"))
+  let #(state, _, _, _) = create_sub(state, "/a", "disposed")
+  let #(state, _) =
+    remote(state, CreateSubDirectory("/a", "disposed"), meta(1, 2, 1, 0))
+  let #(state, events) =
+    remote(state, DeleteSubDirectory("/a", "disposed"), meta(1, 3, 2, 0))
+  events
+  |> expect.to_equal([
+    SubDirectoryDeleted("/a/disposed", False),
+    Disposed("/a/disposed"),
+  ])
+  let #(state, events, _, id) =
+    local_sub(directory_kernel.delete_subdirectory(state, "/", "a"))
+  events
+  |> expect.to_equal([
+    SubDirectoryDeleted("/a", True),
+    Disposed("/a/nested/leaf"),
+    Disposed("/a/nested"),
+    Disposed("/a"),
+  ])
+  directory_kernel.get_working_directory(state, "/a/nested/leaf")
+  |> expect.to_equal(Error(Nil))
+  let #(state, events, operation, _) =
+    local_sub(directory_kernel.delete_subdirectory(state, "/", "a"))
+  events |> expect.to_equal([])
+  operation |> expect.to_equal(None)
+  let assert Ok(#(state, events)) =
+    directory_kernel.rollback(state, DeleteSubDirectory("/", "a"), id)
+  events
+  |> expect.to_equal([
+    Undisposed("/a"),
+    Undisposed("/a/nested"),
+    Undisposed("/a/nested/leaf"),
+    SubDirectoryCreated("/a", True),
+  ])
+  directory_kernel.subdirectories(state, "/a") |> expect.to_equal(["nested"])
+}
+
+pub fn issue46_remote_delete_disposes_aliased_descendants_once_test() -> Nil {
+  let #(state, _, _, _) = create_sub(directory_kernel.new(), "/", "a")
+  let #(state, _) =
+    remote(state, CreateSubDirectory("/", "a"), meta(1, 1, 0, 0))
+  let #(state, _) =
+    remote(state, CreateSubDirectory("/a", "sequenced"), meta(1, 2, 1, 0))
+  let #(state, _, _, _) = create_sub(state, "/a", "pending")
+  let #(state, _, _, _) = create_sub(state, "/a/pending", "leaf")
+  let #(state, _, _, _) = create_sub(state, "/a", "hidden")
+  let #(state, _, _, _) =
+    local_sub(directory_kernel.delete_subdirectory(state, "/a", "hidden"))
+  let #(state, _, _, _) = create_sub(state, "/a", "disposed")
+  let #(state, _) =
+    remote(state, CreateSubDirectory("/a", "disposed"), meta(1, 3, 2, 0))
+  let #(state, events) =
+    remote(state, DeleteSubDirectory("/a", "disposed"), meta(1, 4, 3, 0))
+  events
+  |> expect.to_equal([
+    SubDirectoryDeleted("/a/disposed", False),
+    Disposed("/a/disposed"),
+  ])
+  let #(state, events) =
+    remote(state, DeleteSubDirectory("/", "a"), meta(1, 5, 4, 0))
+  events
+  |> expect.to_equal([
+    SubDirectoryDeleted("/a", False),
+    Disposed("/a/sequenced"),
+    Disposed("/a/pending/leaf"),
+    Disposed("/a/pending"),
+    Disposed("/a"),
+  ])
+  directory_kernel.has_subdirectory(state, "/", "a") |> expect.to_be_false()
+  let #(state, events) =
+    remote(state, DeleteSubDirectory("/", "a"), meta(1, 6, 5, 0))
+  events |> expect.to_equal([])
+  let #(_, events, operation, _) =
+    local_sub(directory_kernel.delete_subdirectory(state, "/", "a"))
+  events |> expect.to_equal([])
+  operation |> expect.to_equal(None)
+}
+
+pub fn issue46_remote_delete_masked_by_local_delete_is_silent_test() -> Nil {
+  let #(state, _) =
+    remote(
+      directory_kernel.new(),
+      CreateSubDirectory("/", "a"),
+      meta(1, 1, 0, 0),
+    )
+  let #(state, _, _, _) = create_sub(state, "/a", "pending")
+  let #(state, events, _, _) =
+    local_sub(directory_kernel.delete_subdirectory(state, "/", "a"))
+  events
+  |> expect.to_equal([
+    SubDirectoryDeleted("/a", True),
+    Disposed("/a/pending"),
+    Disposed("/a"),
+  ])
+  let #(state, events) =
+    remote(state, DeleteSubDirectory("/", "a"), meta(1, 2, 1, 0))
+  events |> expect.to_equal([])
+  directory_kernel.has_subdirectory(state, "/", "a") |> expect.to_be_false()
 }
 
 // ─── ordering ────────────────────────────────────────────────────────────────
@@ -361,10 +470,84 @@ pub fn fresh_operation_applies_after_recreate_test() -> Nil {
 pub fn rollback_set_reverts_test() -> Nil {
   let #(state, _, id) = set(directory_kernel.new(), "/", "k", 1)
   case directory_kernel.rollback(state, Set("/", "k", json.int(1)), id) {
-    Ok(#(state, _events)) ->
+    Ok(#(state, events)) -> {
       directory_kernel.get(state, "/", "k") |> expect.to_equal(Error(Nil))
+      events
+      |> expect.to_equal([ValueChanged("/", "k", Some(json.int(1)), True)])
+    }
     Error(_) -> panic as "rollback should succeed"
   }
+}
+
+pub fn issue46_rollback_set_reports_value_before_each_undo_test() -> Nil {
+  let #(state, _) =
+    remote(
+      directory_kernel.new(),
+      CreateSubDirectory("/", "a"),
+      meta(1, 1, 0, 0),
+    )
+  let #(state, _) = remote(state, Set("/a", "k", json.int(1)), meta(1, 2, 1, 0))
+  let #(state, _, first) = set(state, "/a", "k", 2)
+  let #(state, _, second) = set(state, "/a", "k", 3)
+  let assert Ok(#(state, events)) =
+    directory_kernel.rollback(state, Set("/a", "k", json.int(3)), second)
+  events |> expect.to_equal([ValueChanged("/a", "k", Some(json.int(3)), True)])
+  directory_kernel.get(state, "/a", "k") |> expect.to_equal(Ok(json.int(2)))
+  let assert Ok(#(state, events)) =
+    directory_kernel.rollback(state, Set("/a", "k", json.int(2)), first)
+  events |> expect.to_equal([ValueChanged("/a", "k", Some(json.int(2)), True)])
+  directory_kernel.get(state, "/a", "k") |> expect.to_equal(Ok(json.int(1)))
+}
+
+pub fn issue46_rollback_storage_delete_reports_absent_previous_test() -> Nil {
+  let #(state, _, _) = set(directory_kernel.new(), "/", "k", 1)
+  let #(state, _, id) = local(directory_kernel.delete(state, "/", "k"))
+  let assert Ok(#(state, events)) =
+    directory_kernel.rollback(state, Delete("/", "k"), id)
+  events |> expect.to_equal([ValueChanged("/", "k", None, True)])
+  directory_kernel.get(state, "/", "k") |> expect.to_equal(Ok(json.int(1)))
+  let #(state, _, id) = local(directory_kernel.delete(state, "/", "missing"))
+  let assert Ok(#(state, events)) =
+    directory_kernel.rollback(state, Delete("/", "missing"), id)
+  events |> expect.to_equal([])
+  directory_kernel.get(state, "/", "missing") |> expect.to_equal(Error(Nil))
+}
+
+pub fn issue46_rollback_clear_notifies_restored_keys_in_order_test() -> Nil {
+  let #(state, _) =
+    remote(
+      directory_kernel.new(),
+      CreateSubDirectory("/", "a"),
+      meta(1, 1, 0, 0),
+    )
+  let #(state, _) =
+    remote(state, Set("/a", "sequenced", json.int(1)), meta(1, 2, 1, 0))
+  let #(state, _, _) = set(state, "/a", "pending", 2)
+  let #(state, _, _) = set(state, "/a", "deleted", 3)
+  let #(state, _, _) = local(directory_kernel.delete(state, "/a", "deleted"))
+  let #(state, _, id) = local(directory_kernel.clear(state, "/a"))
+  let assert Ok(#(state, events)) =
+    directory_kernel.rollback(state, directory_kernel.Clear("/a"), id)
+  events
+  |> expect.to_equal([
+    ValueChanged("/a", "sequenced", None, True),
+    ValueChanged("/a", "pending", None, True),
+  ])
+  directory_kernel.entries(state, "/a")
+  |> expect.to_equal([#("sequenced", json.int(1)), #("pending", json.int(2))])
+  let #(state, _, id) = local(directory_kernel.clear(state, "/a"))
+  let #(state, _, later) = local(directory_kernel.clear(state, "/a"))
+  let assert Ok(#(state, events)) =
+    directory_kernel.rollback(state, directory_kernel.Clear("/a"), later)
+  events |> expect.to_equal([])
+  directory_kernel.entries(state, "/a") |> expect.to_equal([])
+  let assert Ok(#(_, events)) =
+    directory_kernel.rollback(state, directory_kernel.Clear("/a"), id)
+  events
+  |> expect.to_equal([
+    ValueChanged("/a", "sequenced", None, True),
+    ValueChanged("/a", "pending", None, True),
+  ])
 }
 
 pub fn rollback_create_disposes_test() -> Nil {
