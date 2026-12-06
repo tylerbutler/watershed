@@ -1061,7 +1061,8 @@ fn message_span(
       let assert Ok(last) = list.last(messages)
       use _ <- result.try(check(
         list.index_fold(messages, True, fn(valid, message, index) {
-          valid && message.message.sequence_number
+          valid
+          && message.message.sequence_number
           == first.message.sequence_number + index
         }),
         "Recovery frame contains a noncontiguous sequence range",
