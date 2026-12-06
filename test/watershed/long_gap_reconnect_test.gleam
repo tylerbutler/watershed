@@ -1060,13 +1060,10 @@ fn message_span(
     [first, ..] -> {
       let assert Ok(last) = list.last(messages)
       use _ <- result.try(check(
-        list.all(
-          list.index_map(messages, fn(message, index) {
-            message.message.sequence_number
-            == first.message.sequence_number + index
-          }),
-          fn(contiguous) { contiguous },
-        ),
+        list.index_fold(messages, True, fn(valid, message, index) {
+          valid && message.message.sequence_number
+          == first.message.sequence_number + index
+        }),
         "Recovery frame contains a noncontiguous sequence range",
       ))
       Ok(Span(
