@@ -6,12 +6,11 @@
 //// documents. It stamps a diagnostic order, it keeps a log that it can replay,
 //// it broadcasts what it accepts, and it answers a `stateRequest` from what it
 //// holds. It never merges, it never decides which of two replicas is correct,
-//// and it never reads inside a kernel payload. A `crdt_wire.Envelope` value
-//// arrives at this module as an opaque string, and it leaves as the same
-//// string, byte for byte. The module reads the preamble of the envelope only,
-//// which is the protocol version, the room, the sender, the session, and the
-//// `type` tag of the message. Admission and the list of accepted types need
-//// exactly those five fields, and nothing more.
+//// and it never applies a kernel operation. Ordinary channel and delta
+//// payloads stay opaque. A checkpoint requires complete framing, checksum,
+//// State type, and payload-bound validation. The relay preserves the payload
+//// bytes. Admission uses the protocol version, room, sender, session, and
+//// message type from the envelope preamble.
 ////
 //// ## The lane
 ////
@@ -23,11 +22,14 @@
 //// ```
 ////
 //// A client that does not receive `crdt_relay_v1` treats the endpoint as a
-//// relay that it cannot use. That is the whole capability negotiation.
+//// relay that it cannot use. Large State requires `state_chunks_v1`.
+//// Checkpoint publication requires `checkpoint_prefix_v1`, including small
+//// checkpoints. Unsupported publishers receive an explicit refusal.
 ////
 //// After that, the client writes **bare encoded envelope strings** on the
-//// document side, and nothing else. Those strings are `hello`, `channel`,
-//// `delta`, `stateRequest`, `state`, and `digest`. The relay writes back:
+//// document side. Those strings are `hello`, `channel`, `delta`,
+//// `stateRequest`, `state`, `stateChunk`, and `digest`. The client also sends
+//// support, frozen-proof, commit, and skip controls. The relay writes back:
 ////
 //// ```json
 //// {"type": "frame",    "order": 12, "envelope": "<the same string>"}
@@ -36,58 +38,60 @@
 //// ```
 ////
 //// `order` is a diagnostic value. It is outside the envelope, no code writes
-//// it into one, and a client passes it to nothing. The kernels, the message
+//// it into one, and a client uses it only for delivery and proof controls.
+//// The kernels, the message
 //// ids, the digests, and the events are all computed as if that value did not
 //// exist.
 ////
-//// ## Attestation, and why the client sends one extra frame
+//// ## Frozen checkpoint publication
 ////
-//// A relay that cannot merge cannot know whether the state that it holds is
-//// the join of everything that it received. A client can know that. It merges
-//// every entry that the relay replays, it publishes the merged result, and it
-//// then reports what that result covers.
+//// The publisher sends `checkpointProof` before State and `checkpointCommit`
+//// after State. The proof fixes the publication id, owner/session, epoch,
+//// payload length, SHA-256, digest, and accounted `upTo` watermark. The relay
+//// validates the complete payload against that proof before durable acceptance.
+//// Legacy `attest` cannot authorize an unsupported publication.
 ////
-//// ```json
-//// {"type": "attest", "digest": "<local digest>", "upTo": 12}
-//// ```
+//// The relay sends `Accepted(order)` for own durable traffic from a
+//// prefix-capable sender, only after storage succeeds. Accepted and prefix
+//// results may advance live order evidence. They cannot change a frozen
+//// watermark. Delivery accounting waits for complete State assembly and
+//// merge, or a separately recorded explicit skip of a fully validated State.
 ////
-//// `upTo` is the highest `order` value that the client *accounted for*, which
-//// means that it merged that entry into the state that it just published, or
-//// that it reported that entry as skipped, as described below. Only the client
-//// holds that fact. The relay knows what it sent, and it does not know what the
-//// client made of it.
+//// Compaction retires only the proven frozen prefix. It retains later,
+//// skipped, and unproven records, including own postfreeze traffic. State 771
+//// may cover through 770 while traffic 772 arrives before commit. The relay
+//// keeps candidate 771 and traffic 772; its current-room digest stays empty.
 ////
-//// **This is an attestation by a trusted client, and it is not a proof.** A
-//// relay that never merges cannot check the attestation, and it does not try.
-//// It accepts the statement of the client that the published state *claims to
-//// contain* the entries at `upTo` or below it, and it retires those log entries
-//// on that statement. Arithmetic does not make that safe. The trust boundary
-//// makes it safe: **admission and authentication are the trust boundary of the
-//// checkpoint**. A deployment that admits a client decides that the client can
-//// move the log point of the room. The admission rules of the reference service
-//// are limited examples, and they are not a security model. A real deployment
-//// substitutes its own authentication and keeps every other part of this
-//// module.
+//// `PrefixResolved` identifies the frozen candidate. With unchanged local
+//// published State it can restore durable-lane readiness with an empty
+//// digest. It does not prove retained-tail or whole-room convergence.
 ////
-//// The module keeps every mechanical protection that it *can* keep. It clamps
-//// `upTo` to the orders that it sent to this connection. A connection can speak
-//// for its own room and its own session only. And no attestation ever deletes a
-//// record that its author reported as unreadable.
+//// Admission and authentication remain the checkpoint trust boundary. The
+//// relay checks mechanical proof consistency; it cannot prove a kernel join.
+//// A deployment supplies authentication. This protocol grants no recovery,
+//// migration, takeover, or handoff authority.
 ////
-//// After the relay retires the entries, it compares what remains. If that
-//// remainder is exactly the published state with the entries that this client
-//// reported as unreadable, then the content of the relay and the content of the
-//// client are the same document, with a remainder that neither of them
-//// discarded. The relay then echoes the digest back. Every other condition, for
-//// example a concurrent state or a delta that raced the publication, leaves the
-//// log complete and the echo empty. The client then merges what it missed and
-//// tries again.
+//// ## Bounded State chunks
 ////
-//// This design keeps two rules from a contradiction: "never select a winning
-//// replica" and "checkpoint the canonical state". Two clients that attach at the
-//// same time publish two different states. The relay logs both, it broadcasts
-//// both, and it refuses neither. The log becomes one entry only after an
-//// admitted client claims that the one entry contains the others.
+//// Transfer bytes encode one complete State payload. Each nonfinal chunk
+//// matches the declared `chunkBytes`; the final chunk matches the exact
+//// remainder. The target width is 16,384 raw bytes, with a 65,536-byte maximum.
+//// The sender reduces width to fit the actual encoded transport limit.
+//// Complete payloads have at most 16,777,216 bytes. Decoded channel snapshots
+//// have at most 4,194,304 bytes.
+////
+//// A document reserves at most two incomplete transfers and 33,554,432
+//// payload bytes, with one transfer per peer/session. Chunk metadata is
+//// bounded at 1,024 records per transfer, 2,048 per document, and 4,096 per
+//// relay. A relay reserves at most 33,554,432 assembly bytes and one
+//// checkpoint publication per room. Validate totals before reservation.
+//// Incomplete transfers expire after 30,000 ms. Disconnect and generation
+//// replacement release volatile reservations, not completed durable candidates.
+////
+//// Relay input and decoded inner envelopes have a 262,144-byte cap. Encoded
+//// server wrappers have a separate 1,572,919-byte cap. Check the wrapper before
+//// parsing, then check the inner envelope. Ordinary small State stays an
+//// ordinary envelope even when JSON escaping makes its wrapper larger.
 ////
 //// ## Refusals, and why a client may skip
 ////
@@ -114,9 +118,9 @@
 //// A skip means "this state does not contain that entry". That statement is a
 //// reason to carry the entry, and not permission to drop it. A client that
 //// cannot read something, and a client that reports a false claim, thus can
-//// never make the history of the room shorter. The entry goes away when a
-//// client that *did* merge it publishes a state that covers it, and that client
-//// has no skip of its own to keep the entry alive.
+//// never make the history of the room shorter. A later authorized frozen
+//// proof may cover readable traffic. Unproven State records stay blocked;
+//// the relay does not infer proof from a merge.
 ////
 //// The relay ignores a skip for an order that it never sent to that connection.
 //// Such a claim can only come from a relay that stamped something that it did
@@ -129,8 +133,11 @@
 //// The live log of a room stops growing at `max_room_records`. Before the log
 //// reaches that bound, the relay asks the attached clients that declared
 //// support to checkpoint, with a `CheckpointRequest` frame. At the bound, the
-//// relay still admits one frame: a `state` frame from a client that declared
-//// support, which is the answer that compacts the room. It refuses every other
+//// relay permits one strict checkpoint reservation. A completed chunk transfer
+//// counts as one publication. An unresolved candidate occupies that slot and
+//// blocks another publication. Publisher loss or restart preserves completed
+//// candidates as occupied and blocked. They never expire or get replaced.
+//// The relay refuses every other
 //// durable frame with `roomAtCapacity`, and it closes the sender of that frame.
 //// The room thus bounds a flood from an admitted client. The other half of that
 //// protection, which separates an attacker from a customer, belongs to the
@@ -141,9 +148,9 @@
 //// A `Storage` action is an append-only JSONL line, or a rewrite of a whole
 //// file. The module emits a compaction only *after* the append that carries the
 //// checkpoint that the compaction keeps. The data is thus durable in its new
-//// position before the old position can go away. `replay` rebuilds a room from
-//// its lines, and that function makes a restart of a relay a merge, and not a
-//// loss of data.
+//// position before the old position can go away. A service performs storage
+//// before it commits the new registry or sends sockets. Storage failure stops
+//// output. `replay` rebuilds a room without inferred owner or proof authority.
 
 import gleam/bit_array
 import gleam/dict.{type Dict}
@@ -157,20 +164,29 @@ import gleam/result
 import gleam/set
 import gleam/string
 
+import watershed/crdt_state_transfer
 import watershed/crdt_wire
+import watershed/p2p
+import watershed/sha256
 
 /// The capability that a relay must announce before a client can use it. An
 /// endpoint that omits it is a sequencer without this lane. In `Auto` mode that
 /// condition is a status, and it is not a failure.
 pub const capability = "crdt_relay_v1"
 
-/// The largest frame that the module accepts, in bytes, in both directions of
-/// the lane. This is the same limit as the CRDT envelope itself. A frame that
-/// could never hold a valid envelope is thus refused before the module parses
-/// it.
+/// The largest client frame and decoded inner envelope, in bytes.
+/// Check encoded server wrappers against `max_server_frame_bytes`.
 pub fn max_frame_bytes() -> Int {
   crdt_wire.default_limits().envelope_bytes
 }
+
+/// The maximum encoded server frame size. JSON can escape each inner byte
+/// into six bytes. The remaining bytes cover bounded frame metadata.
+pub fn max_server_frame_bytes() -> Int {
+  6 * max_frame_bytes() + 55
+}
+
+const max_safe_order = 9_007_199_254_740_991
 
 /// The number of clients that one room admits. A relay is not a mesh. It fans
 /// out, and it does not connect every client to every other client. This limit
@@ -281,6 +297,15 @@ pub type ServerFrame {
   /// client answers it from its *own* state, so nothing that a relay stamped
   /// can enter a document through this frame.
   CheckpointRequest
+  Accepted(order: Int)
+  PrefixResult(
+    order: Int,
+    publication_id: String,
+    epoch: Int,
+    checkpoint: Int,
+    digest: String,
+    status: PrefixStatus,
+  )
   /// A refusal. This frame is terminal, and the relay closes the connection
   /// after it.
   Refused(reason: String, detail: String)
@@ -289,6 +314,13 @@ pub type ServerFrame {
 /// Everything that a client can send that is not an envelope.
 pub type ControlFrame {
   Attest(digest: String, up_to: Int)
+  CheckpointProof(proof: FrozenProof)
+  CheckpointCommit(publication_id: String, epoch: Int)
+  SupportsCapabilities(
+    checkpoint_requests: Bool,
+    state_chunks_v1: Bool,
+    checkpoint_prefix_v1: Bool,
+  )
   /// One delivered order that this client could not process. This frame is
   /// never a decision about a document. The relay learns *that* the client
   /// refused an entry, and it learns nothing about the reason.
@@ -302,6 +334,23 @@ pub type ControlFrame {
   /// that is already in use. An older client would treat an unknown server
   /// frame as a handshake violation, and that client never receives one.
   Supports(checkpoint_requests: Bool)
+}
+
+pub type PrefixStatus {
+  PublicationReady
+  PrefixResolved
+  PublicationBlocked
+}
+
+pub type FrozenProof {
+  FrozenProof(
+    publication_id: String,
+    epoch: Int,
+    digest: String,
+    up_to: Int,
+    total_bytes: Int,
+    checksum: String,
+  )
 }
 
 /// One inbound frame, in its classified form. `Envelope` keeps the raw string
@@ -327,6 +376,7 @@ pub type MessageKind {
   DeltaMessage
   StateRequestMessage
   StateMessage
+  StateChunkMessage
   DigestMessage
 }
 
@@ -337,6 +387,7 @@ pub fn message_kind_to_string(kind: MessageKind) -> String {
     DeltaMessage -> "delta"
     StateRequestMessage -> "stateRequest"
     StateMessage -> "state"
+    StateChunkMessage -> "stateChunk"
     DigestMessage -> "digest"
   }
 }
@@ -348,6 +399,7 @@ fn string_to_message_kind(raw: String) -> Result(MessageKind, Nil) {
     "delta" -> Ok(DeltaMessage)
     "stateRequest" -> Ok(StateRequestMessage)
     "state" -> Ok(StateMessage)
+    "stateChunk" -> Ok(StateChunkMessage)
     "digest" -> Ok(DigestMessage)
     _ -> Error(Nil)
   }
@@ -379,6 +431,10 @@ pub type Refusal {
   /// only. The durable records of the room do not change, and every other
   /// connection keeps its lane.
   RoomAtCapacity(limit: Int)
+  OrderExhausted
+  CheckpointUnsupported
+  CheckpointOccupied
+  CheckpointBlocked
 }
 
 pub fn refusal_parts(refusal: Refusal) -> #(String, String) {
@@ -417,6 +473,22 @@ pub fn refusal_parts(refusal: Refusal) -> #(String, String) {
       "roomAtCapacity",
       "the room's live log already holds " <> int.to_string(limit) <> " records",
     )
+    OrderExhausted -> #(
+      "orderExhausted",
+      "the room cannot allocate another safe integer order",
+    )
+    CheckpointUnsupported -> #(
+      "checkpointUnsupported",
+      "checkpoint publishers must negotiate checkpoint_prefix_v1",
+    )
+    CheckpointOccupied -> #(
+      "checkpointOccupied",
+      "the room already holds an unresolved checkpoint publication",
+    )
+    CheckpointBlocked -> #(
+      "checkpointBlocked",
+      "the durable publication has no live owner; recovery is not supported",
+    )
   }
 }
 
@@ -426,6 +498,7 @@ pub fn refusal_parts(refusal: Refusal) -> #(String, String) {
 /// it, so the state machine never holds a file handle.
 pub type Action {
   Send(connection: Int, frame: ServerFrame)
+  SendState(connection: Int, order: Int, source: crdt_state_transfer.Outgoing)
   /// Close a connection, after every `Send` action that the module already
   /// emitted for it.
   Close(connection: Int, reason: String)
@@ -449,7 +522,11 @@ pub fn server_to_json(frame: ServerFrame) -> Json {
         #(
           "capabilities",
           json.object(case supports {
-            True -> [#(capability, json.bool(True))]
+            True -> [
+              #(capability, json.bool(True)),
+              #("state_chunks_v1", json.bool(True)),
+              #("checkpoint_prefix_v1", json.bool(True)),
+            ]
             False -> []
           }),
         ),
@@ -474,6 +551,28 @@ pub fn server_to_json(frame: ServerFrame) -> Json {
       ])
     CheckpointRequest ->
       json.object([#("type", json.string("checkpointRequest"))])
+    Accepted(order) ->
+      json.object([
+        #("type", json.string("accepted")),
+        #("order", json.int(order)),
+      ])
+    PrefixResult(order, id, epoch, checkpoint, digest, status) ->
+      json.object([
+        #("type", json.string("checkpointPrefixResult")),
+        #("order", json.int(order)),
+        #("publicationId", json.string(id)),
+        #("epoch", json.int(epoch)),
+        #("checkpoint", json.int(checkpoint)),
+        #("digest", json.string(digest)),
+        #(
+          "status",
+          json.string(case status {
+            PublicationReady -> "published"
+            PrefixResolved -> "resolved"
+            PublicationBlocked -> "blocked"
+          }),
+        ),
+      ])
     Refused(reason, detail) ->
       json.object([
         #("type", json.string("error")),
@@ -489,6 +588,30 @@ pub fn server_to_string(frame: ServerFrame) -> String {
 
 pub fn control_to_string(frame: ControlFrame) -> String {
   case frame {
+    CheckpointProof(proof) ->
+      json.to_string(
+        json.object([
+          #("type", json.string("checkpointProof")),
+          ..proof_fields(proof)
+        ]),
+      )
+    CheckpointCommit(id, epoch) ->
+      json.to_string(
+        json.object([
+          #("type", json.string("checkpointCommit")),
+          #("publicationId", json.string(id)),
+          #("epoch", json.int(epoch)),
+        ]),
+      )
+    SupportsCapabilities(requests, chunks, prefix) ->
+      json.to_string(
+        json.object([
+          #("type", json.string("supports")),
+          #("checkpointRequests", json.bool(requests)),
+          #("state_chunks_v1", json.bool(chunks)),
+          #("checkpoint_prefix_v1", json.bool(prefix)),
+        ]),
+      )
     Attest(digest, up_to) ->
       json.to_string(
         json.object([
@@ -512,6 +635,17 @@ pub fn control_to_string(frame: ControlFrame) -> String {
         ]),
       )
   }
+}
+
+fn proof_fields(proof: FrozenProof) -> List(#(String, Json)) {
+  [
+    #("publicationId", json.string(proof.publication_id)),
+    #("epoch", json.int(proof.epoch)),
+    #("digest", json.string(proof.digest)),
+    #("upTo", json.int(proof.up_to)),
+    #("totalBytes", json.int(proof.total_bytes)),
+    #("sha256", json.string(proof.checksum)),
+  ]
 }
 
 /// The greeting that a compatible relay opens with.
@@ -594,30 +728,58 @@ fn server_decoder() -> Decoder(ServerShape) {
 /// top-level `type` field as a bare envelope, and it reports that frame with the
 /// order `0`.
 pub fn decode_server(raw: String) -> Result(ServerFrame, String) {
+  use _ <- result.try(case byte_size(raw) <= max_server_frame_bytes() {
+    True -> Ok(Nil)
+    False -> Error("relay frame exceeds the server frame byte limit")
+  })
   case json.parse(raw, server_decoder()) {
     Ok(shape) ->
-      case shape.kind {
-        "connected" ->
-          Ok(Connected(
-            supports: dict.get(shape.capabilities, capability) == Ok(True),
-            envelope_bytes: shape.envelope_bytes,
-          ))
-        "frame" ->
-          case shape.envelope {
-            "" -> Error("a relay frame carried no envelope")
-            envelope -> Ok(Frame(shape.order, envelope))
+      case shape.order >= 0 && shape.order <= max_safe_order {
+        False -> Error("relay order is outside the safe integer range")
+        True ->
+          case shape.kind {
+            "connected" ->
+              Ok(Connected(
+                supports: dict.get(shape.capabilities, capability) == Ok(True),
+                envelope_bytes: shape.envelope_bytes,
+              ))
+            "frame" ->
+              case shape.envelope {
+                "" -> Error("a relay frame carried no envelope")
+                envelope -> {
+                  use _ <- result.try(check_server_envelope(envelope))
+                  Ok(Frame(shape.order, envelope))
+                }
+              }
+            "synced" -> Ok(Synced(shape.order))
+            "attested" -> Ok(Attested(shape.order, shape.digest))
+            "checkpointRequest" -> Ok(CheckpointRequest)
+            "accepted" ->
+              case shape.order > 0 {
+                True -> Ok(Accepted(shape.order))
+                False -> Error("accepted receipt requires a positive order")
+              }
+            "checkpointPrefixResult" ->
+              json.parse(raw, prefix_result_decoder())
+              |> result.replace_error("invalid checkpoint prefix result")
+            "error" -> Ok(Refused(shape.reason, shape.detail))
+            other -> Error("unknown relay frame " <> other)
           }
-        "synced" -> Ok(Synced(shape.order))
-        "attested" -> Ok(Attested(shape.order, shape.digest))
-        "checkpointRequest" -> Ok(CheckpointRequest)
-        "error" -> Ok(Refused(shape.reason, shape.detail))
-        other -> Error("unknown relay frame " <> other)
       }
-    Error(_) ->
+    Error(_) -> {
+      use _ <- result.try(check_server_envelope(raw))
       case json.parse(raw, preamble_decoder()) {
         Ok(_) -> Ok(Frame(0, raw))
         Error(_) -> Error("not a relay frame or a CRDT envelope")
       }
+    }
+  }
+}
+
+fn check_server_envelope(raw: String) -> Result(Nil, String) {
+  case byte_size(raw) <= max_frame_bytes() {
+    True -> Ok(Nil)
+    False -> Error("inner envelope exceeds the envelope byte limit")
   }
 }
 
@@ -629,6 +791,8 @@ pub fn supports_relay(frame: ServerFrame) -> Bool {
     | Synced(_)
     | Attested(_, _)
     | CheckpointRequest
+    | Accepted(_)
+    | PrefixResult(..)
     | Refused(_, _) -> False
   }
 }
@@ -656,6 +820,104 @@ fn control_decoder() -> Decoder(ControlShape) {
   decode.success(ControlShape(kind, digest, up_to, order, checkpoint_requests))
 }
 
+fn safe_order(value: Int) -> Bool {
+  value >= 0 && value <= max_safe_order
+}
+
+fn valid_publication(id: String, epoch: Int) -> Bool {
+  id != "" && byte_size(id) <= 128 && epoch > 0 && safe_order(epoch)
+}
+
+fn valid_checksum(value: String) -> Bool {
+  string.length(value) == 64
+  && list.all(string.to_graphemes(value), fn(char) {
+    string.contains("0123456789abcdef", char)
+  })
+}
+
+fn proof_decoder() -> Decoder(FrozenProof) {
+  use id <- decode.field("publicationId", decode.string)
+  use epoch <- decode.field("epoch", decode.int)
+  use digest <- decode.field("digest", decode.string)
+  use up_to <- decode.field("upTo", decode.int)
+  use total <- decode.field("totalBytes", decode.int)
+  use checksum <- decode.field("sha256", decode.string)
+  let proof = FrozenProof(id, epoch, digest, up_to, total, checksum)
+  case
+    valid_publication(id, epoch)
+    && safe_order(up_to)
+    && valid_checksum(digest)
+    && valid_checksum(checksum)
+    && total > 0
+    && total <= crdt_wire.max_transfer_bytes
+  {
+    True -> decode.success(proof)
+    False -> decode.failure(proof, "bounded immutable checkpoint proof")
+  }
+}
+
+fn commit_decoder() -> Decoder(#(String, Int)) {
+  use id <- decode.field("publicationId", decode.string)
+  use epoch <- decode.field("epoch", decode.int)
+  case valid_publication(id, epoch) {
+    True -> decode.success(#(id, epoch))
+    False -> decode.failure(#(id, epoch), "checkpoint publication identity")
+  }
+}
+
+fn support_decoder() -> Decoder(#(Option(Bool), Option(Bool))) {
+  use chunks <- decode.optional_field(
+    "state_chunks_v1",
+    None,
+    decode.map(decode.bool, Some),
+  )
+  use prefix <- decode.optional_field(
+    "checkpoint_prefix_v1",
+    None,
+    decode.map(decode.bool, Some),
+  )
+  decode.success(#(chunks, prefix))
+}
+
+pub fn server_capabilities(
+  raw: String,
+) -> Result(crdt_wire.Capabilities, String) {
+  json.parse(raw, server_decoder())
+  |> result.replace_error("invalid relay capabilities")
+  |> result.map(fn(shape) {
+    crdt_wire.Capabilities(
+      dict.get(shape.capabilities, "state_chunks_v1") == Ok(True),
+      dict.get(shape.capabilities, "checkpoint_prefix_v1") == Ok(True),
+    )
+  })
+}
+
+fn prefix_result_decoder() -> Decoder(ServerFrame) {
+  use order <- decode.field("order", decode.int)
+  use id <- decode.field("publicationId", decode.string)
+  use epoch <- decode.field("epoch", decode.int)
+  use checkpoint <- decode.field("checkpoint", decode.int)
+  use digest <- decode.field("digest", decode.string)
+  use status <- decode.field("status", decode.string)
+  let parsed = case status {
+    "published" -> Ok(PublicationReady)
+    "resolved" -> Ok(PrefixResolved)
+    "blocked" -> Ok(PublicationBlocked)
+    _ -> Error(Nil)
+  }
+  case
+    valid_publication(id, epoch)
+    && safe_order(order)
+    && safe_order(checkpoint)
+    && { digest == "" || valid_checksum(digest) },
+    parsed
+  {
+    True, Ok(status) ->
+      decode.success(PrefixResult(order, id, epoch, checkpoint, digest, status))
+    _, _ -> decode.failure(CheckpointRequest, "strict checkpoint prefix result")
+  }
+}
+
 /// Classify one raw inbound frame.
 ///
 /// A control frame is a JSON object with a top-level `type` field. A document
@@ -669,11 +931,30 @@ pub fn decode_client(raw: String) -> Result(ClientFrame, Refusal) {
     order.Eq -> Ok(Nil)
   })
   case json.parse(raw, control_decoder()) {
+    Ok(ControlShape("checkpointProof", _, _, _, _)) ->
+      json.parse(raw, proof_decoder())
+      |> result.replace_error(Malformed("invalid frozen checkpoint proof"))
+      |> result.map(fn(proof) { Control(CheckpointProof(proof)) })
+    Ok(ControlShape("checkpointCommit", _, _, _, _)) ->
+      json.parse(raw, commit_decoder())
+      |> result.replace_error(Malformed("invalid checkpoint commit"))
+      |> result.map(fn(pair) { Control(CheckpointCommit(pair.0, pair.1)) })
     Ok(ControlShape("attest", digest, up_to, _, _)) ->
       Ok(Control(Attest(digest: digest, up_to: up_to)))
     Ok(ControlShape("skip", _, _, order, _)) -> Ok(Control(Skip(order: order)))
     Ok(ControlShape("supports", _, _, _, checkpoint_requests)) ->
-      Ok(Control(Supports(checkpoint_requests: checkpoint_requests)))
+      case json.parse(raw, support_decoder()) {
+        Ok(#(None, None)) -> Ok(Control(Supports(checkpoint_requests)))
+        Ok(#(chunks, prefix)) ->
+          Ok(
+            Control(SupportsCapabilities(
+              checkpoint_requests,
+              option.unwrap(chunks, False),
+              option.unwrap(prefix, False),
+            )),
+          )
+        Error(_) -> Error(Malformed("invalid checkpoint capabilities"))
+      }
     Ok(ControlShape(kind, _, _, _, _)) ->
       Error(Malformed("unknown control frame " <> kind))
     Error(_) -> decode_document(raw)
@@ -738,6 +1019,10 @@ fn decode_document(raw: String) -> Result(ClientFrame, Refusal) {
 /// because only a merge could detect it.
 fn check_shape(raw: String, kind: MessageKind) -> Result(Nil, Refusal) {
   case kind {
+    StateChunkMessage ->
+      crdt_wire.decode_envelope(raw, crdt_wire.default_limits())
+      |> result.map(fn(_) { Nil })
+      |> result.replace_error(Malformed("invalid state chunk"))
     HelloMessage -> shaped(raw, hello_shape(), "hello")
     DigestMessage -> shaped(raw, digest_shape(), "digest")
     StateMessage -> shaped(raw, state_shape(), "state")
@@ -867,8 +1152,24 @@ fn check_room(room: String) -> Result(Nil, Refusal) {
 
 /// One line of the log of a room.
 pub type LogRecord {
-  /// A publication of a full state. It becomes a checkpoint after a client
-  /// attests it.
+  CandidateRecord(
+    order: Int,
+    owner: String,
+    session: String,
+    envelope: String,
+    proof: FrozenProof,
+    skipped: List(Int),
+  )
+  PrefixRecord(
+    order: Int,
+    publication_id: String,
+    epoch: Int,
+    checkpoint: Int,
+    digest: String,
+    retained: List(Int),
+  )
+  /// A legacy full State record. It has no frozen proof.
+  /// Replay preserves it without inferred publication authority.
   StateRecord(order: Int, session: String, envelope: String)
   /// A channel announcement or a delta.
   TrafficRecord(order: Int, session: String, envelope: String)
@@ -887,6 +1188,26 @@ pub type LogRecord {
 
 pub fn record_to_string(record: LogRecord) -> String {
   json.to_string(case record {
+    CandidateRecord(order, owner, session, envelope, proof, skipped) ->
+      json.object([
+        #("o", json.int(order)),
+        #("k", json.string("candidate")),
+        #("from", json.string(owner)),
+        #("s", json.string(session)),
+        #("e", json.string(envelope)),
+        #("p", json.object(proof_fields(proof))),
+        #("skipped", json.array(skipped, json.int)),
+      ])
+    PrefixRecord(order, id, epoch, checkpoint, digest, retained) ->
+      json.object([
+        #("o", json.int(order)),
+        #("k", json.string("prefix")),
+        #("publicationId", json.string(id)),
+        #("epoch", json.int(epoch)),
+        #("c", json.int(checkpoint)),
+        #("d", json.string(digest)),
+        #("retained", json.array(retained, json.int)),
+      ])
     StateRecord(order, session, envelope) ->
       json.object([
         #("o", json.int(order)),
@@ -936,8 +1257,18 @@ fn record_decoder() -> Decoder(RawRecord) {
 }
 
 pub fn string_to_record(line: String) -> Result(LogRecord, Nil) {
+  use _ <- result.try(case byte_size(line) <= max_record_bytes() {
+    True -> Ok(Nil)
+    False -> Error(Nil)
+  })
   case json.parse(line, record_decoder()) {
     Error(_) -> Error(Nil)
+    Ok(RawRecord(_, "candidate", _, _, _, _)) ->
+      json.parse(line, candidate_record_decoder())
+      |> result.replace_error(Nil)
+    Ok(RawRecord(_, "prefix", _, _, _, _)) ->
+      json.parse(line, prefix_record_decoder())
+      |> result.replace_error(Nil)
     Ok(RawRecord(order, "state", session, envelope, _, _)) ->
       Ok(StateRecord(order, session, envelope))
     Ok(RawRecord(order, "traffic", session, envelope, _, _)) ->
@@ -945,6 +1276,152 @@ pub fn string_to_record(line: String) -> Result(LogRecord, Nil) {
     Ok(RawRecord(order, "digest", _, _, digest, checkpoint)) ->
       Ok(DigestRecord(order, digest, checkpoint))
     Ok(_) -> Error(Nil)
+  }
+}
+
+fn max_record_bytes() -> Int {
+  6 * { crdt_wire.max_transfer_bytes + 4096 } + 65_536
+}
+
+fn candidate_record_decoder() -> Decoder(LogRecord) {
+  use order <- decode.field("o", decode.int)
+  use owner <- decode.field("from", decode.string)
+  use session <- decode.field("s", decode.string)
+  use envelope <- decode.field("e", decode.string)
+  use proof <- decode.field("p", proof_decoder())
+  use skipped <- decode.field("skipped", decode.list(decode.int))
+  let record = CandidateRecord(order, owner, session, envelope, proof, skipped)
+  case
+    order > proof.up_to
+    && safe_order(order)
+    && crdt_wire.valid_replica_id(owner)
+    && session != ""
+    && byte_size(session) <= max_session_bytes
+    && list.length(skipped) <= max_client_skips
+    && list.all(skipped, fn(skipped) { skipped > 0 && skipped <= proof.up_to })
+  {
+    True ->
+      case validate_candidate_envelope(envelope, owner, session, proof) {
+        Ok(_) -> decode.success(record)
+        Error(_) ->
+          decode.failure(
+            record,
+            "checkpoint payload integrity and owner binding",
+          )
+      }
+    False -> decode.failure(record, "immutable bounded checkpoint candidate")
+  }
+}
+
+fn validate_candidate_envelope(
+  envelope: String,
+  owner: String,
+  session: String,
+  proof: FrozenProof,
+) -> Result(Nil, Nil) {
+  use _ <- result.try(
+    case
+      byte_size(envelope)
+      <= int.max(max_frame_bytes(), proof.total_bytes + 4096)
+    {
+      True -> Ok(Nil)
+      False -> Error(Nil)
+    },
+  )
+  use preamble <- result.try(
+    json.parse(envelope, preamble_decoder()) |> result.replace_error(Nil),
+  )
+  let Preamble(version, room, from, admitted_session, kind) = preamble
+  use _ <- result.try(
+    case
+      version == crdt_wire.protocol_version
+      && string_to_message_kind(kind) == Ok(StateMessage)
+      && from == owner
+      && admitted_session == session
+      && result.is_ok(check_room(room))
+    {
+      True -> Ok(Nil)
+      False -> Error(Nil)
+    },
+  )
+  use payload <- result.try(proven_candidate_payload(
+    envelope,
+    room,
+    owner,
+    session,
+    proof,
+  ))
+  crdt_wire.decode_state_payload(payload, owner, crdt_wire.default_limits())
+  |> result.map(fn(_) { Nil })
+  |> result.replace_error(Nil)
+}
+
+fn proven_candidate_payload(
+  envelope: String,
+  room: String,
+  owner: String,
+  session: String,
+  proof: FrozenProof,
+) -> Result(String, Nil) {
+  let prefix =
+    "{\"v\":1,\"room\":"
+    <> json.to_string(json.string(room))
+    <> ",\"from\":"
+    <> json.to_string(json.string(owner))
+    <> ",\"session\":"
+    <> json.to_string(json.string(session))
+    <> ",\"message\":"
+  let exact = case
+    string.starts_with(envelope, prefix) && string.ends_with(envelope, "}")
+  {
+    True ->
+      envelope |> string.drop_start(string.length(prefix)) |> string.drop_end(1)
+    False -> ""
+  }
+  use payload <- result.try(
+    case
+      byte_size(exact) == proof.total_bytes
+      && sha256.hex(exact) == proof.checksum,
+      byte_size(envelope) <= max_frame_bytes()
+    {
+      True, _ -> Ok(exact)
+      False, True -> state_payload(envelope) |> result.replace_error(Nil)
+      False, False -> Error(Nil)
+    },
+  )
+  use _ <- result.try(
+    case
+      byte_size(payload) == proof.total_bytes
+      && sha256.hex(payload) == proof.checksum
+    {
+      True -> Ok(Nil)
+      False -> Error(Nil)
+    },
+  )
+  Ok(payload)
+}
+
+fn prefix_record_decoder() -> Decoder(LogRecord) {
+  use order <- decode.field("o", decode.int)
+  use id <- decode.field("publicationId", decode.string)
+  use epoch <- decode.field("epoch", decode.int)
+  use checkpoint <- decode.field("c", decode.int)
+  use digest <- decode.field("d", decode.string)
+  use retained <- decode.field("retained", decode.list(decode.int))
+  let record = PrefixRecord(order, id, epoch, checkpoint, digest, retained)
+  case
+    order > 0
+    && safe_order(order)
+    && valid_publication(id, epoch)
+    && checkpoint > 0
+    && checkpoint < order
+    && { digest == "" || valid_checksum(digest) }
+    && list.length(retained) <= max_room_records + 1
+    && list.all(retained, fn(held) { held > 0 && held < order })
+    && list.contains(retained, checkpoint)
+  {
+    True -> decode.success(record)
+    False -> decode.failure(record, "bounded checkpoint prefix resolution")
   }
 }
 
@@ -966,6 +1443,7 @@ type Entry {
     /// arrived, byte for byte. It is also the answer that does not encode the
     /// whole log of a room again.
     line: String,
+    transfer: Option(Result(crdt_state_transfer.Outgoing, Refusal)),
   )
 }
 
@@ -998,6 +1476,8 @@ type Client {
     /// and it asks again only after that client publishes a `state` frame, or
     /// after the log grows by another `checkpoint_request_interval`.
     checkpoint_requested: Bool,
+    supports_chunks: Bool,
+    supports_prefix: Bool,
   )
 }
 
@@ -1012,9 +1492,6 @@ type Room {
     /// contain yet, oldest first. This list is the *live replay lane*. A
     /// `stateRequest` receives it, and `max_room_records` bounds it.
     log: List(Entry),
-    /// The connection whose `state` frame waits for an attestation, with the
-    /// order that the relay stamped that state with.
-    pending: Option(#(Int, Int)),
     /// The digest that a client attested for the current checkpoint, or `""`.
     attested: String,
     /// The order that the relay wrote the digest record of the current
@@ -1039,6 +1516,23 @@ type Room {
     /// The number of `CheckpointRequest` frames that this room sent after the
     /// process started. This field is for metrics only.
     requests: Int,
+    reservation: Option(Reservation),
+    blocked: Bool,
+    prefix_marker: Option(LogRecord),
+    /// One durable resolution for each retained resolved candidate.
+    resolutions: List(LogRecord),
+  )
+}
+
+type Reservation {
+  Reservation(
+    proof: FrozenProof,
+    owner: String,
+    session: String,
+    connection: Option(Int),
+    state_order: Int,
+    skipped: List(Int),
+    started: Int,
   )
 }
 
@@ -1047,12 +1541,15 @@ fn new_room() -> Room {
     clients: dict.new(),
     next_order: 1,
     log: [],
-    pending: None,
     attested: "",
     attested_order: 0,
     checkpoint_order: 0,
     pressure_at: 0,
     requests: 0,
+    reservation: None,
+    blocked: False,
+    prefix_marker: None,
+    resolutions: [],
   )
 }
 
@@ -1060,11 +1557,21 @@ pub opaque type Relay {
   /// `connections` maps the id of a socket to the room that the relay admitted
   /// it to. Every other fact about that connection is in the `clients` field of
   /// that room.
-  Relay(rooms: Dict(String, Room), connections: Dict(Int, String))
+  Relay(
+    rooms: Dict(String, Room),
+    connections: Dict(Int, String),
+    transfers: crdt_state_transfer.Pool,
+    now: Int,
+  )
 }
 
 pub fn new_relay() -> Relay {
-  Relay(rooms: dict.new(), connections: dict.new())
+  Relay(
+    rooms: dict.new(),
+    connections: dict.new(),
+    transfers: crdt_state_transfer.new(crdt_state_transfer.RelayPublications),
+    now: 0,
+  )
 }
 
 /// The room names that the relay holds now, sorted. A room with a log stays
@@ -1271,18 +1778,37 @@ pub fn disconnect(relay: Relay, connection: Int) -> #(Relay, List(Action)) {
             Room(
               ..found,
               clients: dict.delete(found.clients, connection),
-              pending: case found.pending {
-                Some(#(owner, _)) if owner == connection -> None
-                Some(_) as kept -> kept
-                None -> None
+              reservation: case found.reservation {
+                Some(reservation)
+                  if reservation.connection == Some(connection)
+                ->
+                  case reservation.state_order > 0 {
+                    True -> Some(Reservation(..reservation, connection: None))
+                    False -> None
+                  }
+                other -> other
               },
             ),
           )
       }
       #(
         Relay(
+          ..relay,
           rooms: rooms,
           connections: dict.delete(relay.connections, connection),
+          transfers: case client_of(relay, connection) {
+            Ok(#(_, client)) ->
+              crdt_state_transfer.release(
+                relay.transfers,
+                crdt_state_transfer.Scope(
+                  room,
+                  client.from,
+                  client.session,
+                  connection,
+                ),
+              )
+            Error(_) -> relay.transfers
+          },
         ),
         [],
       )
@@ -1311,6 +1837,74 @@ pub fn handle_frame(
 /// `skip:undelivered`, or `rejected:<reason>`. It comes from the `type` tag of
 /// the envelope, and from whether the relay refused the frame. It never comes
 /// from a payload.
+pub fn serve_at(
+  relay: Relay,
+  connection: Int,
+  raw: String,
+  now: Int,
+) -> #(Relay, List(Action), String) {
+  let #(relay, expired) = expire_incomplete(relay, now)
+  let #(relay, actions, tag) = serve(relay, connection, raw)
+  #(relay, list.append(expired, actions), tag)
+}
+
+pub fn expire_incomplete(relay: Relay, now: Int) -> #(Relay, List(Action)) {
+  let #(pool, _) = crdt_state_transfer.expire(relay.transfers, now)
+  dict.fold(
+    relay.rooms,
+    #(Relay(..relay, now: now, transfers: pool), []),
+    fn(acc, room, found) {
+      case found.reservation {
+        Some(reservation)
+          if reservation.state_order == 0
+          && now - reservation.started >= crdt_state_transfer.transfer_timeout
+        -> {
+          let relay = store(acc.0, room, Room(..found, reservation: None))
+          case reservation.connection {
+            Some(owner) -> {
+              let #(relay, _) = disconnect(relay, owner)
+              #(
+                relay,
+                list.append(acc.1, [
+                  Send(
+                    owner,
+                    Refused(
+                      "transferExpired",
+                      "incomplete checkpoint transfer expired",
+                    ),
+                  ),
+                  Close(owner, "transferExpired"),
+                ]),
+              )
+            }
+            None -> #(relay, acc.1)
+          }
+        }
+        _ -> acc
+      }
+    },
+  )
+}
+
+pub fn next_transfer_expiry(relay: Relay) -> Option(Int) {
+  let first =
+    relay.rooms
+    |> dict.values
+    |> list.filter_map(fn(found) {
+      case found.reservation {
+        Some(reservation) if reservation.state_order == 0 ->
+          Ok(reservation.started + crdt_state_transfer.transfer_timeout)
+        _ -> Error(Nil)
+      }
+    })
+    |> list.sort(int.compare)
+    |> list.first
+  case first {
+    Ok(at) -> Some(at)
+    Error(_) -> None
+  }
+}
+
 pub fn serve(
   relay: Relay,
   connection: Int,
@@ -1339,23 +1933,153 @@ pub fn serve(
           refusal_tag(refusal),
         )
         Ok(relay) ->
-          // Capacity is checked here rather than inside `route` so that a
-          // refusal is *reported* as one: a room at its bound closes the
-          // sender, and a service's frame tags say `rejected:roomAtCapacity`
-          // rather than counting the frame as ordinary traffic.
-          case capacity(relay, connection, room, message) {
-            Error(refusal) -> #(
-              relay,
-              refuse(connection, refusal),
-              refusal_tag(refusal),
-            )
-            Ok(Nil) -> {
+          serve_admitted(relay, connection, room, session, message, raw)
+      }
+  }
+}
+
+fn serve_admitted(
+  relay: Relay,
+  connection: Int,
+  room: String,
+  session: String,
+  message: MessageKind,
+  raw: String,
+) -> #(Relay, List(Action), String) {
+  let repeated = case message {
+    StateChunkMessage ->
+      repeated_publication_chunk(relay, connection, room, raw)
+    _ -> Ok(None)
+  }
+  case repeated {
+    Error(refusal) -> #(
+      relay,
+      refuse(connection, refusal),
+      refusal_tag(refusal),
+    )
+    Ok(Some(actions)) -> #(relay, actions, "stateChunk")
+    Ok(None) ->
+      case capacity(relay, connection, room, message) {
+        Error(refusal) -> #(
+          relay,
+          refuse(connection, refusal),
+          refusal_tag(refusal),
+        )
+        Ok(Nil) ->
+          case message {
+            StateMessage ->
+              case publish_candidate(relay, connection, room, raw) {
+                Ok(#(relay, actions)) -> #(relay, actions, "state")
+                Error(refusal) -> #(
+                  relay,
+                  refuse(connection, refusal),
+                  refusal_tag(refusal),
+                )
+              }
+            StateChunkMessage ->
+              receive_state_chunk(relay, connection, room, raw)
+            _ -> {
               let #(relay, actions) =
                 route(relay, connection, room, session, message, raw)
               #(relay, actions, message_kind_to_string(message))
             }
           }
       }
+  }
+}
+
+fn repeated_publication_chunk(
+  relay: Relay,
+  connection: Int,
+  room: String,
+  raw: String,
+) -> Result(Option(List(Action)), Refusal) {
+  use envelope <- result.try(
+    crdt_wire.decode_envelope(raw, crdt_wire.default_limits())
+    |> result.replace_error(Malformed("invalid checkpoint chunk")),
+  )
+  let assert crdt_wire.StateChunk(chunk) = envelope.message
+  use #(_, client) <- result.try(
+    client_of(relay, connection) |> result.replace_error(NotAdmitted),
+  )
+  let scope =
+    crdt_state_transfer.Scope(room, client.from, client.session, connection)
+  use cached <- result.try(
+    crdt_state_transfer.completed_publication(relay.transfers, scope, chunk)
+    |> result.replace_error(Malformed("completed checkpoint chunk changed")),
+  )
+  case cached {
+    None -> Ok(None)
+    Some(epoch) -> {
+      let found = room_of(relay, room)
+      use _ <- result.try(case found.blocked {
+        True -> Error(CheckpointBlocked)
+        False -> Ok(Nil)
+      })
+      use _ <- result.try(
+        case client.supports_prefix && client.supports_chunks {
+          True -> Ok(Nil)
+          False -> Error(CheckpointUnsupported)
+        },
+      )
+      case found.reservation {
+        Some(reservation)
+          if reservation.proof.publication_id == chunk.transfer_id
+          && reservation.state_order == 0
+        -> Ok(None)
+        Some(reservation)
+          if reservation.connection == Some(connection)
+          && reservation.proof.publication_id == chunk.transfer_id
+          && reservation.proof.epoch == epoch
+          && reservation.state_order > 0
+        ->
+          Ok(
+            Some([
+              Send(
+                connection,
+                PrefixResult(
+                  reservation.state_order,
+                  chunk.transfer_id,
+                  epoch,
+                  reservation.state_order,
+                  "",
+                  PublicationReady,
+                ),
+              ),
+            ]),
+          )
+        _ ->
+          case found.prefix_marker {
+            Some(PrefixRecord(order, id, previous_epoch, checkpoint, _, _))
+              if id == chunk.transfer_id && previous_epoch == epoch
+            ->
+              case
+                list.any(found.log, fn(entry) {
+                  entry.order == checkpoint && entry.session == client.session
+                })
+              {
+                True ->
+                  Ok(
+                    Some([
+                      Send(
+                        connection,
+                        PrefixResult(
+                          order,
+                          id,
+                          epoch,
+                          checkpoint,
+                          found.attested,
+                          PrefixResolved,
+                        ),
+                      ),
+                    ]),
+                  )
+                False -> Ok(Some([]))
+              }
+            _ -> Ok(Some([]))
+          }
+      }
+    }
   }
 }
 
@@ -1373,13 +2097,39 @@ fn capacity(
   room: String,
   message: MessageKind,
 ) -> Result(Nil, Refusal) {
+  use _ <- result.try(case message {
+    StateRequestMessage -> Ok(Nil)
+    _ -> check_order_capacity(room_of(relay, room))
+  })
   case message {
     HelloMessage | DigestMessage | StateRequestMessage -> Ok(Nil)
-    ChannelMessage | DeltaMessage | StateMessage ->
-      case room_has_capacity(room_of(relay, room), connection, message) {
+    StateMessage | StateChunkMessage -> {
+      use _ <- result.try(check_publication_slot(
+        room_of(relay, room),
+        connection,
+      ))
+      use _ <- result.try(case message, client_of(relay, connection) {
+        StateChunkMessage, Ok(#(_, client)) ->
+          case client.supports_chunks {
+            True -> Ok(Nil)
+            False -> Error(CheckpointUnsupported)
+          }
+        _, _ -> Ok(Nil)
+      })
+      Ok(Nil)
+    }
+    ChannelMessage | DeltaMessage ->
+      case room_has_capacity(room_of(relay, room)) {
         True -> Ok(Nil)
         False -> Error(RoomAtCapacity(max_room_records))
       }
+  }
+}
+
+fn check_order_capacity(room: Room) -> Result(Nil, Refusal) {
+  case room.next_order > 0 && room.next_order <= max_safe_order {
+    True -> Ok(Nil)
+    False -> Error(OrderExhausted)
   }
 }
 
@@ -1394,9 +2144,44 @@ fn control(
   frame: ControlFrame,
 ) -> Result(#(Relay, List(Action), String), Refusal) {
   case frame {
-    Attest(_, _) -> {
-      use #(relay, actions) <- result.try(attest(relay, connection, frame))
-      Ok(#(relay, actions, "attest"))
+    Attest(_, _) -> Error(CheckpointUnsupported)
+    CheckpointProof(proof) -> {
+      use #(relay, actions) <- result.try(freeze_checkpoint(
+        relay,
+        connection,
+        proof,
+      ))
+      Ok(#(relay, actions, "checkpointProof"))
+    }
+    CheckpointCommit(id, epoch) -> {
+      use #(relay, actions) <- result.try(resolve_checkpoint(
+        relay,
+        connection,
+        id,
+        epoch,
+      ))
+      Ok(#(relay, actions, "checkpointCommit"))
+    }
+    SupportsCapabilities(requests, chunks, prefix) -> {
+      use #(relay, _) <- result.try(declare_support(relay, connection, requests))
+      let assert Ok(#(room, client)) = client_of(relay, connection)
+      let found = room_of(relay, room)
+      Ok(#(
+        store(
+          relay,
+          room,
+          Room(
+            ..found,
+            clients: dict.insert(
+              found.clients,
+              connection,
+              Client(..client, supports_chunks: chunks, supports_prefix: prefix),
+            ),
+          ),
+        ),
+        [],
+        "supports",
+      ))
     }
     Skip(order) -> {
       use #(relay, actions, honoured) <- result.try(skip(
@@ -1452,6 +2237,435 @@ fn declare_support(
       ),
     )
   Ok(#(store(relay, room, found), []))
+}
+
+fn check_publication_slot(
+  found: Room,
+  connection: Int,
+) -> Result(Nil, Refusal) {
+  use client <- result.try(
+    dict.get(found.clients, connection) |> result.replace_error(NotAdmitted),
+  )
+  case client.supports_prefix, found.blocked, found.reservation {
+    False, _, _ -> Error(CheckpointUnsupported)
+    _, True, _ -> Error(CheckpointBlocked)
+    True, False, Some(reservation) ->
+      case reservation.connection, reservation.state_order {
+        None, _ -> Error(CheckpointBlocked)
+        Some(owner), 0 if owner == connection -> Ok(Nil)
+        _, _ -> Error(CheckpointOccupied)
+      }
+    True, False, None ->
+      Error(Malformed("a publication requires a frozen proof"))
+  }
+}
+
+fn freeze_checkpoint(
+  relay: Relay,
+  connection: Int,
+  proof: FrozenProof,
+) -> Result(#(Relay, List(Action)), Refusal) {
+  use #(room, client) <- result.try(
+    client_of(relay, connection) |> result.replace_error(NotAdmitted),
+  )
+  let found = room_of(relay, room)
+  use _ <- result.try(check_order_capacity(found))
+  use _ <- result.try(case client.supports_prefix {
+    True -> Ok(Nil)
+    False -> Error(CheckpointUnsupported)
+  })
+  use _ <- result.try(case found.blocked, found.reservation {
+    True, _ -> Error(CheckpointBlocked)
+    _, Some(Reservation(connection: None, ..)) -> Error(CheckpointBlocked)
+    _, Some(_) -> Error(CheckpointOccupied)
+    False, None -> Ok(Nil)
+  })
+  use _ <- result.try(case list.length(found.log) < max_room_records + 1 {
+    True -> Ok(Nil)
+    False -> Error(RoomAtCapacity(max_room_records))
+  })
+  use _ <- result.try(case proof.up_to <= client.delivered {
+    True -> Ok(Nil)
+    False -> Error(Malformed("frozen watermark exceeds delivered orders"))
+  })
+  let #(count, bytes) =
+    dict.fold(relay.rooms, #(0, 0), fn(acc, _, found) {
+      case found.reservation {
+        None -> acc
+        Some(reservation) -> #(acc.0 + 1, acc.1 + reservation.proof.total_bytes)
+      }
+    })
+  use _ <- result.try(
+    case
+      count < crdt_state_transfer.max_relay_chunks
+      && bytes + proof.total_bytes <= crdt_state_transfer.max_reserved_bytes
+    {
+      True -> Ok(Nil)
+      False -> Error(CheckpointOccupied)
+    },
+  )
+  Ok(
+    #(
+      store(
+        relay,
+        room,
+        Room(
+          ..found,
+          reservation: Some(Reservation(
+            proof,
+            client.from,
+            client.session,
+            Some(connection),
+            0,
+            list.filter(client.skipped, fn(order) { order <= proof.up_to }),
+            relay.now,
+          )),
+        ),
+      ),
+      [],
+    ),
+  )
+}
+
+fn state_payload(raw: String) -> Result(String, Refusal) {
+  use envelope <- result.try(
+    crdt_wire.decode_envelope(raw, crdt_wire.default_limits())
+    |> result.replace_error(Malformed("invalid complete checkpoint state")),
+  )
+  case envelope.message {
+    crdt_wire.State(_) as message ->
+      crdt_wire.encode_message(message)
+      |> result.map(json.to_string)
+      |> result.replace_error(Malformed("invalid checkpoint state payload"))
+    _ -> Error(Malformed("checkpoint payload is not a state"))
+  }
+}
+
+fn publish_candidate(
+  relay: Relay,
+  connection: Int,
+  room: String,
+  raw: String,
+) -> Result(#(Relay, List(Action)), Refusal) {
+  use payload <- result.try(state_payload(raw))
+  publish_candidate_payload(relay, connection, room, raw, payload)
+}
+
+fn publish_candidate_payload(
+  relay: Relay,
+  connection: Int,
+  room: String,
+  raw: String,
+  payload: String,
+) -> Result(#(Relay, List(Action)), Refusal) {
+  let found = room_of(relay, room)
+  use reservation <- result.try(option.to_result(
+    found.reservation,
+    Malformed("missing frozen proof"),
+  ))
+  use _ <- result.try(
+    case
+      byte_size(payload) == reservation.proof.total_bytes
+      && sha256.hex(payload) == reservation.proof.checksum
+    {
+      True -> Ok(Nil)
+      False ->
+        Error(Malformed("state does not match its immutable frozen proof"))
+    },
+  )
+  let order = found.next_order
+  let transfer = case byte_size(raw) > max_frame_bytes() {
+    True ->
+      Some(candidate_transfer(
+        room,
+        reservation.owner,
+        reservation.session,
+        raw,
+        reservation.proof,
+        order,
+      ))
+    False -> None
+  }
+  let line =
+    record_to_string(CandidateRecord(
+      order,
+      reservation.owner,
+      reservation.session,
+      raw,
+      reservation.proof,
+      reservation.skipped,
+    ))
+  let found =
+    Room(
+      ..found,
+      next_order: order + 1,
+      log: list.append(found.log, [
+        Entry(order, reservation.session, raw, True, line, transfer),
+      ]),
+      reservation: Some(Reservation(..reservation, state_order: order)),
+      attested: "",
+      clients: answered(found.clients, connection),
+    )
+  let recipients = others(found, connection)
+  Ok(
+    #(store(relay, room, delivered(found, [connection, ..recipients], order)), [
+      Append(room, line),
+      Send(
+        connection,
+        PrefixResult(
+          order,
+          reservation.proof.publication_id,
+          reservation.proof.epoch,
+          order,
+          "",
+          PublicationReady,
+        ),
+      ),
+      ..list.flat_map(recipients, fn(recipient) {
+        deliver_entry(
+          found,
+          recipient,
+          Entry(order, reservation.session, raw, True, line, transfer),
+        )
+      })
+    ]),
+  )
+}
+
+fn receive_state_chunk(
+  relay: Relay,
+  connection: Int,
+  room: String,
+  raw: String,
+) -> #(Relay, List(Action), String) {
+  let found = room_of(relay, room)
+  let assert Some(reservation) = found.reservation
+  let assert Ok(envelope) =
+    crdt_wire.decode_envelope(raw, crdt_wire.default_limits())
+  let assert crdt_wire.StateChunk(chunk) = envelope.message
+  let scope =
+    crdt_state_transfer.Scope(
+      room,
+      reservation.owner,
+      reservation.session,
+      connection,
+    )
+  let matches =
+    chunk.transfer_id == reservation.proof.publication_id
+    && chunk.total_bytes == reservation.proof.total_bytes
+    && chunk.sha256 == reservation.proof.checksum
+  let #(pool, progress) = case matches {
+    True ->
+      crdt_state_transfer.accept_publication(
+        relay.transfers,
+        scope,
+        chunk,
+        relay.now,
+        reservation.proof.epoch,
+      )
+    False -> #(
+      crdt_state_transfer.release(relay.transfers, scope),
+      Error(p2p.InvalidEnvelope(
+        reservation.owner,
+        "chunk does not match frozen proof",
+      )),
+    )
+  }
+  let relay = Relay(..relay, transfers: pool)
+  case progress {
+    Ok(crdt_state_transfer.Duplicate) ->
+      reject_state_chunk(
+        relay,
+        room,
+        connection,
+        "checkpoint publication id was already completed",
+      )
+    Ok(crdt_state_transfer.Incomplete) -> #(relay, [], "stateChunk")
+    Ok(crdt_state_transfer.Complete(payload)) ->
+      case
+        crdt_wire.decode_state_payload(
+          payload,
+          reservation.owner,
+          crdt_wire.default_limits(),
+        )
+      {
+        Error(_) ->
+          reject_state_chunk(relay, room, connection, "invalid complete state")
+        Ok(_) -> {
+          let raw =
+            "{\"v\":1,\"room\":"
+            <> json.to_string(json.string(room))
+            <> ",\"from\":"
+            <> json.to_string(json.string(reservation.owner))
+            <> ",\"session\":"
+            <> json.to_string(json.string(reservation.session))
+            <> ",\"message\":"
+            <> payload
+            <> "}"
+          case
+            publish_candidate_payload(relay, connection, room, raw, payload)
+          {
+            Ok(#(relay, actions)) -> #(relay, actions, "stateChunk")
+            Error(_) ->
+              reject_state_chunk(
+                relay,
+                room,
+                connection,
+                "checkpoint proof mismatch",
+              )
+          }
+        }
+      }
+    Error(p2p.InvalidEnvelope(_, detail)) ->
+      reject_state_chunk(relay, room, connection, detail)
+    Error(_) ->
+      reject_state_chunk(relay, room, connection, "state transfer rejected")
+  }
+}
+
+fn reject_state_chunk(
+  relay: Relay,
+  room: String,
+  connection: Int,
+  detail: String,
+) -> #(Relay, List(Action), String) {
+  let found = room_of(relay, room)
+  let refusal = Malformed(detail)
+  let transfers = case found.reservation {
+    Some(reservation) ->
+      crdt_state_transfer.release(
+        relay.transfers,
+        crdt_state_transfer.Scope(
+          room,
+          reservation.owner,
+          reservation.session,
+          connection,
+        ),
+      )
+    None -> relay.transfers
+  }
+  #(
+    store(
+      Relay(..relay, transfers: transfers),
+      room,
+      Room(..found, reservation: case found.reservation {
+        Some(reservation) if reservation.state_order > 0 ->
+          Some(Reservation(..reservation, connection: None))
+        _ -> None
+      }),
+    ),
+    refuse(connection, refusal),
+    refusal_tag(refusal),
+  )
+}
+
+fn resolve_checkpoint(
+  relay: Relay,
+  connection: Int,
+  id: String,
+  epoch: Int,
+) -> Result(#(Relay, List(Action)), Refusal) {
+  use #(room, client) <- result.try(
+    client_of(relay, connection) |> result.replace_error(NotAdmitted),
+  )
+  let found = room_of(relay, room)
+  use _ <- result.try(check_order_capacity(found))
+  use _ <- result.try(case client.supports_prefix {
+    True -> Ok(Nil)
+    False -> Error(CheckpointUnsupported)
+  })
+  use _ <- result.try(case found.blocked {
+    False -> Ok(Nil)
+    True -> Error(CheckpointBlocked)
+  })
+  use reservation <- result.try(option.to_result(
+    found.reservation,
+    Malformed("no checkpoint publication"),
+  ))
+  use _ <- result.try(case reservation.connection {
+    None -> Error(CheckpointBlocked)
+    Some(owner) if owner == connection -> Ok(Nil)
+    _ -> Error(CheckpointOccupied)
+  })
+  use _ <- result.try(
+    case
+      reservation.proof.publication_id == id
+      && reservation.proof.epoch == epoch
+      && reservation.state_order > 0
+    {
+      True -> Ok(Nil)
+      False ->
+        Error(Malformed(
+          "checkpoint commit does not name the completed candidate",
+        ))
+    },
+  )
+  let skipped = set.from_list(list.append(reservation.skipped, client.skipped))
+  let kept =
+    list.filter(found.log, fn(entry) {
+      entry.order == reservation.state_order
+      || entry.order > reservation.proof.up_to
+      || set.contains(skipped, entry.order)
+    })
+  let digest = case list.length(kept) == 1 {
+    True -> reservation.proof.digest
+    False -> ""
+  }
+  let order = found.next_order
+  let marker =
+    PrefixRecord(
+      order,
+      id,
+      epoch,
+      reservation.state_order,
+      digest,
+      list.map(kept, fn(entry) { entry.order }),
+    )
+  let held = set.from_list(list.map(kept, fn(entry) { entry.order }))
+  let found =
+    Room(
+      ..found,
+      next_order: order + 1,
+      log: kept,
+      reservation: None,
+      attested: digest,
+      attested_order: order,
+      checkpoint_order: reservation.state_order,
+      prefix_marker: Some(marker),
+      resolutions: list.filter([marker, ..found.resolutions], fn(record) {
+        case record {
+          PrefixRecord(checkpoint: checkpoint, ..) ->
+            set.contains(held, checkpoint)
+          _ -> False
+        }
+      }),
+      pressure_at: 0,
+      clients: dict.map_values(found.clients, fn(_, client) {
+        Client(
+          ..client,
+          skipped: list.filter(client.skipped, fn(order) {
+            set.contains(held, order)
+          }),
+        )
+      }),
+    )
+  Ok(
+    #(store(relay, room, delivered(found, [connection], order)), [
+      Append(room, record_to_string(marker)),
+      Compact(room, compaction_lines(found)),
+      Send(
+        connection,
+        PrefixResult(
+          order,
+          id,
+          epoch,
+          reservation.state_order,
+          digest,
+          PrefixResolved,
+        ),
+      ),
+    ]),
+  )
 }
 
 /// One order that this connection could not process.
@@ -1539,6 +2753,13 @@ fn skip(
 /// canonical state of the room, and the digest no longer describes the room.
 fn compaction_lines(found: Room) -> List(String) {
   let lines = list.map(found.log, fn(entry) { entry.line })
+  case found.prefix_marker {
+    Some(_) -> list.append(lines, list.map(found.resolutions, record_to_string))
+    None -> legacy_compaction_lines(found, lines)
+  }
+}
+
+fn legacy_compaction_lines(found: Room, lines: List(String)) -> List(String) {
   case found.checkpoint_order > 0 || found.attested != "" {
     False -> lines
     True ->
@@ -1631,18 +2852,23 @@ fn admit(
               skipped: [],
               supports_checkpoints: False,
               checkpoint_requested: False,
+              supports_chunks: False,
+              supports_prefix: False,
             )
-          Ok(Relay(
-            rooms: dict.insert(
-              relay.rooms,
-              room,
-              Room(
-                ..found,
-                clients: dict.insert(found.clients, connection, client),
+          Ok(
+            Relay(
+              ..relay,
+              rooms: dict.insert(
+                relay.rooms,
+                room,
+                Room(
+                  ..found,
+                  clients: dict.insert(found.clients, connection, client),
+                ),
               ),
+              connections: dict.insert(relay.connections, connection, room),
             ),
-            connections: dict.insert(relay.connections, connection, room),
-          ))
+          )
         }
       }
     }
@@ -1687,8 +2913,8 @@ fn route(
       #(
         store(relay, room, delivered(found, [connection], high)),
         list.append(
-          list.map(found.log, fn(entry) {
-            Send(connection, Frame(entry.order, entry.envelope))
+          list.flat_map(found.log, fn(entry) {
+            deliver_entry(found, connection, entry)
           }),
           [Send(connection, Synced(high))],
         ),
@@ -1717,84 +2943,49 @@ fn route(
               envelope: raw,
               state: False,
               line: line,
+              transfer: None,
             ),
           ]),
           // A checkpoint stops describing the room the moment
           // anything lands after it, so the attestation goes with it.
-          pending: None,
           attested: "",
         )
       let recipients = others(found, connection)
+      let receipt = case dict.get(found.clients, connection) {
+        Ok(client) if client.supports_prefix -> [
+          Send(connection, Accepted(order)),
+        ]
+        _ -> []
+      }
+      let sent = case receipt {
+        [] -> recipients
+        _ -> [connection, ..recipients]
+      }
       let #(found, asked) = ask_for_checkpoints(found)
-      #(store(relay, room, delivered(found, recipients, order)), [
+      #(store(relay, room, delivered(found, sent, order)), [
         Append(room, line),
-        ..list.append(fan_out(recipients, order, raw), asked)
+        ..list.append(
+          receipt,
+          list.append(fan_out(recipients, order, raw), asked),
+        )
       ])
     }
-    StateMessage -> {
-      let order = found.next_order
-      let line = record_to_string(StateRecord(order, session, raw))
-      let found =
-        Room(
-          ..found,
-          next_order: order + 1,
-          log: list.append(found.log, [
-            Entry(
-              order: order,
-              session: session,
-              envelope: raw,
-              state: True,
-              line: line,
-            ),
-          ]),
-          pending: Some(#(connection, order)),
-          attested: "",
-          // A publication answers this connection's outstanding
-          // request, whatever prompted it: the room asked for a
-          // state and got one, so it may ask again.
-          clients: answered(found.clients, connection),
-        )
-      let recipients = others(found, connection)
-      // No `ask_for_checkpoints` here, deliberately: a publication is the
-      // answer to pressure, and asking for a checkpoint off the very
-      // frame that delivers one would leave a request outstanding that
-      // nothing is going to answer.
-      #(store(relay, room, delivered(found, recipients, order)), [
-        Append(room, line),
-        ..fan_out(recipients, order, raw)
-      ])
+    StateMessage ->
+      case publish_candidate(relay, connection, room, raw) {
+        Ok(outcome) -> outcome
+        Error(refusal) -> #(relay, refuse(connection, refusal))
+      }
+    StateChunkMessage -> {
+      let #(relay, actions, _) =
+        receive_state_chunk(relay, connection, room, raw)
+      #(relay, actions)
     }
   }
 }
 
-/// Whether this room can append one more durable record for this connection.
-///
-/// The bound is on the room, and not on the connection, because the log belongs
-/// to the room. There is one exception: a `state` frame from a connection that
-/// declared `Supports(checkpoint_requests)`. That frame can compact a full room,
-/// and to refuse it would stop exactly the correct client that the checkpoint
-/// machinery protects. A client that publishes past the bound and never attests
-/// gains nothing more. The relay refuses the next append from that client that
-/// is not a `state` frame, at the bound, and it closes that connection.
-fn room_has_capacity(
-  found: Room,
-  connection: Int,
-  message: MessageKind,
-) -> Bool {
-  case list.length(found.log) < max_room_records {
-    True -> True
-    False ->
-      case message, dict.get(found.clients, connection) {
-        StateMessage, Ok(client) -> client.supports_checkpoints
-        StateMessage, Error(_)
-        | HelloMessage, _
-        | ChannelMessage, _
-        | DeltaMessage, _
-        | StateRequestMessage, _
-        | DigestMessage, _
-        -> False
-      }
-  }
+/// The separate publication reservation does not extend the traffic limit.
+fn room_has_capacity(found: Room) -> Bool {
+  list.length(found.log) < max_room_records
 }
 
 /// This connection answered the request that the relay sent to it.
@@ -1811,8 +3002,8 @@ fn answered(clients: Dict(Int, Client), connection: Int) -> Dict(Int, Client) {
 }
 
 /// Send a `CheckpointRequest` frame to one connection, if that connection is a
-/// candidate for one. A candidate declared `Supports(checkpoint_requests)`, and
-/// it has no request outstanding. The function does nothing for every other
+/// candidate for one. A candidate declared checkpoint-request and prefix
+/// support, and it has no request outstanding. The function does nothing for every other
 /// connection, which is a connection that never declared support, and a
 /// connection that still owes an answer.
 ///
@@ -1824,7 +3015,11 @@ fn send_checkpoint_request(
   connection: Int,
 ) -> #(Room, List(Action)) {
   case dict.get(found.clients, connection) {
-    Ok(client) if client.supports_checkpoints && !client.checkpoint_requested -> #(
+    Ok(client)
+      if client.supports_checkpoints
+      && client.supports_prefix
+      && !client.checkpoint_requested
+    -> #(
       Room(
         ..found,
         clients: dict.insert(
@@ -1855,20 +3050,19 @@ fn send_checkpoint_request(
 ///     `checkpoint_request_interval`. The hard bound of a flood thus also
 ///     bounds the frames that the flood can produce.
 ///   * The function asks a connection that declared
-///     `Supports(checkpoint_requests)` only. A client that a developer built
+///     checkpoint-request and prefix support. A client that a developer built
 ///     against an earlier version of this lane thus never receives a frame that
 ///     it would treat as a violation.
 ///
-/// The request carries the live log size of the room and a reason, and nothing
-/// else. In particular it carries **no order**. A client answers from its own
+/// The request carries no body, order, or digest. A client answers from its own
 /// merged state, so there is no path from the diagnostic sequence of a relay
 /// into a document through this frame.
 ///
 /// An append drives this function, in a room whose log still grows toward the
 /// bound. A room that is already *at* the bound cannot grow, and this function
-/// never asks it. That room still empties, because the ordinary attach flow ends
-/// in a publication, and the relay always admits a `state` frame from a client
-/// that declared support at the bound. See `room_has_capacity`.
+/// never asks it. The ordinary attach flow can reserve one strict checkpoint
+/// publication at the bound. An occupied or blocked reservation still refuses
+/// another publication. See `room_has_capacity`.
 fn ask_for_checkpoints(found: Room) -> #(Room, List(Action)) {
   let size = list.length(found.log)
   case
@@ -1880,7 +3074,9 @@ fn ask_for_checkpoints(found: Room) -> #(Room, List(Action)) {
       let targets =
         dict.to_list(found.clients)
         |> list.filter(fn(entry) {
-          { entry.1 }.supports_checkpoints && !{ entry.1 }.checkpoint_requested
+          { entry.1 }.supports_checkpoints
+          && { entry.1 }.supports_prefix
+          && !{ entry.1 }.checkpoint_requested
         })
         |> list.map(fn(entry) { entry.0 })
         |> list.sort(int.compare)
@@ -1929,122 +3125,68 @@ fn ask_for_checkpoints(found: Room) -> #(Room, List(Action)) {
 /// client that *can* read those entries still receives them, and the checkpoint
 /// of that client, which has no skip to keep them alive, finally retires
 /// them.
-fn attest(
-  relay: Relay,
-  connection: Int,
-  frame: ControlFrame,
-) -> Result(#(Relay, List(Action)), Refusal) {
-  use #(digest, up_to) <- result.try(case frame {
-    Attest(digest, up_to) -> Ok(#(digest, up_to))
-    Skip(_) -> Error(Malformed("a skip is not an attestation"))
-    Supports(_) -> Error(Malformed("a support list is not an attestation"))
-  })
-  use #(room, client) <- result.try(
-    client_of(relay, connection) |> result.replace_error(NotAdmitted),
-  )
-  let found = room_of(relay, room)
-  let order = found.next_order
-  // A client cannot have accounted for an order this relay never sent
-  // it. Clamping here is what makes a stale `upTo` — from a client that
-  // outlived a relay restart, and whose order sequence therefore no
-  // longer means anything — harmless rather than destructive.
-  let bound = int.min(up_to, client.delivered)
-  case found.pending {
-    Some(#(owner, state_order)) if owner == connection -> {
-      let refused = set.from_list(client.skipped)
-      // Reported as unmergeable by this connection, and still here.
-      // Preserved verbatim: a client's claim about what it could not read
-      // is never a licence to delete what somebody else wrote.
-      let preserved =
-        list.filter(found.log, fn(entry) {
-          entry.order != state_order && set.contains(refused, entry.order)
-        })
-      let outstanding =
-        list.filter(found.log, fn(entry) {
-          entry.order != state_order
-          && !set.contains(refused, entry.order)
-          && entry.order > bound
-          && entry.session != client.session
-        })
-      let checkpoint =
-        list.find(found.log, fn(entry) { entry.order == state_order })
-      let kept = case checkpoint {
-        Ok(entry) ->
-          list.append(preserved, [entry])
-          |> list.sort(fn(left, right) { int.compare(left.order, right.order) })
-        Error(Nil) -> []
-      }
-      case outstanding, checkpoint {
-        [], Ok(_) -> {
-          let found =
-            Room(
-              ..found,
-              next_order: order + 1,
-              log: kept,
-              pending: None,
-              attested: digest,
-              attested_order: order,
-              // The room's canonical state is the entry this attestation
-              // describes, and it stays canonical — named in the durable
-              // marker — until a later checkpoint replaces it.
-              checkpoint_order: state_order,
-              // The log just collapsed to the checkpoint and what it
-              // carried, so the pressure that asked for it is spent: the
-              // next round is armed by growth from here rather than from
-              // wherever the log had reached.
-              pressure_at: 0,
-              // The claims that are spent are exactly the ones whose
-              // entries have gone; the rest are still holding an entry in
-              // the log and must keep holding it at the next checkpoint.
-              clients: {
-                let held =
-                  list.fold(kept, set.new(), fn(carried, entry) {
-                    set.insert(carried, entry.order)
-                  })
-                dict.insert(
-                  found.clients,
-                  connection,
-                  Client(
-                    ..client,
-                    skipped: list.filter(client.skipped, fn(skipped) {
-                      set.contains(held, skipped)
-                    }),
-                  ),
-                )
-              },
-            )
-          Ok(
-            #(store(relay, room, found), [
-              Append(
-                room,
-                record_to_string(DigestRecord(order, digest, state_order)),
-              ),
-              Compact(room, compaction_lines(found)),
-              Send(connection, Attested(order, digest)),
-            ]),
-          )
-        }
-        _, _ -> {
-          let found = Room(..found, next_order: order + 1, attested: "")
-          Ok(
-            #(store(relay, room, found), [
-              Send(connection, Attested(order, "")),
-            ]),
-          )
-        }
-      }
-    }
-    Some(_) | None -> {
-      let found = Room(..found, next_order: order + 1)
-      Ok(#(store(relay, room, found), [Send(connection, Attested(order, ""))]))
-    }
-  }
-}
-
 fn others(room: Room, sender: Int) -> List(Int) {
   dict.keys(room.clients)
   |> list.sort(int.compare)
   |> list.filter(fn(connection) { connection != sender })
+}
+
+fn candidate_transfer(
+  room: String,
+  owner: String,
+  session: String,
+  envelope: String,
+  proof: FrozenProof,
+  order: Int,
+) -> Result(crdt_state_transfer.Outgoing, Refusal) {
+  use payload <- result.try(
+    proven_candidate_payload(envelope, room, owner, session, proof)
+    |> result.replace_error(Malformed(
+      "stored state does not match its proven payload",
+    )),
+  )
+  let id =
+    sha256.hex(
+      json.to_string(
+        json.array(
+          [
+            json.string(room),
+            json.string(owner),
+            json.string(session),
+            json.int(order),
+            json.string(proof.checksum),
+          ],
+          fn(value) { value },
+        ),
+      ),
+    )
+  crdt_state_transfer.outgoing(
+    room,
+    owner,
+    session,
+    payload,
+    id,
+    proof.checksum,
+  )
+  |> result.replace_error(Malformed("stored state exceeds transfer limits"))
+}
+
+fn deliver_entry(room: Room, connection: Int, entry: Entry) -> List(Action) {
+  case entry.transfer {
+    None ->
+      case byte_size(entry.envelope) <= max_frame_bytes() {
+        True -> [Send(connection, Frame(entry.order, entry.envelope))]
+        False -> refuse(connection, Malformed("stored state cannot be framed"))
+      }
+    Some(Error(reason)) -> refuse(connection, reason)
+    Some(Ok(source)) ->
+      case dict.get(room.clients, connection) {
+        Ok(client) if client.supports_chunks -> [
+          SendState(connection, entry.order, source),
+        ]
+        _ -> refuse(connection, CheckpointUnsupported)
+      }
+  }
 }
 
 fn fan_out(recipients: List(Int), order: Int, raw: String) -> List(Action) {
@@ -2111,6 +3253,218 @@ fn store(relay: Relay, room: String, found: Room) -> Relay {
 ///     that a relay wrote before a marker named its entry, the function uses
 ///     the newest `state` record in that log.
 pub fn replay(relay: Relay, room: String, lines: List(String)) -> Relay {
+  let read =
+    list.filter_map(lines, fn(line) {
+      string_to_record(line) |> result.map(fn(record) { #(line, record) })
+    })
+  let relay = case
+    list.any(read, fn(pair) {
+      case pair.1 {
+        CandidateRecord(..) | PrefixRecord(..) -> True
+        _ -> False
+      }
+    })
+  {
+    True -> replay_prefix(relay, room, read)
+    False -> legacy_replay(relay, room, lines)
+  }
+  let #(invalid, highest) =
+    list.fold(lines, #(False, 0), fn(acc, line) {
+      case byte_size(line) <= max_record_bytes() {
+        False -> #(True, max_safe_order)
+        True ->
+          case json.parse(line, record_decoder()) {
+            Ok(RawRecord(at, "candidate", ..))
+            | Ok(RawRecord(at, "prefix", ..)) ->
+              case string_to_record(line) {
+                Ok(_) -> acc
+                Error(_) -> #(
+                  True,
+                  int.max(acc.1, case safe_order(at) {
+                    True -> at
+                    False -> max_safe_order
+                  }),
+                )
+              }
+            _ -> acc
+          }
+      }
+    })
+  case invalid {
+    False -> relay
+    True -> {
+      let found = room_of(relay, room)
+      store(
+        relay,
+        room,
+        Room(
+          ..found,
+          blocked: True,
+          next_order: int.max(found.next_order, highest + 1),
+        ),
+      )
+    }
+  }
+}
+
+fn replay_prefix(
+  relay: Relay,
+  room: String,
+  read: List(#(String, LogRecord)),
+) -> Relay {
+  let ordered =
+    list.sort(read, fn(left, right) {
+      int.compare(record_order(left.1), record_order(right.1))
+    })
+  let entries =
+    list.filter_map(ordered, fn(pair) {
+      case pair.1 {
+        CandidateRecord(order, owner, session, envelope, proof, _) ->
+          Ok(
+            Entry(
+              order,
+              session,
+              envelope,
+              True,
+              pair.0,
+              case byte_size(envelope) > max_frame_bytes() {
+                True ->
+                  Some(candidate_transfer(
+                    room,
+                    owner,
+                    session,
+                    envelope,
+                    proof,
+                    order,
+                  ))
+                False -> None
+              },
+            ),
+          )
+        StateRecord(order, session, envelope) ->
+          Ok(Entry(order, session, envelope, True, pair.0, None))
+        TrafficRecord(order, session, envelope) ->
+          Ok(Entry(order, session, envelope, False, pair.0, None))
+        _ -> Error(Nil)
+      }
+    })
+  let #(log, resolved, marker, resolutions) =
+    list.fold(ordered, #(entries, set.new(), None, []), fn(acc, pair) {
+      case pair.1 {
+        PrefixRecord(order, id, epoch, checkpoint, digest, retained) as marker ->
+          case
+            list.find(ordered, fn(candidate) {
+              case candidate.1 {
+                CandidateRecord(at, _, _, _, proof, _) ->
+                  at == checkpoint
+                  && proof.publication_id == id
+                  && proof.epoch == epoch
+                _ -> False
+              }
+            })
+          {
+            Error(_) -> acc
+            Ok(#(_, CandidateRecord(_, _, _, _, proof, skipped))) -> {
+              let kept = set.from_list(retained)
+              let safe =
+                list.all(acc.0, fn(entry) {
+                  entry.order >= order
+                  || {
+                    entry.order <= proof.up_to
+                    && !list.contains(skipped, entry.order)
+                  }
+                  || set.contains(kept, entry.order)
+                })
+              let next =
+                list.filter(acc.0, fn(entry) {
+                  entry.order > order || set.contains(kept, entry.order)
+                })
+              let at_resolution =
+                list.filter(next, fn(entry) { entry.order < order })
+              case
+                safe
+                && {
+                  digest == ""
+                  || {
+                    digest == proof.digest && list.length(at_resolution) == 1
+                  }
+                }
+              {
+                True -> #(next, set.insert(acc.1, checkpoint), Some(marker), [
+                  marker,
+                  ..acc.3
+                ])
+                False -> acc
+              }
+            }
+            _ -> acc
+          }
+        _ -> acc
+      }
+    })
+  let highest =
+    list.fold(ordered, 0, fn(high, pair) { int.max(high, record_order(pair.1)) })
+  let #(checkpoint, digest, marker_order) = case marker {
+    Some(PrefixRecord(order, _, _, checkpoint, digest, _)) -> #(
+      checkpoint,
+      case order == highest && list.length(log) == 1 {
+        True -> digest
+        False -> ""
+      },
+      order,
+    )
+    _ -> #(0, "", 0)
+  }
+  let unresolved =
+    list.filter_map(ordered, fn(pair) {
+      case pair.1 {
+        CandidateRecord(order, owner, session, _, proof, skipped) ->
+          case set.contains(resolved, order) {
+            True -> Error(Nil)
+            False ->
+              Ok(Reservation(proof, owner, session, None, order, skipped, 0))
+          }
+        _ -> Error(Nil)
+      }
+    })
+  let reservation = case list.first(unresolved) {
+    Ok(value) -> Some(value)
+    Error(_) -> None
+  }
+  let legacy_unproven =
+    list.any(ordered, fn(pair) {
+      case pair.1 {
+        StateRecord(..) -> True
+        _ -> False
+      }
+    })
+  let existing = room_of(relay, room)
+  store(
+    relay,
+    room,
+    Room(
+      ..existing,
+      next_order: int.max(existing.next_order, highest + 1),
+      log: log,
+      reservation: reservation,
+      blocked: legacy_unproven || list.length(unresolved) > 1,
+      attested: digest,
+      attested_order: marker_order,
+      checkpoint_order: checkpoint,
+      prefix_marker: marker,
+      resolutions: list.filter(resolutions, fn(record) {
+        case record {
+          PrefixRecord(checkpoint: checkpoint, ..) ->
+            list.any(log, fn(entry) { entry.order == checkpoint })
+          _ -> False
+        }
+      }),
+      pressure_at: 0,
+    ),
+  )
+}
+
+fn legacy_replay(relay: Relay, room: String, lines: List(String)) -> Relay {
   // The line is kept beside the record it parsed to, so a record that
   // is later carried into a compaction leaves as the bytes this file
   // held rather than as a re-encoding of them.
@@ -2130,6 +3484,7 @@ pub fn replay(relay: Relay, room: String, lines: List(String)) -> Relay {
             envelope: envelope,
             state: True,
             line: line,
+            transfer: None,
           ))
         TrafficRecord(order, session, envelope) ->
           Ok(Entry(
@@ -2138,8 +3493,10 @@ pub fn replay(relay: Relay, room: String, lines: List(String)) -> Relay {
             envelope: envelope,
             state: False,
             line: line,
+            transfer: None,
           ))
         DigestRecord(_, _, _) -> Error(Nil)
+        _ -> Error(Nil)
       }
     })
   let highest =
@@ -2156,6 +3513,7 @@ pub fn replay(relay: Relay, room: String, lines: List(String)) -> Relay {
         DigestRecord(_, _, _), _ -> Some(record)
         StateRecord(_, _, _), _ -> carried
         TrafficRecord(_, _, _), _ -> carried
+        _, _ -> carried
       }
     })
   let #(attested, attested_order, marked) = case marker {
@@ -2171,6 +3529,7 @@ pub fn replay(relay: Relay, room: String, lines: List(String)) -> Relay {
     None -> #("", 0, 0)
     Some(StateRecord(_, _, _)) -> #("", 0, 0)
     Some(TrafficRecord(_, _, _)) -> #("", 0, 0)
+    _ -> #("", 0, 0)
   }
   let checkpoint_order = case
     marked > 0 && list.any(log, fn(entry) { entry.order == marked })
@@ -2194,10 +3553,13 @@ pub fn replay(relay: Relay, room: String, lines: List(String)) -> Relay {
       ..existing,
       next_order: int.max(existing.next_order, highest + 1),
       log: log,
-      pending: None,
       attested: attested,
       attested_order: attested_order,
       checkpoint_order: checkpoint_order,
+      reservation: None,
+      blocked: list.any(log, fn(entry) { entry.state && entry.order != marked }),
+      prefix_marker: None,
+      resolutions: [],
       // A recovered room has asked nobody for anything yet, and a log
       // read back above the pressure mark should ask the first client
       // that attaches rather than waiting for growth it may never see.
@@ -2211,6 +3573,8 @@ fn record_order(record: LogRecord) -> Int {
     StateRecord(order, _, _) -> order
     TrafficRecord(order, _, _) -> order
     DigestRecord(order, _, _) -> order
+    CandidateRecord(order, ..) -> order
+    PrefixRecord(order, ..) -> order
   }
 }
 
@@ -2226,11 +3590,41 @@ pub fn render_sockets(actions: List(Action)) -> List(#(Int, String, String)) {
   list.filter_map(actions, fn(action) {
     case action {
       Send(connection, frame) -> Ok(#(connection, server_to_string(frame), ""))
+      SendState(..) -> panic as "State streams require render_egress"
       Close(connection, reason) -> Ok(#(connection, "", reason))
       Append(_, _) -> Error(Nil)
       Compact(_, _) -> Error(Nil)
     }
   })
+}
+
+pub type Egress {
+  EgressFrame(connection: Int, payload: String)
+  EgressState(connection: Int, order: Int, source: crdt_state_transfer.Outgoing)
+  EgressClose(connection: Int, reason: String)
+}
+
+pub fn render_egress(actions: List(Action)) -> List(Egress) {
+  list.filter_map(actions, fn(action) {
+    case action {
+      Send(connection, frame) ->
+        Ok(EgressFrame(connection, server_to_string(frame)))
+      SendState(connection, order, source) ->
+        Ok(EgressState(connection, order, source))
+      Close(connection, reason) -> Ok(EgressClose(connection, reason))
+      Append(..) | Compact(..) -> Error(Nil)
+    }
+  })
+}
+
+pub fn stream_frame(
+  source: crdt_state_transfer.PreparedOutgoing,
+  order: Int,
+  index: Int,
+) -> Result(String, String) {
+  crdt_state_transfer.outgoing_envelope(source, index)
+  |> result.map(fn(envelope) { server_to_string(Frame(order, envelope)) })
+  |> result.replace_error("state stream could not render its chunk")
 }
 
 /// The storage actions as `#(room, mode, lines)` triples, where `mode` is
@@ -2248,6 +3642,7 @@ pub fn render_storage(
       Append(room, line) -> Ok(#(room, "append", [line]))
       Compact(room, lines) -> Ok(#(room, "compact", lines))
       Send(_, _) -> Error(Nil)
+      SendState(..) -> Error(Nil)
       Close(_, _) -> Error(Nil)
     }
   })

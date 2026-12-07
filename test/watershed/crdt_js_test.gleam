@@ -20,6 +20,8 @@
 import watershed/tree/checked_test as checked
 
 @target(javascript)
+import gleam/bit_array
+@target(javascript)
 import gleam/int
 @target(javascript)
 import gleam/json
@@ -77,6 +79,47 @@ const room = "trip-planning"
 
 @target(javascript)
 const tag = "clap-counter/v1"
+
+@target(javascript)
+pub fn issue36_large_mesh_state_bootstraps_atomically_with_bounded_chunks_test() -> Nil {
+  let world = p2p_fake.new_world()
+  p2p_fake.set_message_capacity(world, 18_000, 0)
+  let signaling = p2p_fake.signaling(world)
+  let clock = relay_fake.new_clock()
+  let source =
+    spawn_synced(world, signaling, "source", p2p.g_set_root(), tag, clock)
+  p2p_fake.settle(world)
+  let assert Ok(Nil) =
+    crdt_js.g_set_add(
+      crdt_js.root(source.document),
+      string.repeat("x", 280_000),
+    )
+  let before = checked.value(crdt_js.digest(source.document))
+  let receiver =
+    spawn_synced(world, signaling, "receiver", p2p.g_set_root(), tag, clock)
+  p2p_fake.settle(world)
+  list.each(list.repeat(Nil, 50), fn(_) {
+    relay_fake.advance(clock, 10)
+    p2p_fake.settle(world)
+  })
+  checked.value(crdt_js.digest(receiver.document)) |> expect.to_equal(before)
+  crdt_js.readiness(receiver.document) |> expect.to_equal(Some(Ok(Nil)))
+  p2p_fake.channel_payloads(world)
+  |> list.each(fn(payload) {
+    let #(_, _, raw) = payload
+    { bit_array.byte_size(bit_array.from_string(raw)) <= 262_144 }
+    |> expect.to_be_true()
+    { bit_array.byte_size(bit_array.from_string(raw)) <= 18_000 }
+    |> expect.to_be_true()
+  })
+  p2p_fake.channel_payloads(world)
+  |> list.any(fn(payload) {
+    let #(_, _, raw) = payload
+    string.contains(raw, "\"type\":\"stateChunk\"")
+  })
+  |> expect.to_be_true()
+  list.each([source, receiver], fn(member) { crdt_js.close(member.connection) })
+}
 
 @target(javascript)
 pub fn set_map_public_members_removal_and_mode_errors_test() -> Nil {

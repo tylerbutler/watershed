@@ -1,6 +1,6 @@
 # `crdt_relay_v1` — the optional sequencer relay lane
 
-This is the contract a sequencer must implement for watershed's peer-to-peer
+This is the contract a sequencer must implement for Watershed's peer-to-peer
 CRDT documents to use it as a durable delta path. The **normative
 specification is the module docstring of `src/watershed/crdt_relay.gleam`**,
 the pure protocol module both sides share; the tests in
@@ -27,8 +27,9 @@ this relay's durable log. Signaling alone is never storage.
 A relay is a **durable fan-out point**. It stamps a diagnostic order, keeps a
 log it can replay, broadcasts what it accepts, and answers a `stateRequest`
 from what it holds. It never merges, never decides which of two replicas is
-right, and never decodes a kernel payload — an envelope reaches it as an
-opaque string and leaves as the same string, byte for byte. The order it
+right, and never applies a kernel operation. Ordinary channel and delta bodies
+stay opaque. A checkpoint requires complete framing, checksum, State type and
+payload-bound validation; it still leaves with the publisher's bytes. The order it
 stamps is diagnostic: it lives outside the envelope and no client passes it
 to a kernel, a message id, a digest, or an event.
 
@@ -38,9 +39,13 @@ tunnelled through the Fluid document lane.
 
 ## The lane
 
-One WebSocket per document. Text frames only. The frame limit in both
-directions is `crdt_wire`'s `Limits.envelope_bytes` — 262 144 bytes in v1 —
-enforced at the socket layer as well as in the decoder.
+One WebSocket per document. Text frames only. Client-to-relay frames and decoded
+inner envelopes have a 262,144-byte limit. Relay-to-client JSON wrappers have
+a separate conservative limit of `6 * 262144 + 55 = 1572919` bytes: escaping
+one inner byte can require six outer bytes. The client checks the wrapper
+before parsing, then checks the decoded inner envelope against its own limit.
+An ordinary small State remains an ordinary envelope even when its escaped
+wrapper exceeds 262,144 bytes.
 
 ### The greeting
 
@@ -49,17 +54,26 @@ The relay speaks first, before the client has said anything:
 ```json
 {
   "type": "connected",
-  "capabilities": { "crdt_relay_v1": true },
+  "capabilities": {
+    "crdt_relay_v1": true,
+    "state_chunks_v1": true,
+    "checkpoint_prefix_v1": true
+  },
   "limits": { "envelopeBytes": 262144 }
 }
 ```
 
 A client that does not see `crdt_relay_v1` set to `true` treats the endpoint
-as a sequencer without this lane; that is the whole of capability
-negotiation. Under `Auto` it is a reported status and the document carries on
+as a sequencer without this lane. Under `Auto` it is a reported status and the document carries on
 over WebRTC; under `SequencedOnly` it is a readiness failure. Anything other
 than the greeting, before the greeting, is a handshake violation: the client
 reports it and drops the socket.
+
+Large-State transfer requires `state_chunks_v1`. Checkpoint publication requires
+`checkpoint_prefix_v1`, including small checkpoints. Publishers and relay
+implementations need a coordinated upgrade; ordinary nonpublishing traffic
+keeps its existing behavior. Missing support produces an explicit unsupported
+status, not an incompatible transfer or a legacy-attestation fallback.
 
 ### Client → relay
 
@@ -73,30 +87,37 @@ WebRTC data channel would carry:
 | `delta` | logs, then broadcasts |
 | `stateRequest` | answers from its own log; does **not** broadcast |
 | `state` | logs, then broadcasts |
+| `stateChunk` | assembles a negotiated checkpoint; logs and broadcasts only the complete State |
 | `digest` | broadcasts; not durable content |
 
 `error` is not on the list: a relay is not a peer and has nobody to be
 rejected by, so an `error` envelope is refused as `unsupportedMessage`.
 
-**And three control frames:**
+**Control frames:**
 
 ```json
 { "type": "attest", "digest": "<the client's own digest>", "upTo": 12 }
 { "type": "skip", "order": 7 }
-{ "type": "supports", "checkpointRequests": true }
+{ "type": "supports", "checkpointRequests": true, "state_chunks_v1": true, "checkpoint_prefix_v1": true }
+{ "type": "checkpointProof", "publicationId": "<session-scoped id>", "epoch": 1, "digest": "<frozen state digest>", "upTo": 12, "totalBytes": 300000, "sha256": "<SHA-256 of State payload bytes>" }
+{ "type": "checkpointCommit", "publicationId": "<same id>", "epoch": 1 }
 ```
 
-- `attest` follows a published `state`: `upTo` is the highest `order` the
-  client has *accounted for* on this socket — merged into the state it just
-  published, or reported as skipped. Reset on every reconnect.
+- `checkpointProof` freezes the candidate's identity, epoch, payload length,
+  checksum, digest and accounted publication watermark before sending State.
+  Later receipts cannot raise that watermark.
+- `checkpointCommit` requests resolution of that exact durable candidate.
+  It does not supply a new digest or watermark.
+- `attest` remains a recognized legacy control, but cannot authorize a new
+  publication without the strict negotiated proof protocol.
 - `skip` names the exact order of a relayed entry this client could not
   merge, the moment it refuses one.
 - `supports` opts in to being *asked* for a checkpoint, sent once after the
   admitting `hello`. A relay never sends `checkpointRequest` to a connection
   that has not said this, so a client written against an earlier version of
   this lane is never sent a frame it would treat as a violation. It also
-  gates the one capacity exemption: at the room's hard bound, only a
-  supports-declaring connection may publish a `state`.
+  advertises chunk and prefix support. Checkpoint requests require prefix
+  support; checkpoint admission uses one bounded reservation per room.
 
 ### Relay → client
 
@@ -104,18 +125,28 @@ rejected by, so an `error` envelope is refused as `unsupportedMessage`.
 { "type": "frame",    "order": 12, "envelope": "<the sender's exact string>" }
 { "type": "synced",   "order": 12 }
 { "type": "attested", "order": 13, "digest": "<echo, or empty>" }
+{ "type": "accepted", "order": 12 }
+{ "type": "checkpointPrefixResult", "order": 14, "publicationId": "<id>", "epoch": 1, "checkpoint": 13, "digest": "<candidate digest>", "status": "resolved" }
 { "type": "checkpointRequest" }
 { "type": "error",    "reason": "malformed", "detail": "…" }
 ```
 
 - `frame` carries one relayed envelope; `order` is outside it.
+- Large State uses ordered `stateChunk` envelopes inside `frame` wrappers.
+  The chunks share one logical State order; they are not independent edits.
 - `synced` ends the burst a `stateRequest` produced.
 - `attested` answers an `attest`: the digest echoed back when the relay's
   content is exactly the published state plus what that client reported
   skipped, and `""` otherwise.
-- `checkpointRequest` asks a client to publish its merged state and attest
-  it. It carries **nothing at all** — a client answers out of its own
-  state. Sent only to a connection that declared `supports`.
+- `accepted` gives a prefix-capable sender authoritative order evidence for
+  its own durable write, after storage succeeds. It does not echo or remerge
+  that write.
+- `checkpointPrefixResult` reports `published`, `resolved`, or `blocked` for
+  the immutable candidate. Results can advance live order evidence, but
+  cannot change a frozen watermark. A resolved prefix with retained tail
+  does not prove whole-room convergence.
+- `checkpointRequest` asks a prefix-capable client to freeze and publish its
+  merged state. It carries **nothing at all**.
 - `error` is terminal: the socket is closed after it.
 
 A relay that stamps nothing may send a bare envelope string instead of a
@@ -146,13 +177,16 @@ leaves the room exactly as it was:
 | `unsupportedMessage` | a message type not in the table above |
 | `tooManySkips` | more than 1 024 outstanding live skips |
 | `roomAtCapacity` | a durable frame that would take the live log past `max_room_records`, checked *before* the append |
+| `checkpointUnsupported` | a publisher did not negotiate `checkpoint_prefix_v1` |
+| `checkpointOccupied` | the room already has an unresolved publication |
+| `checkpointBlocked` | a durable candidate has no live owner; recovery is unsupported |
 
 ### Structural checks
 
-A relay checks the *shape* of a message using only the fields that name or
-address it — `contents` and `snapshot` stay opaque — and every check is a
-strict subset of `crdt_wire`'s decoder, so a relay can never refuse an
-envelope a document would have accepted:
+A relay first checks the fields that name or address a message. Ordinary
+`contents` and `snapshot` bodies stay opaque. The table describes those
+initial shape checks; checkpoint publication also requires the complete
+State validation below. Shape acceptance alone does not authorize publication.
 
 | type | checked |
 | --- | --- |
@@ -163,19 +197,74 @@ envelope a document would have accepted:
 | `digest` | `digest` is a string |
 | `stateRequest` | nothing to check |
 
+## Bounded State transfer
+
+The P2P envelope version remains 1; the Fluid DDS wire is unchanged. Upgraded
+senders use an ordinary `state` envelope when it fits. Otherwise, after chunk
+negotiation, they send `stateChunk` with `transferId`, `index`, `totalChunks`,
+`totalBytes`, required `chunkBytes`, `sha256`, and base64 `data`, inside the
+existing room/from/session preamble.
+
+Transfer bytes encode one complete State payload. The target chunk width is
+16,384 raw bytes, with an absolute maximum of 65,536. A sender reduces the
+declared width to fit the actual encoded connection limit; 65,536 raw bytes
+alone require 87,384 base64 bytes before metadata. Every nonfinal chunk must
+match `chunkBytes`; the final chunk must match the exact remainder. The
+receiver checks metadata, identity, indices and totals before reservation.
+
+| Resource | Bound |
+| --- | --- |
+| Complete State payload | 16,777,216 bytes |
+| Decoded channel snapshot | 4,194,304 bytes |
+| Incomplete transfers per receiving document | 2; at most 1 per peer/session |
+| Reserved payload bytes per document / relay | 33,554,432 |
+| Chunk records per transfer / document / relay | 1,024 / 2,048 / 4,096 |
+| Incomplete transfer lifetime | 30,000 ms |
+| Checkpoint-publication reservations per room | 1 |
+
+Reordered chunks are safe. Identical duplicates are idempotent; inconsistent
+duplicates reject the transfer. Missing chunks expire, and disconnect or
+generation replacement releases volatile assembly reservations. A complete
+durable candidate does not expire or lose its occupied slot.
+
+Completed-transfer fingerprints share the chunk-record budget with active
+assemblies. New reservations may trim those volatile fingerprints; the cache
+never retains another complete payload or changes a durable candidate.
+Cached relay delivery also binds the original logical order. A duplicate
+cannot reopen assembly, repeat a typed State callback, clear a newer delivery
+barrier, or supply evidence for a different order. Publication fingerprints
+bind the frozen epoch, and a receipt still requires the corresponding durable
+candidate or prefix marker; a cache miss grants no ownership or proof.
+
+The receiver verifies exact complete length and SHA-256 before bounded State
+decoding and one atomic merge. The typed `on_state(Envelope) -> Bool` callback
+handles assembled State; ordinary capped-string `on_envelope` stays unchanged.
+Callback rejection is observable. A separately recorded explicit `skip` may
+account for a fully validated rejected State, including an oversized union;
+it cannot claim a successful merge or make the skipped record compactable.
+Malformed, incomplete, checksum-invalid or type-invalid State cannot advance
+the logical frontier or produce successful `synced` handling.
+
+Local edits and imports must fit the transferable document ceiling before
+commit. Remote unions receive the same atomic preflight. If two valid offline
+branches exceed the ceiling together, the receiver preserves its accepted
+document and export/checkpoint state and reports the typed capacity error.
+It does not evict edits or claim convergence.
+
 ## Attestation, skips, and the hard bound
 
 The module docstring is normative here; in brief:
 
-- **Attachment**: `hello`, `stateRequest`, merge every replayed `frame`, on
-  `synced` publish the whole merged state, `attest` its digest, and become
-  primary only on a matching echo. An empty echo means the relay holds
-  something unaccounted for: merge and try again.
-- **A checkpoint never shortens a room's history.** An honoured `attest`
-  retires what the published state claims to contain, keeps every record the
-  publisher reported as skipped beside the checkpoint, and leaves the log
-  untouched if anything is outstanding. `upTo` is clamped to what this
-  connection was actually sent.
+- **Attachment**: `hello`, declare support, `stateRequest`, account for replay,
+  then freeze proof, publish State and commit that candidate. Ordered chunks
+  and receipts cannot leap over an incomplete logical State. A resolved
+  prefix with unchanged local published state can restore the durable lane
+  as `RelayPrimary("")`; the empty digest does not claim tail convergence.
+- **Compaction covers the frozen proven prefix only.** Retain later,
+  skipped and unproven records, including the publisher's own postfreeze
+  traffic. Publication 771 can cover through 770 while traffic 772 arrives
+  before commit: retain candidate 771 and traffic 772, and keep the room
+  digest empty. A later receipt for 772 cannot change the frozen 770.
 - **A skip is a fact about delivery, not content.** It is honoured only for
   an order this connection was sent that still names a live log entry;
   duplicates, unseen and future orders are ignored. A skipped entry keeps
@@ -185,14 +274,17 @@ The module docstring is normative here; in brief:
   the append. Past `checkpoint_pressure_records` (768) the relay sends
   `checkpointRequest` to supports-declaring clients, re-asking only after
   `checkpoint_request_interval` (64) records of further growth; at the bound
-  the sender of the crossing frame is refused with `roomAtCapacity`. The one
-  exemption: **a `state` from a supports-declaring connection is always
-  admitted at the bound**, because it is the one frame that can compact a
-  full room — this is also how a room recovered already-full drains, since
-  no append can ever run to ask. A client that publishes past the bound and
-  never attests earns nothing further: its next ordinary append is refused
-  like any other. `max_client_skips` (1 024) ≥ `max_room_records`, so a
+  the sender of the crossing frame is refused with `roomAtCapacity`. One
+  strict checkpoint reservation may occupy the publication slot at that
+  bound. A completed chunk transfer counts as one publication, not one
+  durable record per chunk. An unresolved candidate blocks another
+  publication; it is never silently replaced. `max_client_skips` (1 024) ≥ `max_room_records`, so a
   client refusing every record in a full room is never closed for it.
+
+Publisher loss or restart preserves a completed candidate's occupied slot
+and reports blocked status. Accepted legacy/unproven State also stays
+occupied and blocked. The relay does not infer a new owner or watermark,
+migrate old records, hand off a candidate, or expire a completed publication.
 
 ## Durability
 
@@ -213,15 +305,27 @@ marker's `d` counts only while the marker is the newest record in the file;
 a marker rewritten by a later compaction carries `""` while still naming the
 entry.
 
+New publications use a `candidate` record with `o`, `from`, `s`, exact
+envelope `e`, frozen proof `p`, and `skipped` orders. A `prefix` record holds
+`o`, `publicationId`, `epoch`, canonical checkpoint `c`, digest `d`, and
+`retained` orders. Replay validates the candidate's immutable payload and
+proof; it does not manufacture proof from an old `state` or `digest` record.
+A retained tail leaves the current-room digest empty even when the frozen
+candidate has resolved.
+
 Rules a durable relay must keep:
 
-- append before acknowledging;
+- append before acknowledging, changing the service's in-memory relay, or
+  writing sockets; storage failure stops output instead of emitting an
+  acceptance receipt or continuing from an uncommitted state;
 - **compact only after a later canonical state has been durably written**:
   write the replacement beside the log and rename over it, and only after
   the append that carried the checkpoint was flushed;
-- **never compact away a record the attesting client reported as skipped** —
+- **never compact away later, unproven, or skipped records** —
   the replacement holds them in ascending order beside the checkpoint;
-- **keep the checkpoint marker across every compaction**;
+- **keep the original resolution marker for each retained resolved candidate
+  across every compaction**; replay must distinguish it from an abandoned,
+  unresolved candidate even after a newer checkpoint;
 - **never rewind a room's order**: on replay, the next order is
   `max(what it had reached, highest order read + 1)`;
 - **own the data directory exclusively while writing it** — see below;
@@ -275,10 +379,24 @@ The serving flags are `--port`, `--host`, `--data`, and
 ## Backpressure
 
 A relay writes bursts: a `stateRequest` replays a whole room. The reference
-bounds each socket's buffered bytes and drops a connection whose next frame
-would exceed it — close code `1013`, counted as a slow consumer, room left
-exactly as it was. The bound is sixteen frames (4 MiB), configurable per
-service.
+uses ordered lazy egress: it prepares one bounded UTF-8 payload per distinct
+State and shares that reservation across readers, rendering one chunk at a
+time. Aggregate stream reservations stay within the payload and chunk budgets
+above. Later frames and controls wait behind preceding streams.
+
+Both the large publisher and the service measure actual socket queued bytes.
+They pace chunks at 10 ms intervals, pause against a 131,072-byte queue
+threshold, and cancel on the bounded deadline or connection retirement.
+Unobservable, invalid, negative or closed-socket diagnostics cause an explicit
+failure; they never mean an empty queue. Small traffic keeps the legacy
+`Connection(send, close)` API, while large publication requires measured
+diagnostics. Ordinary queued traffic keeps the service's configurable 4 MiB
+buffer bound. Cancellation releases volatile buffers and timers, not durable
+candidate ownership.
+The service starts each stream's deadline when it reaches the queue head;
+waiting behind another stream does not consume that deadline. A Close cancels
+the connection's pending streams and timers at once. A final ordinary refusal
+may precede Close, but canceled chunks and their dependent controls do not.
 
 ## Client behaviour a relay can rely on
 
@@ -296,21 +414,32 @@ service.
 - **Duplicates are free**: a delta arriving over both paths is one state
   change, because CRDT merge is idempotent and message ids are stable.
 - **Refusals are reported**: a `skip` for the exact refused order, at once.
-- **A checkpoint request is answered, not negotiated**: the same `state` +
-  `attest` the client publishes at attachment.
+- **A checkpoint request uses the negotiated proof protocol**: freeze, State,
+  then commit, as at attachment. A busy publication preserves any owed mesh
+  update and sends it after the outstanding candidate resolves.
+- **A resolved result confirms its frozen candidate only.**
+  `on_prefix_resolved(FrozenProof, room_digest)` carries that identity through
+  deferred State assembly. A newer pending publication still needs its own
+  confirmation. An unchanged local state may regain durable-lane readiness
+  with an empty room digest; retained tail still prevents a convergence claim.
 - **A write that fails is a lane that failed**: every send is checked, and a
   write that did not reach an open socket retires the socket and arms the
   reconnect.
 - **The relay's order is never quoted back into a document.** It appears in
-  exactly two client-authored places, both control frames: an `attest`'s
-  `upTo` and a `skip`'s `order`, both reset per socket.
+  control frames such as frozen-proof `upTo` and `skip`'s `order`. Live
+  accounting resets per socket; a durable frozen proof stays immutable.
 
 ## Implementing it
 
 The protocol is a pure Gleam module with no I/O:
 `src/watershed/crdt_relay.gleam`. `serve/3` takes a registry, a connection
 id and a raw frame, and hands back the new registry, the socket and storage
-writes to perform, and a diagnostic tag. `tools/relay/server.mjs` is a few
+writes to perform, and a diagnostic tag. Services use `serve_at` with their
+clock, schedule `next_transfer_expiry`, and call `expire_incomplete` on time.
+They perform `render_storage` before committing the new registry and consume
+`render_egress` through an ordered writer. The old `render_sockets` helper
+cannot represent `SendState` and fails explicitly for it; downstream services
+must migrate that consumer rather than drop streams. `tools/relay/server.mjs` is a few
 hundred lines of `ws` and `node:fs` on top of it, and `tools/relay/test.mjs`
 runs the whole lifecycle against it — absent, attach, checkpoint, outage
 edits, restart, converge — in a temporary directory.

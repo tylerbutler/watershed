@@ -231,6 +231,8 @@ fn validate_config(config: Config) -> Result(Nil, P2pError) {
     limits.channels > 0
     && limits.envelope_bytes > 0
     && limits.snapshot_bytes > 0
+    && limits.document_bytes > 0
+    && limits.document_bytes <= crdt_wire.max_transfer_bytes
     && limits.room_peers > 0
     && limits.buffered_deltas >= 0
     && limits.recent_message_ids >= 0
@@ -429,6 +431,7 @@ pub fn create_channel(
     |> result.replace_error(p2p.UnsupportedChannel(descriptor.channel_type)),
   )
   let announce = crdt_wire.ChannelAnnounce(ChannelEntry(descriptor, snapshot))
+  use _ <- result.try(preflight(document))
   Ok(#(
     document,
     Outcome(broadcast: [announce], reply: [], created: [descriptor], events: []),
@@ -458,6 +461,7 @@ pub fn edit(
           states: dict.insert(document.states, address, state),
           recent: remember(document, id),
         )
+      use _ <- result.try(preflight(document))
       Ok(#(
         document,
         Outcome(
@@ -501,7 +505,9 @@ pub fn receive(
   document: Document,
   envelope: Envelope,
 ) -> Result(#(Document, Outcome), P2pError) {
-  received(document, envelope, None)
+  use #(next, outcome) <- result.try(received(document, envelope, None))
+  use _ <- result.try(preflight(next))
+  Ok(#(next, outcome))
 }
 
 /// `receive`, with the canonical digest that this document already has.
@@ -525,7 +531,9 @@ pub fn receive_with_digest(
   envelope: Envelope,
   digest local: String,
 ) -> Result(#(Document, Outcome), P2pError) {
-  received(document, envelope, Some(local))
+  use #(next, outcome) <- result.try(received(document, envelope, Some(local)))
+  use _ <- result.try(preflight(next))
+  Ok(#(next, outcome))
 }
 
 fn received(
@@ -556,7 +564,8 @@ fn apply_message(
   local: Option(String),
 ) -> Result(#(Document, Outcome), P2pError) {
   case message {
-    crdt_wire.Hello(compatibility, root) -> {
+    crdt_wire.Hello(compatibility, root)
+    | crdt_wire.HelloWithCapabilities(compatibility, root, _) -> {
       use _ <- result.try(case compatibility == document.config.compatibility {
         True -> Ok(Nil)
         False ->
@@ -582,6 +591,11 @@ fn apply_message(
       ))
     }
     crdt_wire.State(entries) -> merge_entries(document, from, entries)
+    crdt_wire.StateChunk(_) ->
+      Error(p2p.InvalidEnvelope(
+        from,
+        "state chunks require complete transfer validation",
+      ))
     crdt_wire.Digest(remote) -> {
       use ours <- result.try(case local {
         Some(local) -> Ok(local)
@@ -727,11 +741,15 @@ fn merge_entries(
   from: String,
   entries: List(ChannelEntry),
 ) -> Result(#(Document, Outcome), P2pError) {
-  list.try_fold(entries, #(document, empty_outcome()), fn(acc, entry) {
-    let #(document, outcome) = acc
-    use #(document, next) <- result.try(merge_entry(document, from, entry))
-    Ok(#(document, combine(outcome, next)))
-  })
+  use #(document, outcome) <- result.try(
+    list.try_fold(entries, #(document, empty_outcome()), fn(acc, entry) {
+      let #(document, outcome) = acc
+      use #(document, next) <- result.try(merge_entry(document, from, entry))
+      Ok(#(document, combine(outcome, next)))
+    }),
+  )
+  use _ <- result.try(preflight(document))
+  Ok(#(document, outcome))
 }
 
 fn merge_entry(
@@ -1408,10 +1426,54 @@ fn check_snapshot_size(
   raw: String,
 ) -> Result(Nil, P2pError) {
   let bytes = bit_array.byte_size(<<raw:utf8>>)
-  let limit = document.config.limits.snapshot_bytes
+  let metadata =
+    json.object([
+      #("v", json.int(crdt_wire.protocol_version)),
+      #("room", json.string(document.config.room)),
+      #("compatibility", json.string(document.config.compatibility)),
+      #("root", json.string(channel.type_to_string(root_type(document)))),
+      #("channels", json.array([], fn(value) { value })),
+    ])
+    |> json.to_string
+    |> bit_array.from_string
+    |> bit_array.byte_size
+  let limit = document.config.limits.document_bytes + metadata
   case bytes > limit {
-    True -> Error(p2p.SnapshotTooLarge(bytes, limit))
+    True -> Error(p2p.DocumentTooLarge(bytes, limit))
     False -> Ok(Nil)
+  }
+}
+
+fn preflight(document: Document) -> Result(Nil, P2pError) {
+  use entries <- result.try(entries(document))
+  use _ <- result.try(
+    list.try_each(entries, fn(entry) {
+      use encoded <- result.try(
+        channel.encode_snapshot(entry.snapshot)
+        |> result.replace_error(p2p.UnsupportedChannel(
+          entry.descriptor.channel_type,
+        )),
+      )
+      let bytes =
+        bit_array.byte_size(bit_array.from_string(json.to_string(encoded)))
+      case bytes <= document.config.limits.snapshot_bytes {
+        True -> Ok(Nil)
+        False ->
+          Error(p2p.SnapshotTooLarge(
+            bytes,
+            document.config.limits.snapshot_bytes,
+          ))
+      }
+    }),
+  )
+  use encoded <- result.try(crdt_wire.encode_message(crdt_wire.State(entries)))
+  let bytes =
+    bit_array.byte_size(bit_array.from_string(json.to_string(encoded)))
+  let limit =
+    int.min(document.config.limits.document_bytes, crdt_wire.max_transfer_bytes)
+  case bytes <= limit {
+    True -> Ok(Nil)
+    False -> Error(p2p.DocumentTooLarge(bytes, limit))
   }
 }
 

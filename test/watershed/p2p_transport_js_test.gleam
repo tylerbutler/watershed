@@ -139,6 +139,7 @@ fn render_error(error: p2p.P2pError) -> String {
     | p2p.SequencerUnavailable(_)
     | p2p.SequencerUnsupported
     | p2p.SnapshotTooLarge(..)
+    | p2p.DocumentTooLarge(..)
     | p2p.ReplicaCollision(_) -> string.inspect(error)
   }
 }
@@ -1473,6 +1474,7 @@ pub fn a_throwing_callback_cannot_keep_a_foreign_speaking_peer_alive_test() -> N
         | Some(p2p.SequencerUnsupported)
         | Some(p2p.PeerConnectionFailed(..))
         | Some(p2p.SnapshotTooLarge(..))
+        | Some(p2p.DocumentTooLarge(..))
         | Some(p2p.ReplicaCollision(_))
         | None -> Nil
       }

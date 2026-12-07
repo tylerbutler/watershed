@@ -30,6 +30,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option
 import gleam/order
 import gleam/result
 import gleam/string
@@ -61,6 +62,12 @@ const type_state_request = "stateRequest"
 
 const type_state = "state"
 
+const type_state_chunk = "stateChunk"
+
+pub const max_chunk_bytes = 65_536
+
+pub const max_transfer_bytes = 16_777_216
+
 const type_digest = "digest"
 
 const type_error = "error"
@@ -79,6 +86,8 @@ pub type Limits {
     /// The largest encoded channel snapshot that the module accepts, in
     /// bytes.
     snapshot_bytes: Int,
+    /// The maximum complete State payload size before chunk encoding.
+    document_bytes: Int,
     /// The largest number of channels that one document can register.
     channels: Int,
     /// The largest number of deltas that the module buffers while it waits
@@ -96,6 +105,7 @@ pub fn default_limits() -> Limits {
     room_peers: 8,
     envelope_bytes: 262_144,
     snapshot_bytes: 4_194_304,
+    document_bytes: max_transfer_bytes,
     channels: 1024,
     buffered_deltas: 256,
     recent_message_ids: 4096,
@@ -128,10 +138,31 @@ pub type ChannelEntry {
   ChannelEntry(descriptor: ChannelDescriptor, snapshot: Snapshot)
 }
 
+pub type Capabilities {
+  Capabilities(state_chunks_v1: Bool, checkpoint_prefix_v1: Bool)
+}
+
+pub type Chunk {
+  Chunk(
+    transfer_id: String,
+    index: Int,
+    total_chunks: Int,
+    total_bytes: Int,
+    chunk_bytes: Int,
+    sha256: String,
+    data: String,
+  )
+}
+
 pub type Message {
   /// The compatibility handshake: the two facts that a merge cannot
   /// reconcile if two peers disagree about them.
   Hello(compatibility: String, root: ChannelType)
+  HelloWithCapabilities(
+    compatibility: String,
+    root: ChannelType,
+    capabilities: Capabilities,
+  )
   /// Announce an immutable channel descriptor with its initial snapshot.
   ChannelAnnounce(entry: ChannelEntry)
   /// Merge one channel delta.
@@ -146,6 +177,7 @@ pub type Message {
   /// A complete document that a peer can merge: every descriptor with its
   /// snapshot.
   State(entries: List(ChannelEntry))
+  StateChunk(chunk: Chunk)
   /// The canonical document digest, for anti-entropy.
   Digest(digest: String)
   /// Report a rejection to the peer that caused it. The name is `Rejected`
@@ -160,11 +192,12 @@ pub type Envelope {
 /// The wire tag of a message, for diagnostics and for status reports.
 pub fn message_type(message: Message) -> String {
   case message {
-    Hello(..) -> type_hello
+    Hello(..) | HelloWithCapabilities(..) -> type_hello
     ChannelAnnounce(_) -> type_channel
     Delta(..) -> type_delta
     StateRequest -> type_state_request
     State(_) -> type_state
+    StateChunk(_) -> type_state_chunk
     Digest(_) -> type_digest
     Rejected(..) -> type_error
   }
@@ -245,6 +278,26 @@ pub fn encode_message(message: Message) -> Result(Json, P2pError) {
         ]),
       )
     }
+    HelloWithCapabilities(compatibility, root, capabilities) -> {
+      use _ <- result.try(p2p.validate(root))
+      Ok(
+        json.object([
+          #("type", json.string(type_hello)),
+          #("compatibility", json.string(compatibility)),
+          #("root", json.string(channel.type_to_string(root))),
+          #(
+            "capabilities",
+            json.object([
+              #("state_chunks_v1", json.bool(capabilities.state_chunks_v1)),
+              #(
+                "checkpoint_prefix_v1",
+                json.bool(capabilities.checkpoint_prefix_v1),
+              ),
+            ]),
+          ),
+        ]),
+      )
+    }
     ChannelAnnounce(entry) -> {
       use _ <- result.try(p2p.validate(entry.descriptor.channel_type))
       use snapshot <- result.try(
@@ -288,6 +341,21 @@ pub fn encode_message(message: Message) -> Result(Json, P2pError) {
         json.object([
           #("type", json.string(type_state)),
           #("channels", json.preprocessed_array(entries)),
+        ]),
+      )
+    }
+    StateChunk(chunk) -> {
+      use _ <- result.try(validate_chunk(chunk, "local"))
+      Ok(
+        json.object([
+          #("type", json.string(type_state_chunk)),
+          #("transferId", json.string(chunk.transfer_id)),
+          #("index", json.int(chunk.index)),
+          #("totalChunks", json.int(chunk.total_chunks)),
+          #("totalBytes", json.int(chunk.total_bytes)),
+          #("chunkBytes", json.int(chunk.chunk_bytes)),
+          #("sha256", json.string(chunk.sha256)),
+          #("data", json.string(chunk.data)),
         ]),
       )
     }
@@ -414,6 +482,28 @@ pub fn decode_channel_entry(
   validate_entry(raw, from, limits)
 }
 
+/// Decode verified complete transfer bytes under the document byte limit.
+/// A caller must verify the transfer checksum before it calls this function.
+pub fn decode_state_payload(
+  raw: String,
+  from: String,
+  limits: Limits,
+) -> Result(Message, P2pError) {
+  let limit = int.min(limits.document_bytes, max_transfer_bytes)
+  use _ <- result.try(case byte_size(raw) <= limit {
+    True -> Ok(Nil)
+    False -> Error(p2p.DocumentTooLarge(byte_size(raw), limit))
+  })
+  use message <- result.try(
+    json.parse(raw, raw_message_decoder())
+    |> result.replace_error(invalid(from, "malformed complete state payload")),
+  )
+  case message {
+    RawState(_) -> validate_message(message, from, limits)
+    _ -> Error(invalid(from, "complete transfer payload is not a State"))
+  }
+}
+
 type Preamble {
   Preamble(
     version: Int,
@@ -438,6 +528,11 @@ fn preamble_decoder() -> Decoder(Preamble) {
 /// fail in ways that a `Decoder` cannot report as a `P2pError` value.
 type RawMessage {
   RawHello(compatibility: String, root: String)
+  RawHelloWithCapabilities(
+    compatibility: String,
+    root: String,
+    capabilities: Capabilities,
+  )
   RawChannel(entry: RawEntry)
   RawDelta(
     replica: String,
@@ -448,6 +543,7 @@ type RawMessage {
   )
   RawStateRequest
   RawState(entries: List(Json))
+  RawStateChunk(chunk: Chunk)
   RawDigest(digest: String)
   RawRejected(reason: String, detail: String)
 }
@@ -467,7 +563,20 @@ fn raw_message_decoder() -> Decoder(RawMessage) {
     _ if tag == type_hello -> {
       use compatibility <- decode.field("compatibility", decode.string)
       use root <- decode.field("root", decode.string)
-      decode.success(RawHello(compatibility, root))
+      use capabilities <- decode.optional_field(
+        "capabilities",
+        option.None,
+        decode.map(capabilities_decoder(), option.Some),
+      )
+      case capabilities {
+        option.None -> decode.success(RawHello(compatibility, root))
+        option.Some(capabilities) ->
+          decode.success(RawHelloWithCapabilities(
+            compatibility,
+            root,
+            capabilities,
+          ))
+      }
     }
     _ if tag == type_channel -> {
       use entry <- decode.then(raw_entry_decoder())
@@ -489,6 +598,26 @@ fn raw_message_decoder() -> Decoder(RawMessage) {
       )
       decode.success(RawState(entries))
     }
+    _ if tag == type_state_chunk -> {
+      use transfer_id <- decode.field("transferId", decode.string)
+      use index <- decode.field("index", decode.int)
+      use total_chunks <- decode.field("totalChunks", decode.int)
+      use total_bytes <- decode.field("totalBytes", decode.int)
+      use chunk_bytes <- decode.field("chunkBytes", decode.int)
+      use sha256 <- decode.field("sha256", decode.string)
+      use data <- decode.field("data", decode.string)
+      decode.success(
+        RawStateChunk(Chunk(
+          transfer_id,
+          index,
+          total_chunks,
+          total_bytes,
+          chunk_bytes,
+          sha256,
+          data,
+        )),
+      )
+    }
     _ if tag == type_digest -> {
       use digest <- decode.field("digest", decode.string)
       decode.success(RawDigest(digest))
@@ -500,6 +629,16 @@ fn raw_message_decoder() -> Decoder(RawMessage) {
     }
     _ -> decode.failure(RawStateRequest, "CrdtMessage")
   }
+}
+
+fn capabilities_decoder() -> Decoder(Capabilities) {
+  use chunks <- decode.optional_field("state_chunks_v1", False, decode.bool)
+  use prefix <- decode.optional_field(
+    "checkpoint_prefix_v1",
+    False,
+    decode.bool,
+  )
+  decode.success(Capabilities(chunks, prefix))
 }
 
 fn raw_entry_decoder() -> Decoder(RawEntry) {
@@ -536,6 +675,10 @@ fn validate_message(
     RawHello(compatibility, root) -> {
       use root <- result.try(eligible_type(root, from))
       Ok(Hello(compatibility, root))
+    }
+    RawHelloWithCapabilities(compatibility, root, capabilities) -> {
+      use root <- result.try(eligible_type(root, from))
+      Ok(HelloWithCapabilities(compatibility, root, capabilities))
     }
     RawChannel(entry) -> {
       use entry <- result.try(validate_entry(entry, from, limits))
@@ -579,9 +722,70 @@ fn validate_message(
       use _ <- result.try(check_unique_addresses(entries, from))
       Ok(State(entries))
     }
+    RawStateChunk(chunk) -> {
+      use _ <- result.try(validate_chunk(chunk, from))
+      Ok(StateChunk(chunk))
+    }
     RawDigest(digest) -> Ok(Digest(digest))
     RawRejected(reason, detail) -> Ok(Rejected(reason, detail))
   }
+}
+
+/// Validate metadata before decoding or reserving chunk bytes.
+pub fn validate_chunk(
+  chunk: Chunk,
+  from: String,
+) -> Result(BitArray, P2pError) {
+  use _ <- result.try(
+    case
+      chunk.transfer_id != ""
+      && byte_size(chunk.transfer_id) <= 128
+      && chunk.total_bytes > 0
+      && chunk.total_bytes <= max_transfer_bytes
+      && chunk.total_chunks > 0
+      && chunk.total_chunks <= 1024
+      && chunk.chunk_bytes > 0
+      && chunk.chunk_bytes <= max_chunk_bytes
+      && chunk.total_chunks
+      == { chunk.total_bytes + chunk.chunk_bytes - 1 } / chunk.chunk_bytes
+      && chunk.index >= 0
+      && chunk.index < chunk.total_chunks
+      && byte_size(chunk.data) <= 87_384
+      && valid_sha256(chunk.sha256)
+    {
+      True -> Ok(Nil)
+      False -> Error(invalid(from, "invalid state chunk metadata"))
+    },
+  )
+  use bytes <- result.try(
+    bit_array.base64_decode(chunk.data)
+    |> result.replace_error(invalid(from, "state chunk data is not base64")),
+  )
+  use _ <- result.try(
+    case
+      bit_array.byte_size(bytes) > 0
+      && bit_array.byte_size(bytes) <= max_chunk_bytes
+      && bit_array.byte_size(bytes) <= chunk.total_bytes
+      && bit_array.byte_size(bytes)
+      == case chunk.index == chunk.total_chunks - 1 {
+        True -> chunk.total_bytes - chunk.index * chunk.chunk_bytes
+        False -> chunk.chunk_bytes
+      }
+      && bit_array.base64_encode(bytes, True) == chunk.data
+    {
+      True -> Ok(Nil)
+      False ->
+        Error(invalid(from, "state chunk data has invalid bytes or encoding"))
+    },
+  )
+  Ok(bytes)
+}
+
+fn valid_sha256(digest: String) -> Bool {
+  byte_size(digest) == 64
+  && list.all(string.to_graphemes(digest), fn(character) {
+    string.contains("0123456789abcdef", character)
+  })
 }
 
 fn validate_entry(

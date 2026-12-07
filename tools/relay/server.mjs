@@ -107,8 +107,12 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { WebSocketServer } from "ws";
+import { performEffects } from "./effects.mjs";
 
-import { toList } from "../../build/dev/javascript/prelude.mjs";
+import { toList, Ok as GleamOk, Error as GleamError } from "../../build/dev/javascript/prelude.mjs";
+import { Some } from "../../build/dev/javascript/gleam_stdlib/gleam/option.mjs";
+import { newWriter, enqueue as enqueueEgress, remove as removeEgress,
+  stop as stopEgress } from "../../build/dev/javascript/watershed/watershed/crdt_relay_egress_ffi.mjs";
 import {
   capability as CAPABILITY,
   max_frame_bytes as maxFrameBytes,
@@ -116,9 +120,11 @@ import {
   new_relay as newRelay,
   connect as relayConnect,
   disconnect as relayDisconnect,
-  serve,
+  serve_at as serveAt,
+  expire_incomplete as expireIncomplete,
+  next_transfer_expiry as nextTransferExpiry,
   replay,
-  render_sockets as renderSockets,
+  render_egress as renderEgress,
   render_storage as renderStorage,
   string_to_record as stringToRecord,
   attested_digest as attestedDigest,
@@ -128,6 +134,8 @@ import {
   log_size as logSize,
   max_room_records as MAX_ROOM_RECORDS,
   checkpoint_pressure_records as CHECKPOINT_PRESSURE_RECORDS,
+  EgressFrame,
+  EgressClose,
   checkpoint_requests as checkpointRequests,
   checkpoints_pending as checkpointsPending,
   next_order as nextOrder,
@@ -632,6 +640,8 @@ export function startRelayServer({
   const stats = store.counters;
   const sockets = new Map(); // connection id -> ws
   let nextConnection = 1;
+  let stopped = false;
+  let expiryTimer = null;
 
   let server;
   try {
@@ -649,7 +659,48 @@ export function startRelayServer({
     throw error;
   }
 
+  const writer = newWriter(
+    (connection, payload) => {
+      const socket = sockets.get(connection);
+      if (!socket || socket.readyState !== socket.OPEN) return false;
+      socket.send(payload);
+      return true;
+    },
+    (connection) => {
+      const socket = sockets.get(connection);
+      if (!socket || socket.readyState !== socket.OPEN) {
+        return new GleamError("relay socket is not open");
+      }
+      const amount = socket.bufferedAmount;
+      return Number.isSafeInteger(amount) && amount >= 0
+        ? new GleamOk(amount)
+        : new GleamError("relay socket has invalid queued-byte diagnostics");
+    },
+    (connection, reason) => {
+      const socket = sockets.get(connection);
+      if (!socket) return;
+      sockets.delete(connection);
+      if (reason === "slowConsumer" || reason === "stateTransferCapacity") {
+        stats.slowConsumers += 1;
+      }
+      const [next, actions] = relayDisconnect(store.read(), connection);
+      if (!stopped) perform(next, actions);
+      socket.close(reason === "slowConsumer" ? 1013 : 1008, reason.slice(0, 120));
+    },
+    Date.now,
+    (action, delay) => {
+      const timer = setTimeout(action, delay);
+      timer.unref();
+      return () => clearTimeout(timer);
+    },
+    maxBufferedBytes,
+  );
+
   server.on("connection", (socket) => {
+    if (stopped) {
+      socket.terminate();
+      return;
+    }
     const connection = nextConnection++;
     sockets.set(connection, socket);
     stats.socketsOpened += 1;
@@ -657,8 +708,7 @@ export function startRelayServer({
     // The relay speaks first: capability negotiation is finished before the
     // client has said anything at all.
     const [next, actions] = relayConnect(store.read(), connection);
-    store.write(next);
-    perform(actions);
+    perform(next, actions);
 
     socket.on("message", (data, isBinary) => {
       if (isBinary) {
@@ -670,11 +720,12 @@ export function startRelayServer({
     });
 
     socket.on("close", () => {
+      removeEgress(writer, connection);
       sockets.delete(connection);
       stats.socketsClosed += 1;
+      if (stopped) return;
       const [next, actions] = relayDisconnect(store.read(), connection);
-      store.write(next);
-      perform(actions);
+      perform(next, actions);
     });
 
     // A socket-level error is not routed anywhere; the `close` that follows
@@ -690,59 +741,48 @@ export function startRelayServer({
   });
 
   function run(connection, raw) {
-    const [next, actions, tag] = serve(store.read(), connection, raw);
-    store.write(next);
+    if (stopped) return;
+    const [next, actions, tag] = serveAt(store.read(), connection, raw, Date.now());
     stats.framesByTag[tag] = (stats.framesByTag[tag] ?? 0) + 1;
-    perform(actions);
+    perform(next, actions);
   }
 
-  // Storage first, then sockets. A client that has been told its state is
-  // durable must not be able to observe that before it is.
-  function perform(actions) {
-    store.storage(actions);
-    for (const [connection, payload, closeReason] of renderSockets(
-      actions,
-    ).toArray()) {
-      const socket = sockets.get(connection);
-      if (!socket) continue;
-      if (payload !== "" && socket.readyState === socket.OPEN) {
-        if (!writable(connection, socket, payload)) continue;
-        socket.send(payload);
-      }
-      if (closeReason !== "") {
-        // 1008 "policy violation": the frame was well-formed WebSocket and
-        // unacceptable relay traffic.
-        socket.close(1008, closeReason.slice(0, 120));
-      }
+  function perform(next, actions) {
+    performEffects(
+      store, next, actions,
+      () => {
+        stopped = true;
+        clearTimeout(expiryTimer);
+        stopEgress(writer);
+        for (const socket of sockets.values()) socket.terminate();
+        server.close(() => store.close());
+      },
+      (value) => enqueueEgress(writer, renderEgress(value)),
+      armExpiry,
+    );
+  }
+
+  function armExpiry() {
+    clearTimeout(expiryTimer);
+    expiryTimer = null;
+    if (stopped) return;
+    const expiry = nextTransferExpiry(store.read());
+    if (expiry instanceof Some) {
+      expiryTimer = setTimeout(() => {
+        expiryTimer = null;
+        if (stopped) return;
+        const [next, actions] = expireIncomplete(store.read(), Date.now());
+        perform(next, actions);
+      }, Math.max(0, expiry[0] - Date.now()));
+      expiryTimer.unref();
     }
-  }
-
-  // Whether this frame may be queued for this socket.
-  //
-  // A reader that has stopped draining is dropped rather than buffered: one
-  // stalled client must not be able to hold a room's replay in this
-  // process's memory, and the frames it has already been sent are exactly
-  // the ones it can no longer attest to anyway. 1013 "try again later": the
-  // traffic was legal and the connection was not keeping up.
-  function writable(connection, socket, payload) {
-    const queued = socket.bufferedAmount + Buffer.byteLength(payload, "utf8");
-    if (queued <= maxBufferedBytes) return true;
-    stats.slowConsumers += 1;
-    sockets.delete(connection);
-    const [next, actions] = relayDisconnect(store.read(), connection);
-    store.write(next);
-    socket.close(1013, "slowConsumer");
-    perform(actions);
-    return false;
   }
 
   function writeRefusal(connection, reason, detail) {
-    const socket = sockets.get(connection);
-    if (!socket) return;
-    if (socket.readyState === socket.OPEN) {
-      socket.send(JSON.stringify({ type: "error", reason, detail }));
-    }
-    socket.close(1008, reason);
+    enqueueEgress(writer, toList([
+      new EgressFrame(connection, JSON.stringify({ type: "error", reason, detail })),
+      new EgressClose(connection, reason),
+    ]));
   }
 
   const listening = new Promise((ready, failed) => {
@@ -783,6 +823,9 @@ export function startRelayServer({
     lines: store.lines,
     close: () =>
       new Promise((done) => {
+        stopped = true;
+        clearTimeout(expiryTimer);
+        stopEgress(writer);
         for (const socket of sockets.values()) socket.terminate();
         server.close(() => {
           // The port first, then the directory: a successor started the

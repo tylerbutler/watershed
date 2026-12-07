@@ -80,6 +80,8 @@ type WorldState {
     join_notice: JoinNotice,
     join_failure: Option(String),
     counter: Int,
+    max_message_bytes: Int,
+    buffered_bytes: Int,
   )
 }
 
@@ -144,6 +146,8 @@ pub fn new_world() -> World {
       join_notice: NotifyBoth,
       join_failure: None,
       counter: 0,
+      max_message_bytes: 262_144,
+      buffered_bytes: 0,
     )),
   )
 }
@@ -606,7 +610,11 @@ pub fn rtc(world: World, owner: String) -> Rtc {
       case dict.get(get(world).links, key(owner, remote)) {
         Error(Nil) -> "{\"known\":false}"
         Ok(link) ->
-          "{\"known\":true,\"signalingState\":\""
+          "{\"known\":true,\"maxMessageBytes\":"
+          <> int.to_string(get(world).max_message_bytes)
+          <> ",\"bufferedBytes\":"
+          <> int.to_string(get(world).buffered_bytes)
+          <> ",\"signalingState\":\""
           <> link.signaling_state
           <> "\",\"open\":"
           <> case link.open {
@@ -935,4 +943,13 @@ fn describe_payload(payload: SignalPayload) -> String {
     Answer(sdp) -> "answer " <> sdp
     Candidate(candidate) -> "candidate " <> candidate
   }
+}
+
+@target(javascript)
+pub fn set_message_capacity(world: World, maximum: Int, buffered: Int) -> Nil {
+  let state = get(world)
+  set(
+    world,
+    WorldState(..state, max_message_bytes: maximum, buffered_bytes: buffered),
+  )
 }
