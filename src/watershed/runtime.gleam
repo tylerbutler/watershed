@@ -5592,6 +5592,27 @@ fn apply_received_operations(
               }
           }
         }
+        Error(runtime_core.UnsupportedJsonOtHistory(_, _, _) as core_error)
+        | Error(runtime_core.UnsupportedJsonOtSubmission(_, _) as core_error) -> {
+          let reason =
+            "sequenced op processing failed: "
+            <> string.inspect(core_error)
+            <> "; preserve the checkpoint and history; request owner-approved recovery and a coordinated client update"
+          cell_set(
+            cell,
+            State(
+              ..discard_pending_outbound(state),
+              phase: SuspendedPendingTree(core, reason),
+              channel: None,
+            ),
+          )
+          fail(cell, reason)
+          notify_session_lost(cell, state.phase)
+          case state.channel {
+            Some(channel) -> channel.close()
+            None -> Nil
+          }
+        }
         Error(core_error) ->
           fail(
             cell,

@@ -17,12 +17,15 @@ fn parse(raw: String) -> JsonValue {
 /// `apply(apply(document, operation), invert(operation)) == document`.
 fn round_trips(document: JsonValue, operation: json_ot.Operation) -> Nil {
   let assert Ok(edited) = json_ot.apply(document, operation)
-  json_ot.apply(edited, json_ot.invert(operation))
+  let inverse = json_ot.invert(operation) |> expect.to_be_ok()
+  json_ot.apply(edited, inverse)
   |> expect.to_equal(Ok(document))
 }
 
-pub fn number_add_round_trips_test() -> Nil {
-  round_trips(VNumber(NInt(5)), [json_ot.number_add([], NInt(3))])
+pub fn number_replace_round_trips_test() -> Nil {
+  round_trips(VNumber(NInt(5)), [
+    json_ot.object_replace([], VNumber(NInt(5)), VNumber(NInt(8))),
+  ])
 }
 
 pub fn object_insert_round_trips_test() -> Nil {
@@ -63,7 +66,7 @@ pub fn list_move_round_trips_test() -> Nil {
 
 pub fn multi_component_round_trips_test() -> Nil {
   round_trips(parse("{\"n\":1,\"list\":[10,20]}"), [
-    json_ot.number_add([Key("n")], NInt(4)),
+    json_ot.object_replace([Key("n")], VNumber(NInt(1)), VNumber(NInt(5))),
     json_ot.list_insert([Key("list"), Index(0)], VNumber(NInt(5))),
     json_ot.object_insert([Key("tag")], VString("x")),
   ])
@@ -81,9 +84,9 @@ pub fn nested_object_round_trips_test() -> Nil {
 
 pub fn double_invert_is_identity_test() -> Nil {
   let operation = [
-    json_ot.number_add([Key("n")], NInt(7)),
+    json_ot.object_replace([Key("n")], VNumber(NInt(1)), VNumber(NInt(8))),
     json_ot.list_delete([Key("l"), Index(0)], VArray([])),
   ]
-  json_ot.invert(json_ot.invert(operation))
-  |> expect.to_equal(operation)
+  let inverse = json_ot.invert(operation) |> expect.to_be_ok()
+  json_ot.invert(inverse) |> expect.to_equal(Ok(operation))
 }

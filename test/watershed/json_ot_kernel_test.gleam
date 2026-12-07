@@ -3,6 +3,7 @@
 //// concurrent same-index insert that must converge via `side`, and buffer
 //// release on ack.
 
+import gleam/list
 import gleam/option.{None, Some}
 import test_support/expect
 import watershed/json_ot.{type JsonValue, Index, Key, VArray, VObject, VString}
@@ -126,4 +127,139 @@ pub fn buffer_release_on_ack_test() -> Nil {
 
   let assert Ok(view) = kernel.view(state)
   view |> expect.to_equal(array([VString("a"), VString("b")]))
+}
+
+pub fn issue32_remote_events_use_visible_pending_path_test() -> Nil {
+  let state = kernel.from_value(array([VString("a"), VString("b")]))
+  let #(state, _, _) =
+    kernel.submit(
+      state,
+      [
+        json_ot.list_insert([Index(0)], VString("local")),
+      ],
+      0,
+    )
+    |> expect.to_be_ok()
+  let remote = [json_ot.list_replace([Index(1)], VString("b"), VString("B"))]
+  let #(state, events) =
+    kernel.apply_remote(state, JsonOtWireOperation(0, remote), 1, 0)
+    |> expect.to_be_ok()
+  events |> expect.to_equal([kernel.DocumentChanged([Index(2)], False)])
+  kernel.view(state)
+  |> expect.to_equal(Ok(array([VString("local"), VString("a"), VString("B")])))
+  state.sequenced |> expect.to_equal(array([VString("a"), VString("B")]))
+}
+
+pub fn issue32_remote_events_include_buffered_path_shift_test() -> Nil {
+  let state = kernel.from_value(array([VString("a"), VString("b")]))
+  let #(state, _, _) =
+    kernel.submit(
+      state,
+      [
+        json_ot.list_insert([Index(0)], VString("first")),
+      ],
+      0,
+    )
+    |> expect.to_be_ok()
+  let #(state, _, _) =
+    kernel.submit(
+      state,
+      [
+        json_ot.list_insert([Index(0)], VString("buffered")),
+      ],
+      0,
+    )
+    |> expect.to_be_ok()
+  let remote = [json_ot.list_replace([Index(1)], VString("b"), VString("B"))]
+  let #(state, events) =
+    kernel.apply_remote(state, JsonOtWireOperation(0, remote), 1, 0)
+    |> expect.to_be_ok()
+  events |> expect.to_equal([kernel.DocumentChanged([Index(3)], False)])
+  kernel.view(state)
+  |> expect.to_equal(
+    Ok(
+      array([
+        VString("buffered"),
+        VString("first"),
+        VString("a"),
+        VString("B"),
+      ]),
+    ),
+  )
+}
+
+pub fn issue32_remote_events_omit_locally_deleted_paths_test() -> Nil {
+  let state = kernel.from_value(VObject([#("x", VString("old"))]))
+  let #(state, _, _) =
+    kernel.submit(state, [json_ot.object_delete([Key("x")], VString("old"))], 0)
+    |> expect.to_be_ok()
+  let remote = [
+    json_ot.subtype_component(
+      [Key("x")],
+      "text0",
+      VArray([
+        VObject([
+          #("i", VString("new")),
+          #("p", json_ot.VNumber(json_ot.NInt(0))),
+        ]),
+      ]),
+    ),
+  ]
+  let #(state, events) =
+    kernel.apply_remote(state, JsonOtWireOperation(0, remote), 1, 0)
+    |> expect.to_be_ok()
+  events |> expect.to_equal([])
+  kernel.view(state) |> expect.to_equal(Ok(VObject([])))
+}
+
+pub fn issue32_rejects_unsupported_retained_history_before_gc_test() -> Nil {
+  let component =
+    json_ot.Component(
+      ..json_ot.object_insert([], json_ot.VNumber(json_ot.NInt(0))),
+      object_insert: None,
+      na: Some(json_ot.NInt(0)),
+    )
+  let state =
+    kernel.JsonOtState(..kernel.from_value(VObject([])), log: [
+      ot_client.LogEntry(1, [component]),
+    ])
+  kernel.apply_remote(state, JsonOtWireOperation(1, []), 2, 2)
+  |> expect.to_equal(Error(kernel.UnsupportedHistory("na")))
+  state.log |> expect.to_equal([ot_client.LogEntry(1, [component])])
+}
+
+pub fn issue32_fix1_concurrent_numeric_replacements_follow_either_sequence_order_test() -> Nil {
+  list.each([#(3, 4), #(4, 3)], fn(order) {
+    let #(first, second) = order
+    let initial = VObject([#("n", json_ot.VNumber(json_ot.NInt(0)))])
+    let operation_a = [
+      json_ot.object_replace(
+        [Key("n")],
+        json_ot.VNumber(json_ot.NInt(0)),
+        json_ot.VNumber(json_ot.NInt(first)),
+      ),
+    ]
+    let operation_b = [
+      json_ot.object_replace(
+        [Key("n")],
+        json_ot.VNumber(json_ot.NInt(0)),
+        json_ot.VNumber(json_ot.NInt(second)),
+      ),
+    ]
+    let assert #(a, Some(sent_a), _) =
+      kernel.submit(kernel.from_value(initial), operation_a, 0)
+      |> expect.to_be_ok()
+    let assert #(b, Some(sent_b), _) =
+      kernel.submit(kernel.from_value(initial), operation_b, 0)
+      |> expect.to_be_ok()
+    sent_a.reference_sequence_number |> expect.to_equal(0)
+    sent_b.reference_sequence_number |> expect.to_equal(0)
+    let #(a, _) = kernel.ack_local(a, sent_a, 1, 0) |> expect.to_be_ok()
+    let #(b, _) = kernel.apply_remote(b, sent_a, 1, 0) |> expect.to_be_ok()
+    let #(a, _) = kernel.apply_remote(a, sent_b, 2, 0) |> expect.to_be_ok()
+    let #(b, _) = kernel.ack_local(b, sent_b, 2, 0) |> expect.to_be_ok()
+    let expected = Ok(VObject([#("n", json_ot.VNumber(json_ot.NInt(first)))]))
+    kernel.view(a) |> expect.to_equal(expected)
+    kernel.view(b) |> expect.to_equal(expected)
+  })
 }

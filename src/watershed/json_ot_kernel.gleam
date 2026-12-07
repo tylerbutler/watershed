@@ -101,6 +101,8 @@ pub type KernelError {
   /// The pure algebra refused an apply or a transform, for example for a bad
   /// path or a bad value.
   OtFailure(error: json_ot.OtError)
+  /// Saved numeric-add history requires owner-approved recovery.
+  UnsupportedHistory(instruction: String)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -142,6 +144,7 @@ pub fn summary(state: JsonOtState) -> JsonValue {
 /// The optimistic document: `sequenced` with the operation on the wire applied,
 /// and then the buffered edits.
 pub fn view(state: JsonOtState) -> Result(JsonValue, KernelError) {
+  use _ <- result.try(validate_state(state))
   case state.pending {
     ot_client.Idle -> Ok(state.sequenced)
     ot_client.InFlight(operation) -> apply_operation(state.sequenced, operation)
@@ -179,14 +182,20 @@ pub fn transform(
 
 /// Compose two consecutive operations into one, which is json0 J9. The result
 /// applies `b` after `a`.
-pub fn compose(a: Operation, b: Operation) -> Operation {
-  list.append(a, b)
+pub fn compose(a: Operation, b: Operation) -> Result(Operation, KernelError) {
+  use _ <- result.try(
+    json_ot.validate_operation(a) |> result.map_error(OtFailure),
+  )
+  use _ <- result.try(
+    json_ot.validate_operation(b) |> result.map_error(OtFailure),
+  )
+  Ok(list.append(a, b))
 }
 
 /// Invert an operation with the pre-images that its `od` and `ld` components
 /// already carry.
-pub fn invert(operation: Operation) -> Operation {
-  json_ot.invert(operation)
+pub fn invert(operation: Operation) -> Result(Operation, KernelError) {
+  json_ot.invert(operation) |> result.map_error(OtFailure)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -216,7 +225,7 @@ pub fn submit(
   use _ <- result.try(apply_operation(current, components))
   use #(pending, to_send) <- result.try(
     ot_client.hold_local(state.pending, components, fn(buffered, edit) {
-      Ok(compose(buffered, edit))
+      compose(buffered, edit)
     }),
   )
   Ok(#(
@@ -250,6 +259,10 @@ pub fn apply_remote(
   sequence_number: Int,
   minimum_sequence_number: Int,
 ) -> Result(#(JsonOtState, List(JsonOtEvent)), KernelError) {
+  use _ <- result.try(validate_state(state))
+  use _ <- result.try(
+    json_ot.validate_operation(wire.components) |> result.map_error(OtFailure),
+  )
   use operation_head <- result.try(
     ot_client.to_head_context(
       state.log,
@@ -260,7 +273,7 @@ pub fn apply_remote(
     ),
   )
   use sequenced <- result.try(apply_operation(state.sequenced, operation_head))
-  use #(pending, _remote_after_pending) <- result.try(
+  use #(pending, remote_after_pending) <- result.try(
     ot_client.rebase_pending(
       state.pending,
       operation_head,
@@ -275,7 +288,7 @@ pub fn apply_remote(
     )
   let state =
     JsonOtState(..state, sequenced: sequenced, log: log, pending: pending)
-  Ok(#(state, events_for(operation_head, False)))
+  Ok(#(state, events_for(remote_after_pending, False)))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -300,10 +313,14 @@ pub fn apply_remote(
 /// order only.
 pub fn ack_local(
   state: JsonOtState,
-  _wire: JsonOtWireOperation,
+  wire: JsonOtWireOperation,
   sequence_number: Int,
   minimum_sequence_number: Int,
 ) -> Result(#(JsonOtState, List(JsonOtEvent)), KernelError) {
+  use _ <- result.try(validate_state(state))
+  use _ <- result.try(
+    json_ot.validate_operation(wire.components) |> result.map_error(OtFailure),
+  )
   use in_flight <- result.try(
     ot_client.in_flight(state.pending)
     |> result.replace_error(UnexpectedAck("ack with nothing in flight")),
@@ -348,4 +365,33 @@ pub fn take_outbound(
 
 fn events_for(operation: Operation, local: Bool) -> List(JsonOtEvent) {
   list.map(operation, fn(component) { DocumentChanged(component.path, local) })
+}
+
+fn validate_state(state: JsonOtState) -> Result(Nil, KernelError) {
+  use _ <- result.try(
+    list.try_map(state.log, fn(entry) {
+      json_ot.validate_operation(entry.operation)
+      |> result.map_error(fn(error) {
+        case error {
+          json_ot.UnsupportedInstruction(name) -> UnsupportedHistory(name)
+          _ -> OtFailure(error)
+        }
+      })
+    }),
+  )
+  let pending = case state.pending {
+    ot_client.Idle -> []
+    ot_client.InFlight(operation) -> [operation]
+    ot_client.InFlightAndBuffered(operation, buffered) -> [operation, buffered]
+  }
+  let operations = case state.outbound {
+    option.None -> pending
+    option.Some(wire) -> [wire.components, ..pending]
+  }
+  use _ <- result.try(
+    list.try_map(operations, fn(operation) {
+      json_ot.validate_operation(operation) |> result.map_error(OtFailure)
+    }),
+  )
+  Ok(Nil)
 }

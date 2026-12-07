@@ -1861,10 +1861,10 @@ pub fn json_ot_converges_test() -> Nil {
 }
 
 @target(erlang)
-/// Concurrent number_add operations on the same field commute to the sum.
-pub fn json_ot_concurrent_conflict_test() -> Nil {
+/// Concurrent numeric replacements resolve to the first sequenced value.
+pub fn json_ot_two_client_replacements_test() -> Nil {
   case envoy.get("WATERSHED_INTEGRATION") {
-    Ok("1") -> run_json_ot_conflict_test()
+    Ok("1") -> run_json_ot_two_client_replacements_test()
     _ -> io.println("  (skipped: set WATERSHED_INTEGRATION=1 to run live)")
   }
 }
@@ -1917,7 +1917,7 @@ fn run_json_ot_converge_test() -> Nil {
 }
 
 @target(erlang)
-fn run_json_ot_conflict_test() -> Nil {
+fn run_json_ot_two_client_replacements_test() -> Nil {
   let document_id = "ws-jot-cf-" <> int.to_string(system_time(Second))
   let document_a = connect_or_panic(document_id, "user-a")
   let document_b = connect_or_panic(document_id, "user-b")
@@ -1936,15 +1936,29 @@ fn run_json_ot_conflict_test() -> Nil {
   wait_until(50, fn() { watershed_beam.json_ot_view(json_ot_b) == seeded })
   |> expect.to_be_true()
 
-  // Concurrent increments to the same field commute to the sum.
+  // Wait for the first replacement before the other client authors its edit.
   watershed_beam.submit_json_ot(json_ot_a, [
-    json_ot.number_add([json_ot.Key("n")], json_ot.NInt(3)),
+    json_ot.object_replace(
+      [json_ot.Key("n")],
+      json_ot.VNumber(json_ot.NInt(0)),
+      json_ot.VNumber(json_ot.NInt(3)),
+    ),
   ])
+  let first = Ok(json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(3)))]))
+  wait_until(50, fn() {
+    watershed_beam.json_ot_view(json_ot_a) == first
+    && watershed_beam.json_ot_view(json_ot_b) == first
+  })
+  |> expect.to_be_true()
   watershed_beam.submit_json_ot(json_ot_b, [
-    json_ot.number_add([json_ot.Key("n")], json_ot.NInt(4)),
+    json_ot.object_replace(
+      [json_ot.Key("n")],
+      json_ot.VNumber(json_ot.NInt(3)),
+      json_ot.VNumber(json_ot.NInt(4)),
+    ),
   ])
 
-  let expected = Ok(json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(7)))]))
+  let expected = Ok(json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(4)))]))
   wait_until(50, fn() {
     watershed_beam.json_ot_view(json_ot_a)
     == watershed_beam.json_ot_view(json_ot_b)

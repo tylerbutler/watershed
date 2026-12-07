@@ -401,13 +401,13 @@ const transforms: Structure[] = [
     optimistic: "you edit instantly; your in-flight change is adjusted as other people's confirmed edits arrive",
     summary: "the document reloads to the same value everywhere, list positions and all",
     how: [
-      "Watershed's json_ot kernel is a faithful port of the ottypes json0 algebra (the operational-transform model behind ShareDB). Instead of merging keys by rule, it edits one shared JSON document with a small algebra of operations addressed by a path into the tree: set a key, insert or delete a list item, splice a string.",
+      "Watershed's json_ot kernel supports a subset of the ottypes json0 algebra (the operational-transform model behind ShareDB). It edits one shared JSON document with operations addressed by a path into the tree: set a key, insert or delete a list item, splice a string. Numeric-add instructions are unsupported; numbers use replacement operations. Text offsets use UTF-16 code units without splitting surrogate pairs.",
       "It runs the single-op-in-flight client protocol: a client applies an edit optimistically and sends it, keeping at most one op in flight. A central server sequences every op, and concurrent ops are transformed past one another (a concurrent list insert has its index shifted), so all replicas reach identical state, indices and all.",
     ],
     useCases: [
       "Collaboratively edited structured documents (JSON trees, outlines, form models)",
       "Cases where last-write-wins would clobber a concurrent edit but you want one shared document rather than per-key CRDTs",
-      "Data already modeled as json0 operations, the algebra ShareDB uses",
+      "Data modeled as supported json0 operations, excluding numeric-add instructions",
     ],
   },
   {

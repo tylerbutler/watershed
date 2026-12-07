@@ -58,8 +58,8 @@ Editing an existing document is a different story. `JsonOt` is a real OT
 document, not a register: two clients editing *different* keys of the same
 document while offline both keep their edits after reconnecting — a
 register-valued map would have kept one whole document and dropped the
-other. `number_add` sharpens the same point on one field: two concurrent
-`+1`s land on `+2`, with no read-modify-write race to lose.
+other. Numeric values use whole-value replacement; numeric-add instructions
+are unsupported.
 
 Two clients that replace the same value concurrently also converge. The
 replacement that sequences first survives everywhere; reconnecting does not
@@ -103,8 +103,8 @@ The tree editor works on objects and scalar leaves only:
   enough to show the shape without building a full JSON authoring tool.
 - An object gets an "add key" form (string or number) and a delete button
   on every member.
-- A number additionally gets `+1`/`−1` buttons wired to `number_add`, the
-  one op in this editor that beats last-write-wins arithmetic outright.
+- Numbers use the same scalar editor and replacement operations as other
+  leaves. Concurrent replacements converge; they do not add together.
 - **Arrays render read-only, all the way down** — an object nested inside
   an array does not get add/delete controls just because it is, itself, an
   object. `json_ot.gleam` already has `list_insert`/`list_delete`/`list_move`;

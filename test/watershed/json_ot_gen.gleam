@@ -344,11 +344,17 @@ fn generate_structural(
 ) -> #(Option(Component), Random) {
   case operand {
     VNumber(_) -> {
-      let #(increment, random) = random_int(random, 10)
-      let delta = increment - 3
-      case delta == 0 {
+      let #(number, random) = random_int(random, 50)
+      let value = VNumber(NInt(number))
+      case value == operand {
         True -> #(None, random)
-        False -> #(Some(json_ot.number_add(path, NInt(delta))), random)
+        False -> #(
+          Some(case parent {
+            Some(True) -> json_ot.list_replace(path, operand, value)
+            _ -> json_ot.object_replace(path, operand, value)
+          }),
+          random,
+        )
       }
     }
     VArray(items) -> {

@@ -1,4 +1,5 @@
 import gleam/dict
+import gleam/dynamic/decode
 @target(erlang)
 import gleam/erlang/process
 @target(javascript)
@@ -12,10 +13,13 @@ import spillway/types
 import test_support/expect
 @target(javascript)
 import watershed
+import watershed/channel
 @target(javascript)
 import watershed/fifo_work_queue_kernel
 @target(javascript)
 import watershed/handle
+import watershed/json_ot
+import watershed/json_ot_kernel
 @target(javascript)
 import watershed/map_kernel
 @target(javascript)
@@ -27,8 +31,346 @@ import watershed/sluice/frame
 import watershed/sluice_js
 @target(javascript)
 import watershed/transport_js
-@target(javascript)
+import watershed/wire
 import watershed/wire/op
+
+fn issue32_json_message(
+  client: String,
+  sequence: Int,
+  outbound: wire.OutboundOperation,
+) -> frame.Sequenced {
+  frame.Sequenced(
+    client_id: Some(client),
+    sequence_number: sequence,
+    minimum_sequence_number: 0,
+    client_sequence_number: outbound.client_sequence_number,
+    reference_sequence_number: outbound.reference_sequence_number,
+    operation_type: outbound.operation_type,
+    contents: outbound.contents,
+    metadata: outbound.metadata,
+    timestamp: 0,
+    data: None,
+    compression: None,
+  )
+}
+
+fn issue32_json_attach() -> frame.Sequenced {
+  let contents =
+    op.encode_attach(
+      "watershed/J",
+      channel.JsonOtSnapshot(
+        json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(7)))]),
+      ),
+    )
+    |> expect.to_be_ok()
+  issue32_json_message(
+    "peer",
+    1,
+    wire.OutboundOperation(1, 0, "op", contents, None),
+  )
+}
+
+fn issue32_json_na(client: String, csn: Int) -> frame.Sequenced {
+  let component =
+    json_ot.Component(
+      ..json_ot.object_insert([json_ot.Key("n")], json_ot.VNull),
+      object_insert: None,
+      na: Some(json_ot.NInt(0)),
+    )
+  let outbound =
+    op.outbound_channel_operation(
+      address: "watershed/J",
+      client_sequence_number: csn,
+      reference_sequence_number: 1,
+      operation: channel.JsonOtOperation(
+        json_ot_kernel.JsonOtWireOperation(1, [component]),
+      ),
+    )
+    |> expect.to_be_ok()
+  issue32_json_message(client, 2, outbound)
+}
+
+fn issue32_json_replace(before: Int, after: Int) -> json_ot.Operation {
+  [
+    json_ot.object_replace(
+      [json_ot.Key("n")],
+      json_ot.VNumber(json_ot.NInt(before)),
+      json_ot.VNumber(json_ot.NInt(after)),
+    ),
+  ]
+}
+
+fn issue32_submitted_csn(sent: List(#(String, json.Json))) -> Int {
+  let assert [#("submitOp", payload), ..] =
+    list.filter(sent, fn(item) { item.0 == "submitOp" })
+  let raw =
+    json.parse(json.to_string(payload), decode.dynamic) |> expect.to_be_ok()
+  let submission = frame.decode_submit_operation(raw) |> expect.to_be_ok()
+  let assert [[operation], ..] = submission.batches
+  operation.client_sequence_number
+}
+
+@target(javascript)
+fn issue32_live_js(own: Bool, check_session_loss: Bool) -> Nil {
+  let reference = transport_js.new_cell(None)
+  let sent = transport_js.new_cell([])
+  let closes = transport_js.new_cell(0)
+  let owner =
+    runtime.start_with_transport(
+      http_base_url: "https://unused.invalid",
+      connect_message: summary_connect_message(),
+      transport: runtime.Transport(connect: fn(callbacks) {
+        transport_js.set_cell(reference, Some(callbacks))
+        runtime.TransportHandle(
+          push: fn(event, payload) {
+            transport_js.set_cell(sent, [
+              #(event, payload),
+              ..transport_js.get_cell(sent)
+            ])
+          },
+          close: fn() {
+            transport_js.set_cell(closes, transport_js.get_cell(closes) + 1)
+          },
+          drop: fn() { Nil },
+          hold: fn() { Nil },
+          resume: fn() { Nil },
+        )
+      }),
+      on_ready: fn(outcome) { outcome |> expect.to_be_ok },
+    )
+  let assert Some(callbacks) = transport_js.get_cell(reference)
+  callbacks.on_event(
+    "connect_document_success",
+    summary_connected("local", 0) |> json.to_string,
+  )
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([issue32_json_attach()]) |> json.to_string,
+  )
+  runtime.diagnostics(owner).phase |> expect.to_equal("ready")
+  runtime.json_ot_view(owner, "watershed/J")
+  |> expect.to_equal(
+    Ok(json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(7)))])),
+  )
+  let expected = case own {
+    True -> {
+      runtime.submit_json_ot(owner, "watershed/J", issue32_json_replace(7, 8))
+      json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(8)))])
+    }
+    False -> json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(7)))])
+  }
+  let before = transport_js.get_cell(sent)
+  let csn = case own {
+    True -> issue32_submitted_csn(before)
+    False -> 1
+  }
+  let session_losses = transport_js.new_cell([])
+  let _ =
+    runtime.subscribe_presence(owner, fn(event) {
+      case event {
+        runtime.PresenceSessionLost -> {
+          transport_js.set_cell(session_losses, [
+            #(
+              runtime.connection_observation(owner).phase,
+              runtime.json_ot_view(owner, "watershed/J"),
+            ),
+            ..transport_js.get_cell(session_losses)
+          ])
+          runtime.submit_json_ot(
+            owner,
+            "watershed/J",
+            issue32_json_replace(
+              case own {
+                True -> 8
+                False -> 7
+              },
+              9,
+            ),
+          )
+          callbacks.on_close()
+          callbacks.on_join()
+        }
+        _ -> Nil
+      }
+    })
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([
+      issue32_json_na(
+        case own {
+          True -> "local"
+          False -> "peer"
+        },
+        csn,
+      ),
+    ])
+      |> json.to_string,
+  )
+  let closed = transport_js.get_cell(closes)
+  let retained = runtime.json_ot_view(owner, "watershed/J")
+  runtime.submit_json_ot(
+    owner,
+    "watershed/J",
+    issue32_json_replace(
+      case own {
+        True -> 8
+        False -> 7
+      },
+      9,
+    ),
+  )
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([noop(3)]) |> json.to_string,
+  )
+  callbacks.on_close()
+  callbacks.on_join()
+  let after = transport_js.get_cell(sent)
+  runtime.close(owner)
+  closed |> expect.to_equal(1)
+  retained |> expect.to_equal(Ok(expected))
+  after |> expect.to_equal(before)
+  case check_session_loss {
+    True ->
+      transport_js.get_cell(session_losses)
+      |> expect.to_equal([#("suspended", Ok(expected))])
+    False -> Nil
+  }
+}
+
+@target(javascript)
+pub fn issue32_fix1_live_remote_na_closes_js_transport_test() -> Nil {
+  issue32_live_js(False, False)
+}
+
+@target(javascript)
+pub fn issue32_fix1_live_own_echo_na_closes_js_transport_test() -> Nil {
+  issue32_live_js(True, False)
+}
+
+@target(javascript)
+pub fn issue32_fix2_remote_na_notifies_session_loss_once_after_terminal_install_test() -> Nil {
+  issue32_live_js(False, True)
+}
+
+@target(javascript)
+pub fn issue32_fix2_own_echo_na_notifies_session_loss_once_after_terminal_install_test() -> Nil {
+  issue32_live_js(True, True)
+}
+
+@target(erlang)
+fn issue32_drain_sends(
+  sent: process.Subject(#(String, json.Json)),
+) -> List(#(String, json.Json)) {
+  case process.receive(sent, 0) {
+    Ok(item) -> [item, ..issue32_drain_sends(sent)]
+    Error(_) -> []
+  }
+}
+
+@target(erlang)
+fn issue32_live_beam(own: Bool) -> Nil {
+  let reference = process.new_subject()
+  let sent = process.new_subject()
+  let closes = process.new_subject()
+  let assert Ok(owner) =
+    runtime_beam.start_with_transport(
+      host: "unused.invalid",
+      port: 0,
+      connect_message: summary_connect_message(),
+      transport: runtime_beam.Transport(connect: fn(callbacks) {
+        process.send(reference, callbacks)
+      }),
+    )
+  let callbacks = process.receive(reference, 1000) |> expect.to_be_ok()
+  callbacks.on_ready(
+    runtime_beam.TransportHandle(
+      push: fn(event, payload) {
+        process.send(sent, #(event, payload))
+        Ok(Nil)
+      },
+      close: fn() { process.send(closes, Nil) },
+      drop: fn() { Nil },
+    ),
+  )
+  callbacks.on_event("connect_document_success", summary_connected("local", 0))
+  runtime_beam.await_ready(owner) |> expect.to_equal(Ok(Nil))
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([issue32_json_attach()]),
+  )
+  let expected = case own {
+    True -> {
+      process.send(
+        owner,
+        runtime_beam.SubmitJsonOt("watershed/J", issue32_json_replace(7, 8)),
+      )
+      json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(8)))])
+    }
+    False -> json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(7)))])
+  }
+  let before =
+    process.call(owner, waiting: 1000, sending: runtime_beam.GetJsonOtView(
+      "watershed/J",
+      _,
+    ))
+  before |> expect.to_equal(Ok(expected))
+  let initial_sends = issue32_drain_sends(sent)
+  let csn = case own {
+    True -> issue32_submitted_csn(list.reverse(initial_sends))
+    False -> 1
+  }
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([
+      issue32_json_na(
+        case own {
+          True -> "local"
+          False -> "peer"
+        },
+        csn,
+      ),
+    ]),
+  )
+  let retained =
+    process.call(owner, waiting: 1000, sending: runtime_beam.GetJsonOtView(
+      "watershed/J",
+      _,
+    ))
+  let closed = process.receive(closes, 0)
+  process.send(
+    owner,
+    runtime_beam.SubmitJsonOt(
+      "watershed/J",
+      issue32_json_replace(
+        case own {
+          True -> 8
+          False -> 7
+        },
+        9,
+      ),
+    ),
+  )
+  callbacks.on_event("op", frame.encode_operation_event([noop(3)]))
+  callbacks.on_close("closed")
+  let _ = runtime_beam.connection_observation(owner)
+  let after = process.receive(sent, 0)
+  process.send(owner, runtime_beam.Shutdown)
+  { initial_sends != [] } |> expect.to_be_true()
+  closed |> expect.to_equal(Ok(Nil))
+  retained |> expect.to_equal(Ok(expected))
+  after |> expect.to_be_error()
+}
+
+@target(erlang)
+pub fn issue32_fix1_live_remote_na_closes_beam_transport_test() -> Nil {
+  issue32_live_beam(False)
+}
+
+@target(erlang)
+pub fn issue32_fix1_live_own_echo_na_closes_beam_transport_test() -> Nil {
+  issue32_live_beam(True)
+}
 
 @target(javascript)
 pub fn inline_join_uses_the_installed_transport_test() -> Nil {
@@ -75,7 +417,6 @@ fn connected(checkpoint: Int) -> String {
   |> json.to_string
 }
 
-@target(javascript)
 fn noop(sequence: Int) -> frame.Sequenced {
   frame.Sequenced(
     client_id: None,

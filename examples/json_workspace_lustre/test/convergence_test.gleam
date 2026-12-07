@@ -186,11 +186,11 @@ pub fn concurrent_same_path_replacements_converge_test() -> Nil {
   member(view(a), "title") |> should.equal(Some(json_ot.VString("from-a")))
 }
 
-// ── Concurrent increments ────────────────────────────────────────────────
+// ── Concurrent numeric replacements ──────────────────────────────────────
 
-pub fn concurrent_increments_land_on_the_sum_test() -> Nil {
+pub fn concurrent_numeric_replacements_converge_test() -> Nil {
   let #(sluice, document_a, document_b, directory_a, directory_b) =
-    room("jw-increments")
+    room("jw-number-replacements")
   let a = create_document(document_a, directory_a, "/", "counter")
   watershed.submit_json_ot(a, [
     json_ot.object_insert([Key("count")], json_ot.VNumber(json_ot.NInt(0))),
@@ -201,19 +201,25 @@ pub fn concurrent_increments_land_on_the_sum_test() -> Nil {
 
   watershed.go_offline(document_a)
   watershed.go_offline(document_b)
-  // Two concurrent +1s, neither a read of the other's write — the read-
-  // modify-write race a last-write-wins register would lose.
   watershed.submit_json_ot(a, [
-    json_ot.number_add([Key("count")], json_ot.NInt(1)),
+    json_ot.object_replace(
+      [Key("count")],
+      json_ot.VNumber(json_ot.NInt(0)),
+      json_ot.VNumber(json_ot.NInt(1)),
+    ),
   ])
   watershed.submit_json_ot(b, [
-    json_ot.number_add([Key("count")], json_ot.NInt(1)),
+    json_ot.object_replace(
+      [Key("count")],
+      json_ot.VNumber(json_ot.NInt(0)),
+      json_ot.VNumber(json_ot.NInt(2)),
+    ),
   ])
   watershed.go_online(document_a)
   watershed.go_online(document_b)
   sluice_js.settle(sluice)
 
-  let expected = Some(json_ot.VNumber(json_ot.NInt(2)))
+  let expected = Some(json_ot.VNumber(json_ot.NInt(1)))
   member(view(a), "count") |> should.equal(expected)
   member(view(b), "count") |> should.equal(expected)
 }

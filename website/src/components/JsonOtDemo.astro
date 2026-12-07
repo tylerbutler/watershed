@@ -13,7 +13,7 @@ const clients = [
     <h2 id="jot-demo-title">Operational transform, live</h2>
     <p>
       Three <code>watershed</code> documents share one
-      JSON document over the ottypes <code>json0</code> algebra with the
+      JSON document over the supported ottypes <code>json0</code> subset with the
       single-op-in-flight client protocol. One client creates it and shares the
       handle; the others resolve it. They talk to one <code>sluice</code>, the
       in-memory server that ships in the library. It
@@ -27,8 +27,9 @@ const clients = [
       site, add or remove a surveyor, reorder the crew, switch on jitter,
       then race two inserts at the same index. Ops address any depth: the gauge
       is nested inside an object, so a bump targets the path
-      <code>.gauge.stage</code>. Numbers add commutatively; a rename is
-      last-writer-by-sequencing; but OT matters most for the crew list.
+      <code>.gauge.stage</code>. Stage changes and renames replace a value;
+      the first sequenced replacement wins a concurrent tie. Numeric-add
+      instructions are unsupported. OT matters most for the crew list.
       Concurrent inserts have their indices <em>transformed</em>, so every
       replica converges to the same array (positions and all).
     </p>

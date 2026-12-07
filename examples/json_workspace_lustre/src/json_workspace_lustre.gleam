@@ -156,7 +156,6 @@ type Msg {
   ScalarDrafted(path: List(PathKey), text: String)
   ScalarCommitted(path: List(PathKey), old: JsonValue)
   BoolToggled(path: List(PathKey), old: Bool)
-  NumberIncremented(path: List(PathKey), delta: Int)
   DeleteKeyClicked(path: List(PathKey), old: JsonValue)
   AddFormOpened(at: List(PathKey))
   AddFormClosed
@@ -478,18 +477,6 @@ fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
               json_ot.VBool(old),
               json_ot.VBool(!old),
             ),
-          ])
-          #(Model(..model, error: None), effect.none())
-        }
-        Some(_), _ -> stale_edit(model)
-        None, _ -> #(model, effect.none())
-      }
-
-    NumberIncremented(path, delta) ->
-      case model.open, current_at(model.open, path) {
-        Some(open), Ok(json_ot.VNumber(_)) -> {
-          watershed.submit_json_ot(open.channel, [
-            json_ot.number_add(path, json_ot.NInt(delta)),
           ])
           #(Model(..model, error: None), effect.none())
         }
@@ -1215,20 +1202,6 @@ fn render_number_leaf(
       event.on_input(fn(text) { ScalarDrafted(path, text) }),
       event.on_change(fn(_raw) { ScalarCommitted(path, value) }),
     ]),
-    html.button(
-      [
-        event.on_click(NumberIncremented(path, -1)),
-        attribute.aria_label("Decrement"),
-      ],
-      [html.text("−1")],
-    ),
-    html.button(
-      [
-        event.on_click(NumberIncremented(path, 1)),
-        attribute.aria_label("Increment"),
-      ],
-      [html.text("+1")],
-    ),
   ])
 }
 
