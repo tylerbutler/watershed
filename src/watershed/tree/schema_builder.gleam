@@ -36,15 +36,26 @@ type Definition {
     schema: schema.NodeSchema,
     children: List(Definition),
   )
-  Deferred(identifier: String, resolve: fn() -> Resolution)
 }
 
-type Resolution {
-  Resolution(
-    identifiers: List(String),
-    definitions: List(Definition),
-    errors: List(TreeError),
-  )
+type SelfIdentity
+
+@external(erlang, "schema_builder_identity_ffi", "new")
+@external(javascript, "./schema_builder_identity_ffi.mjs", "newIdentity")
+fn self_identity() -> SelfIdentity
+
+fn binding_errors(
+  references: List(SelfIdentity),
+  identity: SelfIdentity,
+) -> List(TreeError) {
+  case list.all(references, fn(reference) { reference == identity }) {
+    True -> []
+    False -> [
+      types.InvalidSchema(
+        "Recursive template captures a foreign self reference",
+      ),
+    ]
+  }
 }
 
 type EncodeMode {
@@ -59,6 +70,7 @@ pub type Identifier {
 
 pub opaque type Node(a) {
   Node(
+    named_container: Bool,
     identifiers: List(String),
     definitions: List(Definition),
     errors: List(TreeError),
@@ -81,6 +93,23 @@ pub opaque type Compiled(a) {
   Compiled(
     stored: schema.StoredSchema,
     view: schema.ViewSchema,
+    context: Context,
+    encode: fn(EncodeMode, a) -> Result(Option(TreeValue), TreeError),
+    decode: fn(Option(TreeValue)) -> Result(a, TreeError),
+  )
+}
+
+@internal
+pub opaque type Context {
+  Context(
+    stored: schema.StoredSchema,
+    declarations: Dict(String, List(Definition)),
+  )
+}
+
+@internal
+pub opaque type FieldCodec(a) {
+  FieldCodec(
     encode: fn(EncodeMode, a) -> Result(Option(TreeValue), TreeError),
     decode: fn(Option(TreeValue)) -> Result(a, TreeError),
   )
@@ -234,6 +263,7 @@ fn object_codec(
     False -> [types.InvalidSchema("Duplicate object property")]
   }
   Node(
+    True,
     [identifier],
     [
       Concrete(
@@ -514,6 +544,7 @@ fn leaf(
 ) -> Node(a) {
   let identifier = "com.fluidframework.leaf." <> name
   Node(
+    False,
     [identifier],
     [Concrete(identifier, schema.Leaf(kind), [])],
     [],
@@ -562,6 +593,7 @@ pub fn union(variants variants: List(Variant(sum))) -> Node(sum) {
       }
   }
   Node(
+    False,
     list.sort(identifiers, string.compare),
     list.flat_map(variants, fn(v) { v.definitions }),
     list.append(errors, list.flat_map(variants, fn(v) { v.errors })),
@@ -591,23 +623,541 @@ pub fn union(variants variants: List(Variant(sum))) -> Node(sum) {
   )
 }
 
-pub fn lazy(
+/// Define a finite recursive schema. The callback runs once at declaration.
+/// Declaration errors are returned by `compile`.
+pub fn recursive(
   factory factory: Factory,
   name name: String,
-  resolve resolve: fn() -> Node(a),
+  define define: fn(Template(a, a)) -> Template(a, a),
 ) -> Node(a) {
   let identifier = factory.scope <> "." <> name
+  let identity = self_identity()
+  let template = define(self_template([identifier], identity))
+  let errors = case
+    template.named_container,
+    template.identifiers,
+    template.definitions
+  {
+    True, [actual], [Concrete(named, node, _)]
+      if actual == identifier && named == identifier
+    ->
+      case node {
+        schema.Leaf(_) -> [
+          types.InvalidSchema("Recursive schema must define a named container"),
+        ]
+        _ -> []
+      }
+    _, _, _ -> [
+      types.InvalidSchema(
+        "Recursive schema must define its declared named container: "
+        <> identifier,
+      ),
+    ]
+  }
   Node(
+    template.named_container,
+    [identifier],
+    template.definitions,
+    list.flatten([
+      name_errors(factory, name),
+      errors,
+      binding_errors(template.references, identity),
+      template.errors,
+    ]),
+    fn(mode, value) { encode_recursive(template, mode, value) },
+    fn(value) { decode_recursive(template, value) },
+  )
+}
+
+fn encode_recursive(
+  template: Template(a, a),
+  mode: EncodeMode,
+  value: a,
+) -> Result(TreeValue, TreeError) {
+  template.encode(
+    fn(mode, child) { encode_recursive(template, mode, child) },
+    mode,
+    value,
+  )
+}
+
+fn decode_recursive(
+  template: Template(a, a),
+  value: TreeValue,
+) -> Result(a, TreeError) {
+  template.decode(decode_recursive(template, _), value)
+}
+
+/// A finite declaration with a typed recursive edge.
+pub opaque type Template(self, a) {
+  Template(
+    named_container: Bool,
+    references: List(SelfIdentity),
+    identifiers: List(String),
+    definitions: List(Definition),
+    errors: List(TreeError),
+    encode: fn(
+      fn(EncodeMode, self) -> Result(TreeValue, TreeError),
+      EncodeMode,
+      a,
+    ) -> Result(TreeValue, TreeError),
+    decode: fn(fn(TreeValue) -> Result(self, TreeError), TreeValue) ->
+      Result(a, TreeError),
+  )
+}
+
+/// Lift a nonrecursive node into a recursive declaration.
+pub fn template(node: Node(a)) -> Template(self, a) {
+  Template(
+    node.named_container,
+    [],
+    node.identifiers,
+    node.definitions,
+    node.errors,
+    fn(_, mode, value) { node.encode(mode, value) },
+    fn(_, value) { node.decode(value) },
+  )
+}
+
+/// Bind a child declaration to its recursive node for live property access.
+pub fn bind(
+  node: Node(self),
+  define: fn(Template(self, self)) -> Template(self, a),
+) -> Node(a) {
+  let identity = self_identity()
+  let template = define(self_template(node.identifiers, identity))
+  Node(
+    template.named_container,
+    template.identifiers,
+    list.append(template.definitions, node.definitions),
+    list.flatten([
+      binding_errors(template.references, identity),
+      template.errors,
+      node.errors,
+    ]),
+    fn(mode, value) { template.encode(node.encode, mode, value) },
+    template.decode(node.decode, _),
+  )
+}
+
+fn self_template(
+  identifiers: List(String),
+  identity: SelfIdentity,
+) -> Template(a, a) {
+  Template(
+    False,
+    [identity],
+    identifiers,
+    [],
+    [],
+    fn(recur, mode, value) { recur(mode, value) },
+    fn(recur, value) { recur(value) },
+  )
+}
+
+pub opaque type TemplateProperty(self, record, a) {
+  TemplateProperty(
+    key: String,
+    field: schema.FieldSchema,
+    references: List(SelfIdentity),
+    definitions: List(Definition),
+    errors: List(TreeError),
+    encode: fn(
+      fn(EncodeMode, self) -> Result(TreeValue, TreeError),
+      EncodeMode,
+      record,
+    ) -> Result(Option(TreeValue), TreeError),
+    decode: fn(fn(TreeValue) -> Result(self, TreeError), Option(TreeValue)) ->
+      Result(a, TreeError),
+  )
+}
+
+pub opaque type TemplateObjectProperty(self, record) {
+  TemplateObjectProperty(
+    key: String,
+    field: schema.FieldSchema,
+    references: List(SelfIdentity),
+    definitions: List(Definition),
+    errors: List(TreeError),
+    encode: fn(
+      fn(EncodeMode, self) -> Result(TreeValue, TreeError),
+      EncodeMode,
+      record,
+    ) -> Result(Option(TreeValue), TreeError),
+  )
+}
+
+pub opaque type TemplateReader(self, record) {
+  TemplateReader(
+    reader: ObjectReader(record),
+    references: List(SelfIdentity),
+    recur: fn(TreeValue) -> Result(self, TreeError),
+  )
+}
+
+pub fn template_required(
+  key: String,
+  node: Template(self, a),
+  get: fn(record) -> a,
+) -> TemplateProperty(self, record, a) {
+  TemplateProperty(
+    key,
+    schema.FieldSchema(schema.Required, node.identifiers),
+    node.references,
+    node.definitions,
+    node.errors,
+    fn(recur, mode, value) {
+      result.map(node.encode(recur, mode, get(value)), Some)
+    },
+    fn(recur, value) {
+      case value {
+        Some(value) -> node.decode(recur, value)
+        None -> mismatch()
+      }
+    },
+  )
+}
+
+pub fn template_optional(
+  key: String,
+  node: Template(self, a),
+  get: fn(record) -> Option(a),
+) -> TemplateProperty(self, record, Option(a)) {
+  TemplateProperty(
+    key,
+    schema.FieldSchema(schema.Optional, node.identifiers),
+    node.references,
+    node.definitions,
+    node.errors,
+    fn(recur, mode, value) {
+      case get(value) {
+        None -> Ok(None)
+        Some(value) -> result.map(node.encode(recur, mode, value), Some)
+      }
+    },
+    fn(recur, value) {
+      case value {
+        None -> Ok(None)
+        Some(value) -> result.map(node.decode(recur, value), Some)
+      }
+    },
+  )
+}
+
+/// Lift a property, including identifier construction behavior.
+pub fn template_field(
+  property: Property(record, a),
+) -> TemplateProperty(self, record, a) {
+  TemplateProperty(
+    property.key,
+    property.root.field,
+    [],
+    property.root.definitions,
+    property.root.errors,
+    fn(_, mode, value) { property.encode(mode, value) },
+    fn(_, value) { property.root.decode(value) },
+  )
+}
+
+pub fn template_property(
+  property: TemplateProperty(self, record, a),
+) -> TemplateObjectProperty(self, record) {
+  TemplateObjectProperty(
+    property.key,
+    property.field,
+    property.references,
+    property.definitions,
+    property.errors,
+    property.encode,
+  )
+}
+
+pub fn template_read_property(
+  reader: TemplateReader(self, record),
+  property: TemplateProperty(self, record, a),
+) -> Result(a, TreeError) {
+  use field <- result.try(
+    list.key_find(reader.reader.properties, property.key)
+    |> result.map_error(fn(_) {
+      types.InvalidSchema("Undeclared object property: " <> property.key)
+    }),
+  )
+  case
+    field == property.field
+    && list.all(property.references, fn(reference) {
+      list.contains(reader.references, reference)
+    })
+  {
+    False ->
+      Error(types.InvalidSchema(
+        "Object property definition does not match: " <> property.key,
+      ))
+    True -> {
+      let value = case list.key_find(reader.reader.fields, property.key) {
+        Ok(value) -> Some(value)
+        Error(Nil) -> None
+      }
+      property.decode(reader.recur, value)
+    }
+  }
+}
+
+pub fn template_object(
+  factory: Factory,
+  name: String,
+  properties: List(TemplateObjectProperty(self, record)),
+  construct: fn(TemplateReader(self, record)) -> Result(record, TreeError),
+) -> Template(self, record) {
+  let identifier = factory.scope <> "." <> name
+  let fields = list.map(properties, fn(p) { #(p.key, p.field) }) |> sort_entries
+  let errors = case
+    list.length(list.unique(list.map(fields, fn(f) { f.0 })))
+    == list.length(fields)
+  {
+    True -> []
+    False -> [types.InvalidSchema("Duplicate object property")]
+  }
+  Template(
+    True,
+    list.flat_map(properties, fn(p) { p.references }),
     [identifier],
     [
-      Deferred(identifier, fn() {
-        let node = resolve()
-        Resolution(node.identifiers, node.definitions, node.errors)
-      }),
+      Concrete(
+        identifier,
+        schema.Object(fields),
+        list.flat_map(properties, fn(p) { p.definitions }),
+      ),
     ],
-    name_errors(factory, name),
-    fn(mode, value) { resolve().encode(mode, value) },
-    fn(value) { resolve().decode(value) },
+    list.flatten([
+      name_errors(factory, name),
+      errors,
+      list.flat_map(properties, fn(p) { p.errors }),
+    ]),
+    fn(recur, mode, value) {
+      use fields <- result.try(
+        list.try_map(properties, fn(p) {
+          result.map(p.encode(recur, mode, value), fn(encoded) {
+            option.map(encoded, fn(encoded) { #(p.key, encoded) })
+          })
+        }),
+      )
+      Ok(types.ObjectValue(
+        identifier,
+        fields |> list.filter_map(option.to_result(_, Nil)) |> sort_entries,
+      ))
+    },
+    fn(recur, value) {
+      case value {
+        types.ObjectValue(actual, fields) if actual == identifier ->
+          construct(TemplateReader(
+            ObjectReader(
+              fields,
+              list.map(properties, fn(p) { #(p.key, p.field) }),
+            ),
+            list.flat_map(properties, fn(p) { p.references }),
+            recur,
+          ))
+        _ -> mismatch()
+      }
+    },
+  )
+}
+
+pub fn template_object1(
+  factory: Factory,
+  name: String,
+  construct: fn(a) -> record,
+  p1: TemplateProperty(self, record, a),
+) -> Template(self, record) {
+  template_object(factory, name, [template_property(p1)], fn(reader) {
+    use a <- result.try(template_read_property(reader, p1))
+    Ok(construct(a))
+  })
+}
+
+pub fn template_object2(
+  factory: Factory,
+  name: String,
+  construct: fn(a, b) -> record,
+  p1: TemplateProperty(self, record, a),
+  p2: TemplateProperty(self, record, b),
+) -> Template(self, record) {
+  template_object(
+    factory,
+    name,
+    [
+      template_property(p1),
+      template_property(p2),
+    ],
+    fn(reader) {
+      use a <- result.try(template_read_property(reader, p1))
+      use b <- result.try(template_read_property(reader, p2))
+      Ok(construct(a, b))
+    },
+  )
+}
+
+pub fn template_array(
+  factory: Factory,
+  name: String,
+  element: Template(self, a),
+) -> Template(self, List(a)) {
+  let identifier = factory.scope <> "." <> name
+  Template(
+    True,
+    element.references,
+    [identifier],
+    [
+      Concrete(
+        identifier,
+        schema.Array(schema.FieldSchema(schema.Sequence, element.identifiers)),
+        element.definitions,
+      ),
+    ],
+    list.append(name_errors(factory, name), element.errors),
+    fn(recur, mode, values) {
+      result.map(
+        list.try_map(values, element.encode(recur, mode, _)),
+        types.ArrayValue(identifier, _),
+      )
+    },
+    fn(recur, value) {
+      case value {
+        types.ArrayValue(actual, values) if actual == identifier ->
+          list.try_map(values, element.decode(recur, _))
+        _ -> mismatch()
+      }
+    },
+  )
+}
+
+pub fn template_map(
+  factory: Factory,
+  name: String,
+  value: Template(self, a),
+) -> Template(self, Dict(String, a)) {
+  let identifier = factory.scope <> "." <> name
+  Template(
+    True,
+    value.references,
+    [identifier],
+    [
+      Concrete(
+        identifier,
+        schema.Map(schema.FieldSchema(schema.Optional, value.identifiers)),
+        value.definitions,
+      ),
+    ],
+    list.append(name_errors(factory, name), value.errors),
+    fn(recur, mode, values) {
+      use entries <- result.try(
+        values
+        |> dict.to_list
+        |> sort_entries
+        |> list.try_map(fn(entry) {
+          result.map(value.encode(recur, mode, entry.1), fn(value) {
+            #(entry.0, value)
+          })
+        }),
+      )
+      Ok(types.MapValue(identifier, entries))
+    },
+    fn(recur, snapshot) {
+      case snapshot {
+        types.MapValue(actual, entries) if actual == identifier -> {
+          use entries <- result.try(
+            list.try_map(entries, fn(entry) {
+              result.map(value.decode(recur, entry.1), fn(value) {
+                #(entry.0, value)
+              })
+            }),
+          )
+          Ok(dict.from_list(entries))
+        }
+        _ -> mismatch()
+      }
+    },
+  )
+}
+
+pub opaque type TemplateVariant(self, sum) {
+  TemplateVariant(
+    identifiers: List(String),
+    references: List(SelfIdentity),
+    definitions: List(Definition),
+    errors: List(TreeError),
+    encode: fn(
+      fn(EncodeMode, self) -> Result(TreeValue, TreeError),
+      EncodeMode,
+      sum,
+    ) -> Result(Option(TreeValue), TreeError),
+    decode: fn(fn(TreeValue) -> Result(self, TreeError), TreeValue) ->
+      Result(sum, TreeError),
+  )
+}
+
+pub fn template_variant(
+  node: Template(self, a),
+  inject: fn(a) -> sum,
+  project: fn(sum) -> Option(a),
+) -> TemplateVariant(self, sum) {
+  TemplateVariant(
+    node.identifiers,
+    node.references,
+    node.definitions,
+    node.errors,
+    fn(recur, mode, value) {
+      case project(value) {
+        None -> Ok(None)
+        Some(value) -> result.map(node.encode(recur, mode, value), Some)
+      }
+    },
+    fn(recur, value) { result.map(node.decode(recur, value), inject) },
+  )
+}
+
+pub fn template_union(
+  variants: List(TemplateVariant(self, sum)),
+) -> Template(self, sum) {
+  let identifiers = list.flat_map(variants, fn(v) { v.identifiers })
+  let errors = case variants {
+    [] -> [types.InvalidSchema("Union must have at least one variant")]
+    _ ->
+      case list.length(identifiers) == list.length(list.unique(identifiers)) {
+        True -> []
+        False -> [types.InvalidSchema("Union variants have overlapping types")]
+      }
+  }
+  Template(
+    False,
+    list.flat_map(variants, fn(v) { v.references }),
+    list.sort(identifiers, string.compare),
+    list.flat_map(variants, fn(v) { v.definitions }),
+    list.append(errors, list.flat_map(variants, fn(v) { v.errors })),
+    fn(recur, mode, value) {
+      use matches <- result.try(
+        list.try_map(variants, fn(v) { v.encode(recur, mode, value) }),
+      )
+      case list.filter_map(matches, option.to_result(_, Nil)) {
+        [value] -> Ok(value)
+        _ ->
+          Error(types.InvalidEdit(
+            [],
+            "Union value must match exactly one variant",
+          ))
+      }
+    },
+    fn(recur, value) {
+      use variant <- result.try(
+        list.find(variants, fn(v) {
+          list.contains(v.identifiers, schema.value_identifier(value))
+        })
+        |> result.map_error(fn(_) {
+          types.CorruptData("typed snapshot", "Unknown union variant")
+        }),
+      )
+      variant.decode(recur, value)
+    },
   )
 }
 
@@ -663,6 +1213,7 @@ pub fn array(
 ) -> Node(List(a)) {
   let identifier = factory.scope <> "." <> name
   Node(
+    True,
     [identifier],
     [
       Concrete(
@@ -695,6 +1246,7 @@ pub fn map(
 ) -> Node(Dict(String, a)) {
   let identifier = factory.scope <> "." <> name
   Node(
+    True,
     [identifier],
     [
       Concrete(
@@ -793,18 +1345,19 @@ pub fn compile(root: Root(a)) -> Result(Compiled(a), TreeError) {
     ])
   use stored <- result.try(schema.stored_from_json(document))
   use view <- result.try(schema.view_from_json(document))
-  Ok(Compiled(stored, view, root.encode, root.decode))
-}
-
-type Visit {
-  Visiting
-  Visited
+  Ok(Compiled(
+    stored,
+    view,
+    Context(stored, graph.declarations),
+    root.encode,
+    root.decode,
+  ))
 }
 
 type Graph {
   Graph(
     definitions: Dict(String, schema.NodeSchema),
-    visits: Dict(String, Visit),
+    declarations: Dict(String, List(Definition)),
   )
 }
 
@@ -819,66 +1372,31 @@ fn collect_definition(
   graph: Graph,
   definition: Definition,
 ) -> Result(Graph, TreeError) {
+  let Concrete(identifier, node, children) = definition
+  use graph <- result.try(check_definition(graph, identifier, node))
+  use graph <- result.try(collect_definitions(children, graph))
+  Ok(remember_definition(graph, definition))
+}
+
+fn definition_identifier(definition: Definition) -> String {
   case definition {
-    Deferred(identifier, resolve) -> {
-      let resolved = resolve()
-      use _ <- result.try(case resolved.errors {
-        [error, ..] -> Error(error)
-        [] -> Ok(Nil)
-      })
-      case resolved.identifiers, resolved.definitions {
-        [actual], [Concrete(named, node, _) as concrete]
-          if actual == identifier && named == identifier
-        ->
-          case node {
-            schema.Leaf(_) ->
-              Error(types.InvalidSchema(
-                "Lazy schema must resolve to a named container",
-              ))
-            _ ->
-              case dict.get(graph.visits, identifier) {
-                Ok(Visiting) -> check_finite_definition(graph, concrete)
-                Ok(Visited) | Error(Nil) -> {
-                  let graph =
-                    Graph(
-                      ..graph,
-                      visits: dict.insert(graph.visits, identifier, Visiting),
-                    )
-                  use graph <- result.try(collect_definition(graph, concrete))
-                  Ok(
-                    Graph(
-                      ..graph,
-                      visits: dict.insert(graph.visits, identifier, Visited),
-                    ),
-                  )
-                }
-              }
-          }
-        _, _ ->
-          Error(types.InvalidSchema(
-            "Lazy schema must resolve to its declared named container: "
-            <> identifier,
-          ))
-      }
-    }
-    Concrete(identifier, node, children) -> {
-      use graph <- result.try(check_definition(graph, identifier, node))
-      // Check each finite declaration. Only deferred edges expand the graph.
-      collect_definitions(children, graph)
-    }
+    Concrete(identifier, _, _) -> identifier
   }
 }
 
-fn check_finite_definition(
-  graph: Graph,
-  definition: Definition,
-) -> Result(Graph, TreeError) {
-  case definition {
-    Deferred(_, _) -> Ok(graph)
-    Concrete(identifier, node, children) -> {
-      use graph <- result.try(check_definition(graph, identifier, node))
-      list.try_fold(children, graph, check_finite_definition)
-    }
+fn remember_definition(graph: Graph, definition: Definition) -> Graph {
+  let identifier = definition_identifier(definition)
+  let existing = dict.get(graph.declarations, identifier) |> result.unwrap([])
+  case list.contains(existing, definition) {
+    True -> graph
+    False ->
+      Graph(
+        ..graph,
+        declarations: dict.insert(graph.declarations, identifier, [
+          definition,
+          ..existing
+        ]),
+      )
   }
 }
 
@@ -907,6 +1425,93 @@ pub fn stored(compiled: Compiled(a)) -> schema.StoredSchema {
 
 pub fn view(compiled: Compiled(a)) -> schema.ViewSchema {
   compiled.view
+}
+
+@internal
+pub fn context(compiled: Compiled(a)) -> Context {
+  compiled.context
+}
+
+/// Reuse complete declarations only. Other descriptors retain compilation.
+/// Codecs remain owned by their typed descriptor.
+@internal
+pub fn compile_field(
+  context: Context,
+  root: Root(a),
+) -> Result(FieldCodec(a), TreeError) {
+  case
+    root.errors == []
+    && list.all(root.definitions, fn(definition) {
+      // Names select a bucket. Membership checks the complete finite declaration.
+      context.declarations
+      |> dict.get(definition_identifier(definition))
+      |> result.map(list.contains(_, definition))
+      |> result.unwrap(False)
+    })
+  {
+    False -> {
+      use compiled <- result.try(compile(root))
+      Ok(
+        FieldCodec(
+          fn(mode, value) {
+            case mode {
+              Snapshot -> encode(compiled, value)
+              Construction -> encode_new(compiled, value)
+            }
+          },
+          decode(compiled, _),
+        ),
+      )
+    }
+    True ->
+      Ok(
+        FieldCodec(
+          fn(mode, value) {
+            use encoded <- result.try(root.encode(mode, value))
+            use _ <- result.try(schema.validate_field_value(
+              context.stored,
+              root.field,
+              encoded,
+              mode == Construction,
+            ))
+            Ok(encoded)
+          },
+          fn(value) {
+            use _ <- result.try(schema.validate_field_value(
+              context.stored,
+              root.field,
+              value,
+              False,
+            ))
+            root.decode(value)
+          },
+        ),
+      )
+  }
+}
+
+@internal
+pub fn encode_field(
+  codec: FieldCodec(a),
+  value: a,
+) -> Result(Option(TreeValue), TreeError) {
+  codec.encode(Snapshot, value)
+}
+
+@internal
+pub fn encode_field_new(
+  codec: FieldCodec(a),
+  value: a,
+) -> Result(Option(TreeValue), TreeError) {
+  codec.encode(Construction, value)
+}
+
+@internal
+pub fn decode_field(
+  codec: FieldCodec(a),
+  value: Option(TreeValue),
+) -> Result(a, TreeError) {
+  codec.decode(value)
 }
 
 @internal

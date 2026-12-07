@@ -253,28 +253,26 @@ fn nested_array() -> builder.Node(List(Nested)) {
       fn(value) { value },
       builder.required("label", builder.string(), fn(value: String) { value }),
     )
-  builder.array(
-    factory,
-    "Items",
-    builder.union([
-      builder.variant(point, Point, fn(value) {
-        case value {
-          Point(label) -> Some(label)
-          Items(_) | Undeclared -> None
-        }
-      }),
-      builder.variant(
-        builder.lazy(factory, "Items", nested_array),
-        Items,
-        fn(value) {
+  builder.recursive(factory, "Items", fn(self) {
+    builder.template_array(
+      factory,
+      "Items",
+      builder.template_union([
+        builder.template_variant(builder.template(point), Point, fn(value) {
+          case value {
+            Point(label) -> Some(label)
+            Items(_) | Undeclared -> None
+          }
+        }),
+        builder.template_variant(self, Items, fn(value) {
           case value {
             Items(items) -> Some(items)
             Point(_) | Undeclared -> None
           }
-        },
-      ),
-    ]),
-  )
+        }),
+      ]),
+    )
+  })
 }
 
 pub fn tree_api_declared_heterogeneous_arrays_validate_before_submission_test() {

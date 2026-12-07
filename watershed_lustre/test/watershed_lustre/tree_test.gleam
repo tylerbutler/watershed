@@ -84,9 +84,13 @@ pub fn create_dev_rejects_schema_and_defers_dispatch_test() -> Promise(Nil) {
   let sink = transport_js.new_cell([])
   let calls = transport_js.new_cell(0)
   let declaration =
-    builder.lazy(builder.factory("effects"), "Invalid", fn() {
+    builder.recursive(builder.factory("effects"), "Invalid", fn(_) {
       transport_js.set_cell(calls, transport_js.get_cell(calls) + 1)
-      builder.array(builder.factory(""), "Invalid", builder.string())
+      builder.template(builder.array(
+        builder.factory(""),
+        "Invalid",
+        builder.string(),
+      ))
     })
     |> builder.root
   let pending =
@@ -98,7 +102,7 @@ pub fn create_dev_rejects_schema_and_defers_dispatch_test() -> Promise(Nil) {
       [],
       Created,
     )
-  let assert 0 = transport_js.get_cell(calls)
+  let assert 1 = transport_js.get_cell(calls)
   let assert [] = messages(sink)
   run(pending, sink)
   let assert 1 = transport_js.get_cell(calls)

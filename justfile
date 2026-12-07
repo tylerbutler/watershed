@@ -73,6 +73,7 @@ _test-js:
     node smoke/shared_tree_storage.mjs
     node smoke/shared_tree_bootstrap.mjs
     node smoke/shared_tree_creation.mjs
+    node smoke/shared_tree_hot_paths.mjs
     node smoke/runtime_bootstrap.mjs
 
 # The one guarantee no ordinary test can make: that *wrong* code is rejected.

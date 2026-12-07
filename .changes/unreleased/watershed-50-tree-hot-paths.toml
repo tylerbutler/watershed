@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Breaking"
+body = "Replace zero-argument lazy recursive declarations with typed recursive templates. Definition callbacks run once at declaration time; schema validation remains at compilation. Recursive codecs reuse the finite declaration instead of rebuilding it per value. Typed access and narrowing reuse compiled validation context, and operation delivery no longer materializes unrelated SharedTrees."

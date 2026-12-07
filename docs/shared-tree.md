@@ -14,6 +14,11 @@ The [client compatibility matrix](shared-tree-client-compatibility.md)
 compares the full pinned SharedTree API surface with both native targets,
 separating collaboration blockers, local API differences, and missing proof.
 
+Inbound change detection compares only tree channels addressed by the completed
+operation batch. Operations on a map or counter do not materialize unrelated
+trees. Tree channels still advance their sequence positions, and array
+mutations still emit change events when their final values compare equal.
+
 This guide follows a tree through its life. You declare a schema and open a
 typed tree, create the container that holds it, and edit it alone or in
 transactions. Then you undo, branch, and merge; survive reconnects and crashes;

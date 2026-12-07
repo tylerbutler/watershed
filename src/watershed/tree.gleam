@@ -34,6 +34,7 @@ type Encoding {
 
 type Codec(a) {
   Codec(
+    context: builder.Context,
     encode: fn(Encoding, a) -> Result(Option(types.TreeValue), types.TreeError),
     decode: fn(Option(types.TreeValue)) -> Result(a, types.TreeError),
   )
@@ -392,6 +393,7 @@ fn unexpected() -> Result(a, tree_error.Error) {
 
 fn codec(compiled: builder.Compiled(a)) -> Codec(a) {
   Codec(
+    builder.context(compiled),
     fn(mode, value) {
       case mode {
         Snapshot -> builder.encode(compiled, value)
@@ -407,10 +409,14 @@ fn absent() -> types.TreeError {
 }
 
 fn unwrap(optional: Codec(Option(a))) -> Codec(a) {
-  Codec(fn(mode, value) { optional.encode(mode, Some(value)) }, fn(snapshot) {
-    use value <- result.try(optional.decode(snapshot))
-    option.to_result(value, absent())
-  })
+  Codec(
+    optional.context,
+    fn(mode, value) { optional.encode(mode, Some(value)) },
+    fn(snapshot) {
+      use value <- result.try(optional.decode(snapshot))
+      option.to_result(value, absent())
+    },
+  )
 }
 
 fn snapshot(
@@ -567,11 +573,30 @@ pub fn dispose(view: Tree(a)) -> Result(Nil, tree_error.Error) {
 }
 
 fn property_codec(
+  context: builder.Context,
   property: builder.Property(record, a),
 ) -> Result(Codec(a), tree_error.Error) {
   builder.property_root(property)
-  |> builder.compile
-  |> result.map(codec)
+  |> field_codec(context, _)
+}
+
+fn field_codec(
+  context: builder.Context,
+  root: builder.Root(a),
+) -> Result(Codec(a), tree_error.Error) {
+  builder.compile_field(context, root)
+  |> result.map(fn(compiled) {
+    Codec(
+      context,
+      fn(mode, value) {
+        case mode {
+          Snapshot -> builder.encode_field(compiled, value)
+          NewContent -> builder.encode_field_new(compiled, value)
+        }
+      },
+      builder.decode_field(compiled, _),
+    )
+  })
   |> result.map_error(tree_error.InvalidSchema)
 }
 
@@ -594,7 +619,7 @@ pub fn get(
   reference: Ref(record),
   property: builder.Property(record, a),
 ) -> Result(a, tree_error.Error) {
-  use codec <- result.try(property_codec(property))
+  use codec <- result.try(property_codec(reference.codec.context, property))
   snapshot(
     reference.backend,
     protocol.PropertyRead(reference.anchor, proof(property)),
@@ -624,7 +649,7 @@ fn set_property(
   value: a,
   mode: Encoding,
 ) -> Result(Nil, tree_error.Error) {
-  use codec <- result.try(property_codec(property))
+  use codec <- result.try(property_codec(reference.codec.context, property))
   use value <- result.try(
     codec.encode(mode, value) |> result.map_error(tree_error.InvalidValue),
   )
@@ -642,7 +667,7 @@ pub fn child(
     proof(property).definition.cardinality,
     schema.Required,
   ))
-  use codec <- result.try(property_codec(property))
+  use codec <- result.try(property_codec(reference.codec.context, property))
   use child <- result.try(acquire(
     reference.backend,
     protocol.ChildAcquire(reference.anchor, proof(property)),
@@ -660,7 +685,7 @@ pub fn optional_child(
     proof(property).definition.cardinality,
     schema.Optional,
   ))
-  use codec <- result.try(property_codec(property))
+  use codec <- result.try(property_codec(reference.codec.context, property))
   acquire(
     reference.backend,
     protocol.ChildAcquire(reference.anchor, proof(property)),
@@ -673,20 +698,21 @@ pub fn narrow(
   reference: Ref(sum),
   node: builder.Node(a),
 ) -> Result(Option(Ref(a)), tree_error.Error) {
-  use compiled <- result.try(
-    builder.compile(builder.root(node))
-    |> result.map_error(tree_error.InvalidSchema),
-  )
+  use codec <- result.try(field_codec(
+    reference.codec.context,
+    builder.root(node),
+  ))
   acquire(
     reference.backend,
     protocol.Narrow(reference.anchor, builder.allowed_types(node)),
-    codec(compiled),
+    codec,
     protocol.anchor_view(reference.anchor),
   )
 }
 
 fn array_codec(reference: Ref(List(a))) -> Codec(a) {
   Codec(
+    reference.codec.context,
     fn(mode, value) {
       use encoded <- result.try(reference.codec.encode(mode, [value]))
       case encoded {
@@ -837,6 +863,7 @@ pub fn array_move_before(
 
 fn map_codec(reference: Ref(Dict(String, a))) -> Codec(a) {
   Codec(
+    reference.codec.context,
     fn(mode, value) {
       use encoded <- result.try(reference.codec.encode(
         mode,
