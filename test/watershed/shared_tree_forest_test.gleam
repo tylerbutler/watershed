@@ -44,6 +44,60 @@ fn stored_schema() -> schema.StoredSchema {
   stored
 }
 
+fn walk_schema() -> schema.StoredSchema {
+  let assert Ok(stored) =
+    schema.stored_from_string(
+      "{\"version\":2,\"nodes\":{\"com.fluidframework.leaf.string\":{\"kind\":{\"leaf\":1}},\"Branch\":{\"kind\":{\"object\":{\"next\":{\"kind\":\"Optional\",\"types\":[\"Branch\",\"Items\",\"Entries\",\"com.fluidframework.leaf.string\"]}}}},\"Items\":{\"kind\":{\"object\":{\"\":{\"kind\":\"Sequence\",\"types\":[\"Branch\",\"Items\",\"Entries\",\"com.fluidframework.leaf.string\"]}}}},\"Entries\":{\"kind\":{\"map\":{\"kind\":\"Optional\",\"types\":[\"Branch\",\"Items\",\"Entries\",\"com.fluidframework.leaf.string\"]}}}},\"root\":{\"kind\":\"Value\",\"types\":[\"Branch\",\"Items\",\"Entries\",\"com.fluidframework.leaf.string\"]}}",
+    )
+  stored
+}
+
+pub fn algorithm_hotpaths_forest_deep_allocation_and_materialization_test() -> Nil {
+  let value =
+    list.repeat(Nil, 12_000)
+    |> list.index_fold(types.StringValue("bottom"), fn(child, _, level) {
+      case { level + 1 } % 3 {
+        0 -> types.ObjectValue("Branch", [#("next", child)])
+        1 -> types.ArrayValue("Items", [child])
+        _ -> types.MapValue("Entries", [#("entry", child)])
+      }
+    })
+  let assert Ok(state) = forest.new(view_a(), walk_schema(), Some(value))
+  let assert Ok(Some(actual)) = forest.visible_root(state)
+  walk_depth(actual, 0) |> expect.to_equal(12_000)
+  let assert Ok(data) = forest.export_data(state)
+  let assert Some(exported) = data.root
+  walk_depth(exported, 0) |> expect.to_equal(12_000)
+}
+
+fn walk_depth(value: types.TreeValue, depth: Int) -> Int {
+  case value {
+    types.ObjectValue("Branch", [#("next", child)])
+    | types.MapValue("Entries", [#("entry", child)])
+    | types.ArrayValue("Items", [child]) -> walk_depth(child, depth + 1)
+    types.StringValue("bottom") -> depth
+    _ -> panic as "unexpected deep tree content"
+  }
+}
+
+pub fn algorithm_hotpaths_forest_wide_allocation_and_materialization_test() -> Nil {
+  let elements =
+    list.repeat(Nil, 12_000)
+    |> list.index_map(fn(_, index) { types.StringValue(int.to_string(index)) })
+  let assert Ok(state) =
+    forest.new(
+      view_a(),
+      walk_schema(),
+      Some(types.ArrayValue("Items", elements)),
+    )
+  let assert Ok(Some(types.ArrayValue("Items", actual))) =
+    forest.visible_root(state)
+  list.length(actual) |> expect.to_equal(12_000)
+  list.index_fold(actual, Nil, fn(_, value, index) {
+    value |> expect.to_equal(types.StringValue(int.to_string(index)))
+  })
+}
+
 pub fn shared_tree_forest_schema_replacement_preserves_identity_test() -> Nil {
   let assert Ok(fixture) = fixtures.load("schema-evolution-history")
   let assert Ok(#(initial, upgraded, root)) =
@@ -254,6 +308,58 @@ fn apply(state: forest.Forest, data: forest.DeltaData) -> forest.Forest {
   let assert Ok(delta) = forest.delta(data)
   let assert Ok(state) = forest.apply_delta(state, delta)
   state
+}
+
+pub fn algorithm_hotpaths_forest_preserves_preorder_identity_test() -> Nil {
+  let assert Ok(initial) =
+    forest.new(
+      view_a(),
+      walk_schema(),
+      Some(
+        types.ArrayValue("Items", [
+          types.ObjectValue("Branch", [#("next", types.StringValue("first"))]),
+          types.MapValue("Entries", [#("z", types.StringValue("second"))]),
+          types.StringValue("third"),
+        ]),
+      ),
+    )
+  let assert Ok(flat) =
+    forest.new(
+      view_a(),
+      walk_schema(),
+      Some(types.ArrayValue("Items", list.repeat(types.StringValue("flat"), 5))),
+    )
+  let assert Ok(flat_root) = forest.locate(flat, [])
+  let assert Ok([first, _, second, _, third]) =
+    forest.array_references(flat, flat_root)
+  let assert Ok(root) = forest.locate(initial, [])
+  forest.array_references(initial, root)
+  |> expect.to_equal(Ok([first, second, third]))
+}
+
+pub fn algorithm_hotpaths_forest_preserves_nested_schema_error_order_test() -> Nil {
+  let invalid = types.ObjectValue("Branch", [#("next", types.NumberValue(1.0))])
+  let duplicate =
+    types.ObjectValue("Branch", [
+      #("next", types.StringValue("first")),
+      #("next", types.StringValue("second")),
+    ])
+  [
+    #(types.ArrayValue("Items", [invalid, duplicate]), ["0", "next"]),
+    #(types.MapValue("Entries", [#("z", invalid), #("a", duplicate)]), [
+      "z",
+      "next",
+    ]),
+  ]
+  |> list.each(fn(entry) {
+    forest.new(view_a(), walk_schema(), Some(entry.0))
+    |> expect.to_equal(
+      Error(types.InvalidEdit(
+        entry.1,
+        "node type is not allowed: com.fluidframework.leaf.number",
+      )),
+    )
+  })
 }
 
 pub fn shared_tree_forest_self_rename_does_not_conflict_with_transfer_test() -> Nil {
