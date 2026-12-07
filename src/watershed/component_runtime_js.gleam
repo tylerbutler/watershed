@@ -898,7 +898,6 @@ fn finish_reopen(
   )
   use <- own_lifecycle(runtime)
   let state = get_state(runtime)
-  use <- bool.guard(state.stopped, Nil)
   case state.stopped || generation != state.workspace_generation, opened {
     True, _ -> Nil
     False, Error(reason) -> {
@@ -1556,10 +1555,8 @@ fn cancel_work(
 ) -> Nil {
   let stopped = get_state(runtime).stopped
   let errors = cleanup()
-  case stopped {
-    True -> Nil
-    False -> report_cleanup_errors(runtime, errors)
-  }
+  use <- bool.guard(stopped, Nil)
+  report_cleanup_errors(runtime, errors)
 }
 
 @target(javascript)
