@@ -84,6 +84,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/set.{type Set}
 
 @target(javascript)
+import watershed/callback_js
+@target(javascript)
 import watershed/crdt_signaling
 @target(javascript)
 import watershed/p2p_transport_js.{
@@ -135,6 +137,10 @@ fn native_publish(pool: Pool, plaintext: String) -> Nil
 @target(javascript)
 @external(javascript, "./nostr_signaling_ffi.mjs", "closePool")
 fn native_close(pool: Pool) -> Nil
+
+@target(javascript)
+@external(javascript, "./nostr_signaling_ffi.mjs", "retirePool")
+fn native_retire(pool: Pool) -> Nil
 
 @target(javascript)
 /// The gossip vocabulary. `Forward` uses the payload codec of
@@ -224,7 +230,11 @@ pub fn nostr_signaling_with_timing(
         Error(detail) -> Error(detail)
         Ok(pool) -> {
           let state = transport_js.get_cell(cell)
-          transport_js.set_cell(cell, State(..state, pool: Some(pool)))
+          case state.closed || state.failed {
+            True -> native_retire(pool)
+            False ->
+              transport_js.set_cell(cell, State(..state, pool: Some(pool)))
+          }
           transport_js.set_cell(current, Some(cell))
           write(cell, Hello(from: peer))
           arm_backstop(cell, roster_timeout_milliseconds, on_signal, on_failure)
@@ -386,11 +396,31 @@ fn fail(
       disarm(state.backstop)
       transport_js.set_cell(
         cell,
-        State(..state, window: None, backstop: None, failed: True),
+        State(
+          ..state,
+          pool: None,
+          window: None,
+          backstop: None,
+          failed: True,
+          closed: True,
+        ),
       )
-      on_signal(Failed(detail))
-      on_failure(detail)
+      case state.pool {
+        Some(pool) -> native_retire(pool)
+        None -> Nil
+      }
+      report_failure_callback(fn() { on_signal(Failed(detail)) })
+      report_failure_callback(fn() { on_failure(detail) })
     }
+  }
+}
+
+@target(javascript)
+fn report_failure_callback(callback: fn() -> Nil) -> Nil {
+  case callback_js.capture(callback) {
+    Ok(Nil) -> Nil
+    Error(reason) ->
+      callback_js.report("nostr signaling failure observer: " <> reason)
   }
 }
 

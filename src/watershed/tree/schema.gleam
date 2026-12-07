@@ -48,6 +48,11 @@ pub type NodeSchema {
   Array(elements: FieldSchema)
 }
 
+type ValidationStep {
+  ValidateContent(field: FieldSchema, value: Option(TreeValue), path: FieldPath)
+  ValidateNode(node: NodeSchema, value: TreeValue, path: FieldPath)
+}
+
 type FieldKind {
   ForbiddenKind
   OptionalKind
@@ -360,51 +365,11 @@ fn validate_content(
   path: FieldPath,
   allow_missing_identifier: Bool,
 ) -> Result(Nil, TreeError) {
-  case value, field.cardinality {
-    None, Optional -> Ok(Nil)
-    None, Required -> Error(InvalidEdit(path, "required field is absent"))
-    None, Sequence -> Ok(Nil)
-    None, Identifier if allow_missing_identifier -> Ok(Nil)
-    None, Identifier -> Error(InvalidEdit(path, "identifier field is absent"))
-    Some(StringValue(_) as value), Identifier ->
-      validate_allowed_node(
-        repository,
-        field,
-        value,
-        path,
-        allow_missing_identifier,
-      )
-    Some(_), Identifier ->
-      Error(InvalidEdit(path, "identifier field must contain a string"))
-    Some(value), _ ->
-      validate_allowed_node(
-        repository,
-        field,
-        value,
-        path,
-        allow_missing_identifier,
-      )
-  }
-}
-
-fn validate_allowed_node(
-  repository: Repository,
-  field: FieldSchema,
-  value: TreeValue,
-  path: FieldPath,
-  allow_missing_identifier: Bool,
-) -> Result(Nil, TreeError) {
-  let identifier = value_identifier(value)
-  case list.contains(field.allowed_types, identifier) {
-    False ->
-      Error(InvalidEdit(path, "node type is not allowed: " <> identifier))
-    True ->
-      case dict.get(repository.nodes, identifier) {
-        Error(Nil) -> Error(InvalidEdit(path, "unknown schema: " <> identifier))
-        Ok(node) ->
-          validate_node(repository, node, value, path, allow_missing_identifier)
-      }
-  }
+  validate_loop(
+    repository,
+    [ValidateContent(field, value, list.reverse(path))],
+    allow_missing_identifier,
+  )
 }
 
 fn validate_node(
@@ -414,91 +379,168 @@ fn validate_node(
   path: FieldPath,
   allow_missing_identifier: Bool,
 ) -> Result(Nil, TreeError) {
-  case node, value {
-    Leaf(StringLeaf), StringValue(_)
-    | Leaf(BooleanLeaf), BooleanValue(_)
-    | Leaf(HandleLeaf), HandleValue(_)
-    | Leaf(NullLeaf), NullValue
-    -> Ok(Nil)
-    Leaf(NumberLeaf), NumberValue(number) ->
-      case
-        number >=. -1.7976931348623157e308 && number <=. 1.7976931348623157e308
-      {
-        True -> Ok(Nil)
-        False -> Error(InvalidEdit(path, "number must be finite"))
+  validate_loop(
+    repository,
+    [ValidateNode(node, value, list.reverse(path))],
+    allow_missing_identifier,
+  )
+}
+
+fn validate_loop(
+  repository: Repository,
+  pending: List(ValidationStep),
+  allow_missing_identifier: Bool,
+) -> Result(Nil, TreeError) {
+  // Paths share reversed prefixes. Convert them only when reporting an error.
+  case pending {
+    [] -> Ok(Nil)
+    [step, ..rest] ->
+      case validate_step(repository, step, rest, allow_missing_identifier) {
+        Error(error) -> Error(error)
+        Ok(pending) ->
+          validate_loop(repository, pending, allow_missing_identifier)
       }
-    Object(definitions), ObjectValue(_, fields) -> {
-      use _ <- result.try(
-        list.try_fold(fields, set.new(), fn(keys, entry) {
-          case set.contains(keys, entry.0) {
-            True ->
+  }
+}
+
+fn validate_step(
+  repository: Repository,
+  step: ValidationStep,
+  rest: List(ValidationStep),
+  allow_missing_identifier: Bool,
+) -> Result(List(ValidationStep), TreeError) {
+  case step {
+    ValidateContent(field, value, path) ->
+      case value, field.cardinality {
+        None, Optional | None, Sequence -> Ok(rest)
+        None, Identifier if allow_missing_identifier -> Ok(rest)
+        None, Required ->
+          Error(InvalidEdit(list.reverse(path), "required field is absent"))
+        None, Identifier ->
+          Error(InvalidEdit(list.reverse(path), "identifier field is absent"))
+        Some(value), cardinality -> {
+          use _ <- result.try(case cardinality, value {
+            Identifier, StringValue(_) -> Ok(Nil)
+            Identifier, _ ->
               Error(InvalidEdit(
-                list.append(path, [entry.0]),
-                "duplicate object field",
+                list.reverse(path),
+                "identifier field must contain a string",
               ))
-            False -> Ok(set.insert(keys, entry.0))
+            _, _ -> Ok(Nil)
+          })
+          let identifier = value_identifier(value)
+          use _ <- result.try(
+            case list.contains(field.allowed_types, identifier) {
+              False ->
+                Error(InvalidEdit(
+                  list.reverse(path),
+                  "node type is not allowed: " <> identifier,
+                ))
+              True -> Ok(Nil)
+            },
+          )
+          use node <- result.try(
+            dict.get(repository.nodes, identifier)
+            |> result.map_error(fn(_) {
+              InvalidEdit(list.reverse(path), "unknown schema: " <> identifier)
+            }),
+          )
+          Ok([ValidateNode(node, value, path), ..rest])
+        }
+      }
+    ValidateNode(node, value, path) ->
+      case node, value {
+        Leaf(StringLeaf), StringValue(_)
+        | Leaf(BooleanLeaf), BooleanValue(_)
+        | Leaf(HandleLeaf), HandleValue(_)
+        | Leaf(NullLeaf), NullValue
+        -> Ok(rest)
+        Leaf(NumberLeaf), NumberValue(number) ->
+          case
+            number >=. -1.7976931348623157e308
+            && number <=. 1.7976931348623157e308
+          {
+            True -> Ok(rest)
+            False ->
+              Error(InvalidEdit(list.reverse(path), "number must be finite"))
           }
-        }),
-      )
-      use _ <- result.try(
-        list.try_each(fields, fn(entry) {
-          case list.key_find(definitions, entry.0) {
-            Ok(_) -> Ok(Nil)
-            Error(Nil) ->
-              Error(InvalidEdit(
-                list.append(path, [entry.0]),
-                "unknown object field",
-              ))
-          }
-        }),
-      )
-      list.try_each(definitions, fn(entry) {
-        let child = list.key_find(fields, entry.0) |> option.from_result
-        validate_content(
-          repository,
-          entry.1,
-          child,
-          list.append(path, [entry.0]),
-          allow_missing_identifier,
-        )
-      })
-    }
-    Map(definition), MapValue(_, entries) -> {
-      use _ <- result.try(
-        list.try_fold(entries, set.new(), fn(keys, entry) {
-          case set.contains(keys, entry.0) {
-            True ->
-              Error(InvalidEdit(
-                list.append(path, [entry.0]),
-                "duplicate map key",
-              ))
-            False -> Ok(set.insert(keys, entry.0))
-          }
-        }),
-      )
-      list.try_each(entries, fn(entry) {
-        validate_content(
-          repository,
-          definition,
-          Some(entry.1),
-          list.append(path, [entry.0]),
-          allow_missing_identifier,
-        )
-      })
-    }
-    Array(definition), ArrayValue(_, elements) ->
-      elements
-      |> list.index_map(fn(value, index) { #(index, value) })
-      |> list.try_each(fn(entry) {
-        validate_content(
-          repository,
-          definition,
-          Some(entry.1),
-          list.append(path, [int.to_string(entry.0)]),
-          allow_missing_identifier,
-        )
-      })
-    _, _ -> Error(InvalidEdit(path, "value does not match its node schema"))
+        Object(definitions), ObjectValue(_, fields) -> {
+          use _ <- result.try(
+            list.try_fold(fields, set.new(), fn(keys, entry) {
+              case set.contains(keys, entry.0) {
+                True ->
+                  Error(InvalidEdit(
+                    list.reverse([entry.0, ..path]),
+                    "duplicate object field",
+                  ))
+                False -> Ok(set.insert(keys, entry.0))
+              }
+            }),
+          )
+          use _ <- result.try(
+            list.try_each(fields, fn(entry) {
+              case list.key_find(definitions, entry.0) {
+                Ok(_) -> Ok(Nil)
+                Error(Nil) ->
+                  Error(InvalidEdit(
+                    list.reverse([entry.0, ..path]),
+                    "unknown object field",
+                  ))
+              }
+            }),
+          )
+          let pending =
+            definitions
+            |> list.reverse
+            |> list.fold(rest, fn(acc, entry) {
+              let child = list.key_find(fields, entry.0) |> option.from_result
+              [ValidateContent(entry.1, child, [entry.0, ..path]), ..acc]
+            })
+          Ok(pending)
+        }
+        Map(definition), MapValue(_, entries) -> {
+          use _ <- result.try(
+            list.try_fold(entries, set.new(), fn(keys, entry) {
+              case set.contains(keys, entry.0) {
+                True ->
+                  Error(InvalidEdit(
+                    list.reverse([entry.0, ..path]),
+                    "duplicate map key",
+                  ))
+                False -> Ok(set.insert(keys, entry.0))
+              }
+            }),
+          )
+          let pending =
+            entries
+            |> list.reverse
+            |> list.fold(rest, fn(acc, entry) {
+              [
+                ValidateContent(definition, Some(entry.1), [entry.0, ..path]),
+                ..acc
+              ]
+            })
+          Ok(pending)
+        }
+        Array(definition), ArrayValue(_, elements) -> {
+          let pending =
+            elements
+            |> list.index_map(fn(value, index) {
+              ValidateContent(definition, Some(value), [
+                int.to_string(index),
+                ..path
+              ])
+            })
+            |> list.reverse
+            |> list.fold(rest, fn(acc, step) { [step, ..acc] })
+          Ok(pending)
+        }
+        _, _ ->
+          Error(InvalidEdit(
+            list.reverse(path),
+            "value does not match its node schema",
+          ))
+      }
   }
 }
 

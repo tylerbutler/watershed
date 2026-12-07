@@ -7,8 +7,12 @@ import gleam/javascript/promise.{type Promise}
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+@target(erlang)
+import gleam/string
 import signet/types as token
 import spillway/message
+@target(erlang)
+import spillway/nack
 import spillway/types
 import test_support/expect
 @target(javascript)
@@ -16,12 +20,15 @@ import watershed
 import watershed/channel
 @target(javascript)
 import watershed/fifo_work_queue_kernel
+@target(erlang)
+import watershed/fluid_ids
 @target(javascript)
 import watershed/handle
 import watershed/json_ot
 import watershed/json_ot_kernel
-@target(javascript)
 import watershed/map_kernel
+@target(erlang)
+import watershed/recovery
 import watershed/rich_text_ot
 import watershed/rich_text_ot/attribute_map
 import watershed/rich_text_ot_kernel
@@ -29,14 +36,28 @@ import watershed/rich_text_ot_kernel
 import watershed/runtime
 @target(erlang)
 import watershed/runtime_beam
+@target(erlang)
+import watershed/runtime_core
 import watershed/sluice/frame
 @target(javascript)
 import watershed/sluice_js
+@target(erlang)
+import watershed/summary_policy
 @target(javascript)
 import watershed/transport_js
+@target(erlang)
+import watershed/tree/identifier_fixture
+@target(erlang)
+import watershed/tree/runtime_fixture
+@target(erlang)
+import watershed/tree/types as tree_types
 import watershed/wire
 import watershed/wire/fluid_container
+@target(erlang)
+import watershed/wire/fluid_document
 import watershed/wire/op
+@target(erlang)
+import watershed/wire/socket
 
 fn issue30_initial_snapshot(rich: Bool) -> channel.Snapshot {
   case rich {
@@ -1015,6 +1036,26 @@ pub fn throwing_ready_presence_and_ripple_observers_do_not_stop_the_session_test
 }
 
 @target(javascript)
+pub fn early_transport_close_completes_readiness_once_test() -> Nil {
+  let outcomes = transport_js.new_cell([])
+  let #(owner, callbacks, _) =
+    manual_runtime(fn(outcome) {
+      transport_js.set_cell(outcomes, [
+        outcome,
+        ..transport_js.get_cell(outcomes)
+      ])
+    })
+  callbacks.on_close()
+  runtime.diagnostics(owner).phase
+  |> expect.to_equal("failed: transport closed before initial readiness")
+  callbacks.on_close()
+  callbacks.on_join()
+  transport_js.get_cell(outcomes) |> list.length |> expect.to_equal(1)
+  let assert [Error(_)] = transport_js.get_cell(outcomes)
+  runtime.close(owner)
+}
+
+@target(javascript)
 pub fn throwing_pact_observer_cannot_skip_outbound_signoffs_test() -> Nil {
   use count, _ <- with_reporter(False)
   let sluice = sluice_js.start(tenant: "default", document: "throw-pact")
@@ -1233,6 +1274,8 @@ pub type SummaryFixture {
     edit: fn() -> Nil,
     submissions: fn() -> List(String),
     flush: fn() -> Nil,
+    advance: fn(Int) -> Nil,
+    since_summary: fn() -> Int,
     next_sequence: fn() -> Option(Int),
     close: fn() -> Nil,
   )
@@ -1250,6 +1293,7 @@ fn summary_fixture_with_clock(hold_flush: Bool) -> SummaryFixture {
   let submissions = transport_js.new_cell([])
   let scheduled = transport_js.new_cell([])
   let edit_number = transport_js.new_cell(0)
+  let clock = sluice_js.start(tenant: "default", document: "summary-clock")
   let owner =
     runtime.start_with_transport(
       http_base_url: "https://summary.invalid",
@@ -1285,18 +1329,23 @@ fn summary_fixture_with_clock(hold_flush: Bool) -> SummaryFixture {
       on_ready: fn(outcome) { outcome |> expect.to_be_ok },
     )
   case hold_flush {
-    False -> Nil
+    False -> runtime.set_scheduler(owner, sluice_js.scheduler(clock))
     True ->
       runtime.set_scheduler(
         owner,
         transport_js.Scheduler(
           now_milliseconds: fn() { 0 },
-          schedule: fn(action, _) {
-            transport_js.set_cell(
-              scheduled,
-              list.append(transport_js.get_cell(scheduled), [action]),
-            )
-            fn() { Nil }
+          schedule: fn(action, delay) {
+            case delay > 0 {
+              True -> sluice_js.scheduler(clock).schedule(action, delay)
+              False -> {
+                transport_js.set_cell(
+                  scheduled,
+                  list.append(transport_js.get_cell(scheduled), [action]),
+                )
+                fn() { Nil }
+              }
+            }
           },
         ),
       )
@@ -1358,6 +1407,8 @@ fn summary_fixture_with_clock(hold_flush: Bool) -> SummaryFixture {
     next_sequence: fn() {
       runtime.diagnostics(owner).next_client_sequence_number
     },
+    advance: fn(ms) { sluice_js.advance(clock, ms) },
+    since_summary: fn() { runtime.diagnostics(owner).operations_since_summary },
     close: fn() { runtime.close(owner) },
   )
 }
@@ -1410,6 +1461,11 @@ fn with_summary_storage(work: fn(Int) -> Nil) -> Nil
 
 @target(erlang)
 fn summary_actor(port: Int) {
+  summary_actor_with_push(port, False)
+}
+
+@target(erlang)
+fn summary_actor_with_push(port: Int, fail_push: Bool) {
   let callbacks = process.new_subject()
   let submissions = process.new_subject()
   let assert Ok(owner) =
@@ -1429,7 +1485,10 @@ fn summary_actor(port: Int) {
           "submitOp" -> process.send(submissions, payload)
           _ -> Nil
         }
-        Ok(Nil)
+        case event == "submitOp" && fail_push {
+          True -> Error("fixture push failure")
+          False -> Ok(Nil)
+        }
       },
       close: fn() { Nil },
       drop: fn() { Nil },
@@ -1438,6 +1497,826 @@ fn summary_actor(port: Int) {
   handlers.on_event("connect_document_success", summary_connected("local", 0))
   runtime_beam.await_ready(owner) |> expect.to_equal(Ok(Nil))
   #(owner, handlers, callbacks, submissions)
+}
+
+@target(erlang)
+fn issue29_map_read(owner: process.Subject(runtime_beam.Msg), root: String) {
+  process.call(owner, waiting: 300, sending: runtime_beam.GetValue(
+    root,
+    "kept",
+    _,
+  ))
+}
+
+@target(erlang)
+fn issue29_persisted_actor(fail_push: Bool) {
+  let session =
+    fluid_ids.session_id("30000000-0000-4000-8000-000000000003")
+    |> expect.to_be_ok()
+  let view =
+    fluid_ids.stable_id("80000000-0000-4000-8000-000000000008")
+    |> expect.to_be_ok()
+  let summary =
+    fluid_document.initial_tree(
+      identifier_fixture.full_stored(),
+      Some(
+        identifier_fixture.full_root(
+          identifier_fixture.point("child", "child"),
+          [],
+          [],
+          [],
+        ),
+      ),
+      session,
+      view,
+    )
+    |> expect.to_be_ok()
+  let assert runtime_core.Complete(core) =
+    runtime_core.bootstrap_document(
+      runtime_fixture.connected("local", [], 0),
+      summary,
+    )
+    |> expect.to_be_ok()
+  let joining =
+    frame.Sequenced(
+      ..summary_proposal(None, 1),
+      client_sequence_number: -1,
+      operation_type: "join",
+      contents: json.null(),
+      data: Some(frame.system_join_data("local")),
+    )
+  let envelope =
+    json.parse(
+      json.to_string(frame.encode_operation_event([joining])),
+      socket.operation_envelopes_decoder(),
+    )
+    |> expect.to_be_ok()
+  let assert [joining] = envelope.ops
+  let #(core, _) =
+    runtime_core.handle_envelope(core, joining) |> expect.to_be_ok()
+  let checkpoint =
+    recovery.capture(core, "default", "summary") |> expect.to_be_ok()
+  let connections = process.new_subject()
+  let submissions = process.new_subject()
+  let owner =
+    runtime_beam.start_with_transport_and_checkpoint(
+      host: "unused.invalid",
+      port: 0,
+      connect_message: summary_connect_message(),
+      transport: runtime_beam.Transport(connect: fn(callbacks) {
+        process.send(connections, callbacks)
+      }),
+      checkpoint: checkpoint,
+    )
+    |> expect.to_be_ok()
+  let callbacks = process.receive(connections, 1000) |> expect.to_be_ok()
+  callbacks.on_ready(
+    runtime_beam.TransportHandle(
+      push: fn(event, payload) {
+        case event {
+          "submitOp" -> process.send(submissions, payload)
+          _ -> Nil
+        }
+        case event == "submitOp" && fail_push {
+          True -> Error("fixture push failure")
+          False -> Ok(Nil)
+        }
+      },
+      close: fn() { Nil },
+      drop: fn() { Nil },
+    ),
+  )
+  callbacks.on_event("connect_document_success", summary_connected("new", 1))
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([
+      frame.Sequenced(
+        ..summary_proposal(None, 2),
+        client_sequence_number: -1,
+        operation_type: "leave",
+        contents: json.null(),
+        data: Some(frame.system_leave_data("local")),
+      ),
+      frame.Sequenced(
+        ..summary_proposal(None, 3),
+        client_sequence_number: -1,
+        operation_type: "join",
+        contents: json.null(),
+        data: Some(frame.system_join_data("new")),
+      ),
+    ]),
+  )
+  runtime_beam.await_ready(owner) |> expect.to_equal(Ok(Nil))
+  runtime_beam.pending_checkpoint(owner) |> expect.to_be_ok()
+  #(owner, callbacks, connections, submissions)
+}
+
+@target(erlang)
+pub fn issue29_fatal_nack_preserves_readable_pending_checkpoint_test() {
+  let #(owner, callbacks, _, submissions) = issue29_persisted_actor(False)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Ok(Nil))
+  let checkpoint = runtime_beam.pending_checkpoint(owner)
+  checkpoint
+  |> expect.to_equal(Error("invalid checkpoint submission metadata"))
+  process.receive(submissions, 1000) |> expect.to_be_ok()
+  callbacks.on_event("nack", issue29_fatal_nack())
+  issue29_map_read(owner, root) |> expect.to_equal(Ok(json.int(7)))
+  runtime_beam.pending_checkpoint(owner) |> expect.to_equal(checkpoint)
+  let observation = runtime_beam.connection_observation(owner)
+  observation.phase |> expect.to_equal("suspended")
+  observation.error |> expect.to_be_some()
+  runtime_beam.set_checked(owner, root, "unsafe", json.int(8))
+  |> expect.to_be_error()
+  process.receive(submissions, 0) |> expect.to_be_error()
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+fn issue29_fatal_nack() {
+  let payload =
+    json.object([
+      #(
+        "nacks",
+        json.array(
+          [
+            json.object([
+              #("sequenceNumber", json.int(0)),
+              #(
+                "content",
+                json.object([
+                  #("code", json.int(403)),
+                  #(
+                    "type",
+                    json.string(nack.nack_error_type_to_string(
+                      nack.InvalidScopeError,
+                    )),
+                  ),
+                  #("message", json.string("scope refused")),
+                ]),
+              ),
+            ]),
+          ],
+          fn(value) { value },
+        ),
+      ),
+    ])
+  let decoded =
+    json.parse(json.to_string(payload), socket.nacks_decoder())
+    |> expect.to_be_ok()
+  let assert [item] = decoded
+  item.content.error_type |> expect.to_equal(nack.InvalidScopeError)
+  payload
+}
+
+@target(erlang)
+pub fn issue29_malformed_frame_preserves_readable_pending_checkpoint_test() {
+  let #(owner, callbacks, _, _) = issue29_persisted_actor(False)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Ok(Nil))
+  let checkpoint = runtime_beam.pending_checkpoint(owner)
+  checkpoint
+  |> expect.to_equal(Error("invalid checkpoint submission metadata"))
+  callbacks.on_event("op", json.object([]))
+  issue29_map_read(owner, root) |> expect.to_equal(Ok(json.int(7)))
+  runtime_beam.pending_checkpoint(owner) |> expect.to_equal(checkpoint)
+  runtime_beam.connection_observation(owner).phase
+  |> expect.to_equal("suspended")
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+pub fn issue29_ordinary_push_failure_preserves_accepted_edit_test() {
+  let #(owner, _, _, submissions) = issue29_persisted_actor(True)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Error("fixture push failure"))
+  issue29_map_read(owner, root) |> expect.to_equal(Ok(json.int(7)))
+  runtime_beam.pending_checkpoint(owner) |> expect.to_be_error()
+  runtime_beam.pending_summary_evidence(owner) |> expect.to_be_ok()
+  runtime_beam.connection_observation(owner).phase
+  |> expect.to_equal("suspended")
+  process.receive(submissions, 1000) |> expect.to_be_ok()
+  runtime_beam.set_checked(owner, root, "unsafe", json.int(8))
+  |> expect.to_be_error()
+  process.receive(submissions, 0) |> expect.to_be_error()
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+fn issue29_tree_checkpoint_failure(event: String, payload: json.Json) {
+  let #(owner, callbacks, _, _) = issue29_persisted_actor(False)
+  runtime_beam.tree_edit_view(
+    owner,
+    "A/_C",
+    identifier_fixture.full_view(),
+    tree_types.SetField(["child", "label"], tree_types.StringValue("kept")),
+  )
+  |> expect.to_equal(Ok(Nil))
+  let checkpoint = runtime_beam.pending_checkpoint(owner) |> expect.to_be_ok()
+  let summary =
+    runtime_beam.pending_summary_evidence(owner) |> expect.to_be_ok()
+  callbacks.on_event(event, payload)
+  runtime_beam.tree_read(owner, "A/_C", ["child", "label"])
+  |> expect.to_equal(Ok(Some(tree_types.StringValue("kept"))))
+  runtime_beam.pending_checkpoint(owner) |> expect.to_equal(Ok(checkpoint))
+  runtime_beam.pending_summary_evidence(owner) |> expect.to_equal(Ok(summary))
+  runtime_beam.connection_observation(owner).pending_tree_count
+  |> expect.to_equal(1)
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+pub fn issue29_fatal_nack_preserves_pending_tree_checkpoint_test() {
+  issue29_tree_checkpoint_failure("nack", issue29_fatal_nack())
+}
+
+@target(erlang)
+pub fn issue29_malformed_frame_preserves_pending_tree_checkpoint_test() {
+  issue29_tree_checkpoint_failure("op", json.object([]))
+}
+
+@target(erlang)
+pub fn issue29_malformed_nack_preserves_pending_tree_checkpoint_test() {
+  issue29_tree_checkpoint_failure("nack", json.object([]))
+}
+
+@target(erlang)
+pub fn issue29_malformed_connect_success_preserves_pending_tree_checkpoint_test() {
+  issue29_tree_checkpoint_failure("connect_document_success", json.object([]))
+}
+
+@target(erlang)
+pub fn issue29_malformed_connect_error_preserves_pending_tree_checkpoint_test() {
+  issue29_tree_checkpoint_failure("connect_document_error", json.object([]))
+}
+
+@target(erlang)
+pub fn issue29_ordinary_callback_can_read_and_write_synchronously_test() {
+  let #(owner, _, _, _) = summary_actor(0)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  let received = process.new_subject()
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(event) {
+      case event {
+        channel.MapEvent(map_kernel.ValueChanged("kept", _, _, _)) -> {
+          let read = issue29_map_read(owner, root)
+          let write =
+            runtime_beam.set_checked(owner, root, "from-callback", json.int(9))
+          process.send(received, #(read, write))
+        }
+        _ -> Nil
+      }
+    }),
+  )
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Ok(Nil))
+  process.receive(received, 1000)
+  |> expect.to_equal(Ok(#(Ok(json.int(7)), Ok(Nil))))
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+pub fn issue29_throwing_callback_does_not_stop_other_delivery_test() {
+  let #(owner, _, _, _) = summary_actor(0)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  let received = process.new_subject()
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(event) { process.send(received, event) }),
+  )
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(_) { panic as "fixture callback failure" }),
+  )
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Ok(Nil))
+  process.receive(received, 1000)
+  |> expect.to_equal(
+    Ok(
+      channel.MapEvent(map_kernel.ValueChanged(
+        "kept",
+        None,
+        Some(json.int(7)),
+        True,
+      )),
+    ),
+  )
+  issue29_map_read(owner, root) |> expect.to_equal(Ok(json.int(7)))
+  runtime_beam.set_checked(owner, root, "kept", json.int(8))
+  |> expect.to_equal(Ok(Nil))
+  process.receive(received, 1000)
+  |> expect.to_equal(
+    Ok(
+      channel.MapEvent(map_kernel.ValueChanged(
+        "kept",
+        Some(json.int(7)),
+        Some(json.int(8)),
+        True,
+      )),
+    ),
+  )
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+@external(erlang, "summary_storage_test", "with_held_storage")
+fn with_held_summary_storage(work: fn(Int, process.Pid) -> Nil) -> Nil
+
+@target(erlang)
+@external(erlang, "summary_storage_test", "await_held")
+fn await_held_summary(server: process.Pid) -> Result(Nil, String)
+
+@target(erlang)
+@external(erlang, "summary_storage_test", "release")
+fn release_summary(server: process.Pid, status: Int) -> Nil
+
+@target(erlang)
+@external(erlang, "summary_storage_test", "await_closed")
+fn await_closed_summary(server: process.Pid) -> Result(Nil, String)
+
+@target(erlang)
+@external(erlang, "summary_storage_test", "with_failure_log")
+fn with_summary_failure_log(work: fn() -> Nil) -> Nil
+
+@target(erlang)
+@external(erlang, "summary_storage_test", "await_failure_log")
+fn await_summary_failure_log() -> Result(String, String)
+
+@target(erlang)
+@external(erlang, "summary_storage_test", "late_completion")
+fn deliver_late_summary(
+  owner: process.Subject(runtime_beam.Msg),
+  generation: Int,
+  attempt: Int,
+) -> Nil
+
+@target(erlang)
+@external(erlang, "beam_socket_test", "with_owned_workers")
+fn with_owned_workers(work: fn() -> Nil) -> Nil
+
+@target(erlang)
+@external(erlang, "beam_socket_test", "with_socket")
+fn with_default_socket(
+  ready: Bool,
+  connected: String,
+  work: fn(Int, process.Pid) -> Nil,
+) -> Nil
+
+@target(erlang)
+@external(erlang, "beam_socket_test", "await_join")
+fn await_default_join(server: process.Pid) -> Result(Nil, String)
+
+@target(erlang)
+@external(erlang, "beam_socket_test", "await_closed")
+fn await_default_closed(server: process.Pid) -> Result(Nil, String)
+
+@target(erlang)
+@external(erlang, "beam_socket_test", "kill_runtime")
+fn kill_runtime(owner: process.Pid) -> Nil
+
+@target(erlang)
+@external(erlang, "beam_socket_test", "kill_current_worker")
+fn kill_current_worker() -> Nil
+
+@target(erlang)
+fn issue29_default_exit(ready: Bool) {
+  use port, server <- with_default_socket(
+    ready,
+    json.to_string(summary_connected("local", 0)),
+  )
+  let owner =
+    runtime_beam.start(
+      host: "127.0.0.1",
+      port: port,
+      path: "/socket",
+      tenant: "default",
+      document: "summary",
+      connect_message: summary_connect_message(),
+    )
+    |> expect.to_be_ok()
+  await_default_join(server) |> expect.to_equal(Ok(Nil))
+  case ready {
+    True -> runtime_beam.await_ready(owner) |> expect.to_equal(Ok(Nil))
+    False -> Nil
+  }
+  kill_runtime(process.subject_owner(owner) |> expect.to_be_ok())
+  await_default_closed(server) |> expect.to_equal(Ok(Nil))
+}
+
+@target(erlang)
+pub fn issue29_default_actor_exit_during_join_closes_socket_test() {
+  issue29_default_exit(False)
+}
+
+@target(erlang)
+pub fn issue29_default_actor_exit_after_ready_closes_socket_test() {
+  issue29_default_exit(True)
+}
+
+@target(erlang)
+pub fn issue29_default_generation_retirement_closes_old_socket_test() {
+  use port, server <- with_default_socket(
+    True,
+    json.to_string(summary_connected("local", 0)),
+  )
+  let owner =
+    runtime_beam.start(
+      host: "127.0.0.1",
+      port: port,
+      path: "/socket",
+      tenant: "default",
+      document: "summary",
+      connect_message: summary_connect_message(),
+    )
+    |> expect.to_be_ok()
+  await_default_join(server) |> expect.to_equal(Ok(Nil))
+  runtime_beam.await_ready(owner) |> expect.to_equal(Ok(Nil))
+  process.send(owner, runtime_beam.DropChannel)
+  runtime_beam.connection_observation(owner).phase
+  |> expect.to_equal("reconnecting")
+  await_default_closed(server) |> expect.to_equal(Ok(Nil))
+  kill_runtime(process.subject_owner(owner) |> expect.to_be_ok())
+}
+
+@target(erlang)
+pub fn issue29_shutdown_cancels_blocked_ordinary_delivery_test() {
+  let #(owner, _, _, _) = summary_actor(0)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  let started = process.new_subject()
+  let late = process.new_subject()
+  // Newest subscriber runs first. Shutdown must cancel it and the next one.
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(_) { process.send(late, Nil) }),
+  )
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(_) {
+      let gate = process.new_subject()
+      process.send(started, #(process.self(), gate))
+      let _ = process.receive_forever(gate)
+      process.send(late, Nil)
+    }),
+  )
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Ok(Nil))
+  let #(worker, gate) = process.receive(started, 1000) |> expect.to_be_ok()
+  let monitor = process.monitor(worker)
+  process.send(owner, runtime_beam.Shutdown)
+  process.new_selector()
+  |> process.select_specific_monitor(monitor, fn(_) { Nil })
+  |> process.selector_receive(1000)
+  |> expect.to_equal(Ok(Nil))
+  process.demonitor_process(monitor)
+  process.send(gate, Nil)
+  process.receive(late, 0) |> expect.to_be_error()
+}
+
+@target(erlang)
+pub fn issue29_generation_retirement_cancels_old_ordinary_delivery_test() {
+  use <- with_owned_workers
+  let #(owner, callbacks, connections, _) = summary_actor(0)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  let started = process.new_subject()
+  let received = process.new_subject()
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(event) { process.send(received, event) }),
+  )
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(event) {
+      case event {
+        channel.MapEvent(map_kernel.ValueChanged("kept", None, _, _)) -> {
+          let gate = process.new_subject()
+          process.send(started, #(process.self(), gate))
+          let _ = process.receive_forever(gate)
+        }
+        _ -> Nil
+      }
+    }),
+  )
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Ok(Nil))
+  let #(worker, gate) = process.receive(started, 1000) |> expect.to_be_ok()
+  let monitor = process.monitor(worker)
+  callbacks.on_close("retired")
+  process.new_selector()
+  |> process.select_specific_monitor(monitor, fn(_) { Nil })
+  |> process.selector_receive(1000)
+  |> expect.to_equal(Ok(Nil))
+  process.demonitor_process(monitor)
+  let current = process.receive(connections, 1000) |> expect.to_be_ok()
+  current.on_ready(
+    runtime_beam.TransportHandle(
+      push: fn(_, _) { Ok(Nil) },
+      close: fn() { Nil },
+      drop: fn() { Nil },
+    ),
+  )
+  current.on_event("connect_document_success", summary_connected("new", 0))
+  runtime_beam.await_ready(owner) |> expect.to_equal(Ok(Nil))
+  runtime_beam.set_checked(owner, root, "kept", json.int(8))
+  |> expect.to_equal(Ok(Nil))
+  process.receive(received, 1000)
+  |> expect.to_equal(
+    Ok(
+      channel.MapEvent(map_kernel.ValueChanged(
+        "kept",
+        Some(json.int(7)),
+        Some(json.int(8)),
+        True,
+      )),
+    ),
+  )
+  process.send(gate, Nil)
+  process.receive(received, 0) |> expect.to_be_error()
+  kill_runtime(process.subject_owner(owner) |> expect.to_be_ok())
+}
+
+@target(erlang)
+pub fn issue29_cancelled_callback_is_skipped_while_legacy_queue_stays_ordered_test() {
+  use <- with_owned_workers
+  let #(owner, _, _, _) = summary_actor(0)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  let started = process.new_subject()
+  let received = process.new_subject()
+  let cancelled = process.new_subject()
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(event) { process.send(received, event) }),
+  )
+  let subscription =
+    runtime_beam.subscribe_cancellable(owner, root, fn(event) {
+      process.send(cancelled, event)
+    })
+    |> expect.to_be_ok()
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(event) {
+      case event {
+        channel.MapEvent(map_kernel.ValueChanged("kept", None, _, _)) -> {
+          let gate = process.new_subject()
+          process.send(started, gate)
+          let _ = process.receive_forever(gate)
+        }
+        _ -> Nil
+      }
+    }),
+  )
+  runtime_beam.set_checked(owner, root, "kept", json.int(0))
+  |> expect.to_equal(Ok(Nil))
+  let gate = process.receive(started, 1000) |> expect.to_be_ok()
+  let values = list.index_map(list.repeat(Nil, 129), fn(_, index) { index })
+  list.each(list.drop(values, 1), fn(value) {
+    runtime_beam.set_checked(owner, root, "kept", json.int(value))
+    |> expect.to_equal(Ok(Nil))
+  })
+  runtime_beam.unsubscribe(subscription)
+  process.send(gate, Nil)
+  list.each(values, fn(value) {
+    process.receive(received, 1000)
+    |> expect.to_equal(
+      Ok(
+        channel.MapEvent(map_kernel.ValueChanged(
+          "kept",
+          case value {
+            0 -> None
+            _ -> Some(json.int(value - 1))
+          },
+          Some(json.int(value)),
+          True,
+        )),
+      ),
+    )
+  })
+  process.receive(cancelled, 0) |> expect.to_be_error()
+  kill_runtime(process.subject_owner(owner) |> expect.to_be_ok())
+}
+
+@target(erlang)
+pub fn issue29_abnormal_callback_worker_exit_does_not_strand_later_delivery_test() {
+  use <- with_owned_workers
+  let #(owner, _, _, _) = summary_actor(0)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  let started = process.new_subject()
+  let received = process.new_subject()
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(event) { process.send(received, event) }),
+  )
+  process.send(
+    owner,
+    runtime_beam.Subscribe(root, fn(event) {
+      case event {
+        channel.MapEvent(map_kernel.ValueChanged("kept", None, _, _)) -> {
+          process.send(started, process.self())
+          kill_current_worker()
+        }
+        _ -> Nil
+      }
+    }),
+  )
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Ok(Nil))
+  let worker = process.receive(started, 1000) |> expect.to_be_ok()
+  let monitor = process.monitor(worker)
+  process.new_selector()
+  |> process.select_specific_monitor(monitor, fn(_) { Nil })
+  |> process.selector_receive(1000)
+  |> expect.to_equal(Ok(Nil))
+  process.demonitor_process(monitor)
+  issue29_map_read(owner, root) |> expect.to_equal(Ok(json.int(7)))
+  runtime_beam.set_checked(owner, root, "kept", json.int(8))
+  |> expect.to_equal(Ok(Nil))
+  process.receive(received, 1000)
+  |> expect.to_equal(
+    Ok(
+      channel.MapEvent(map_kernel.ValueChanged(
+        "kept",
+        Some(json.int(7)),
+        Some(json.int(8)),
+        True,
+      )),
+    ),
+  )
+  process.receive(received, 0) |> expect.to_be_error()
+  kill_runtime(process.subject_owner(owner) |> expect.to_be_ok())
+}
+
+@target(erlang)
+fn issue29_summary_actor_exit(shutdown: Bool) {
+  use port, server <- with_held_summary_storage
+  use <- with_owned_workers
+  let #(owner, _, _, _) = summary_actor(port)
+  let reply = process.new_subject()
+  process.send(owner, runtime_beam.Summarize(reply))
+  await_held_summary(server) |> expect.to_equal(Ok(Nil))
+  case shutdown {
+    True -> {
+      process.send(owner, runtime_beam.Shutdown)
+      process.receive(reply, 1000) |> expect.to_be_ok() |> expect.to_be_error()
+      process.receive(reply, 0) |> expect.to_be_error()
+    }
+    False -> kill_runtime(process.subject_owner(owner) |> expect.to_be_ok())
+  }
+  await_closed_summary(server) |> expect.to_equal(Ok(Nil))
+}
+
+@target(erlang)
+pub fn issue29_summary_shutdown_cancels_real_http_and_settles_once_test() {
+  issue29_summary_actor_exit(True)
+}
+
+@target(erlang)
+pub fn issue29_summary_actor_kill_cancels_real_http_test() {
+  issue29_summary_actor_exit(False)
+}
+
+@target(erlang)
+pub fn issue29_summary_timeout_cancels_real_http_and_settles_once_test() {
+  use port, server <- with_held_summary_storage
+  let #(owner, _, _, submissions) = summary_actor(port)
+  let reply = process.new_subject()
+  process.send(owner, runtime_beam.Summarize(reply))
+  await_held_summary(server) |> expect.to_equal(Ok(Nil))
+  process.send(owner, runtime_beam.SummaryTimedOut(1))
+  process.receive(reply, 1000) |> expect.to_be_ok() |> expect.to_be_error()
+  await_closed_summary(server) |> expect.to_equal(Ok(Nil))
+  deliver_late_summary(owner, 0, 1)
+  runtime_beam.connection_observation(owner).phase |> expect.to_equal("ready")
+  process.receive(submissions, 0) |> expect.to_be_error()
+  process.receive(reply, 0) |> expect.to_be_error()
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+pub fn issue29_summary_http_failure_preserves_concurrent_edit_test() {
+  use port, server <- with_held_summary_storage
+  let #(owner, _, _, submissions) = summary_actor(port)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  let reply = process.new_subject()
+  process.send(owner, runtime_beam.Summarize(reply))
+  await_held_summary(server) |> expect.to_equal(Ok(Nil))
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Ok(Nil))
+  process.receive(submissions, 1000) |> expect.to_be_ok()
+  release_summary(server, 503)
+  process.receive(reply, 1000) |> expect.to_be_ok() |> expect.to_be_error()
+  issue29_map_read(owner, root) |> expect.to_equal(Ok(json.int(7)))
+  runtime_beam.connection_observation(owner).phase |> expect.to_equal("ready")
+  process.receive(submissions, 0) |> expect.to_be_error()
+  process.receive(reply, 0) |> expect.to_be_error()
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+pub fn issue29_automatic_summary_http_failure_reports_reason_test() {
+  use <- with_summary_failure_log
+  use port, server <- with_held_summary_storage
+  let #(owner, callbacks, _, submissions) = summary_actor(port)
+  process.send(
+    owner,
+    runtime_beam.SetAutoSummary(Some(
+      summary_policy.policy()
+      |> summary_policy.with_threshold(1)
+      |> summary_policy.with_jitter_milliseconds(0),
+    )),
+  )
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([
+      frame.Sequenced(
+        ..summary_proposal(None, 1),
+        client_sequence_number: -1,
+        operation_type: "noop",
+        contents: json.null(),
+      ),
+    ]),
+  )
+  await_held_summary(server) |> expect.to_equal(Ok(Nil))
+  release_summary(server, 503)
+  let reason = await_summary_failure_log() |> expect.to_be_ok()
+  string.contains(reason, "503") |> expect.to_be_true()
+  runtime_beam.connection_observation(owner).phase |> expect.to_equal("ready")
+  process.receive(submissions, 0) |> expect.to_be_error()
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+pub fn issue29_held_summary_keeps_actor_responsive_and_sequence_live_test() {
+  use port, server <- with_held_summary_storage
+  let #(owner, callbacks, _, submissions) = summary_actor(port)
+  let root = runtime_beam.resolve_root(owner) |> expect.to_be_ok()
+  let reply = process.new_subject()
+  process.send(owner, runtime_beam.Summarize(reply))
+  await_held_summary(server) |> expect.to_equal(Ok(Nil))
+  // These must complete before the real HTTP response is released.
+  process.call(owner, waiting: 300, sending: runtime_beam.GetSize(root, _))
+  |> expect.to_equal(0)
+  runtime_beam.set_checked(owner, root, "kept", json.int(7))
+  |> expect.to_equal(Ok(Nil))
+  let edit = process.receive(submissions, 1000) |> expect.to_be_ok()
+  let edit_csn = issue32_submitted_csn([#("submitOp", edit)])
+  release_summary(server, 201)
+  let summary = process.receive(submissions, 1000) |> expect.to_be_ok()
+  let raw =
+    json.parse(json.to_string(summary), decode.dynamic) |> expect.to_be_ok()
+  let submitted = frame.decode_submit_operation(raw) |> expect.to_be_ok()
+  let assert [[proposal]] = submitted.batches
+  { proposal.client_sequence_number > edit_csn } |> expect.to_be_true()
+  proposal.reference_sequence_number |> expect.to_equal(0)
+  proposal.operation_type |> expect.to_equal("summarize")
+  let proposal =
+    frame.Sequenced(
+      ..summary_proposal(Some("local"), 1),
+      client_sequence_number: proposal.client_sequence_number,
+    )
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([proposal, summary_response(2, 1, True)]),
+  )
+  process.receive(reply, 1000) |> expect.to_equal(Ok(Ok("published")))
+  process.receive(reply, 0) |> expect.to_be_error()
+  issue29_map_read(owner, root) |> expect.to_equal(Ok(json.int(7)))
+  process.send(owner, runtime_beam.Shutdown)
+}
+
+@target(erlang)
+pub fn issue29_summary_disconnect_cancels_real_http_and_settles_once_test() {
+  use port, server <- with_held_summary_storage
+  let #(owner, callbacks, connections, submissions) = summary_actor(port)
+  let reply = process.new_subject()
+  process.send(owner, runtime_beam.Summarize(reply))
+  await_held_summary(server) |> expect.to_equal(Ok(Nil))
+  callbacks.on_close("retired")
+  process.receive(reply, 1000) |> expect.to_be_ok() |> expect.to_be_error()
+  await_closed_summary(server) |> expect.to_equal(Ok(Nil))
+  let current = process.receive(connections, 1000) |> expect.to_be_ok()
+  current.on_ready(
+    runtime_beam.TransportHandle(
+      push: fn(event, payload) {
+        case event {
+          "submitOp" -> process.send(submissions, payload)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+      close: fn() { Nil },
+      drop: fn() { Nil },
+    ),
+  )
+  current.on_event("connect_document_success", summary_connected("new", 0))
+  runtime_beam.await_ready(owner) |> expect.to_equal(Ok(Nil))
+  deliver_late_summary(owner, 0, 1)
+  runtime_beam.connection_observation(owner).phase |> expect.to_equal("ready")
+  process.receive(submissions, 0) |> expect.to_be_error()
+  process.receive(reply, 0) |> expect.to_be_error()
+  process.send(owner, runtime_beam.Shutdown)
 }
 
 @target(erlang)

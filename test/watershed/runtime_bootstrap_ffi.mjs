@@ -134,13 +134,17 @@ export async function run(makeFixture, summary, encodeOperation) {
       const [fixture, oldResponse] = await start();
       receive(fixture, operation(2, "obsolete"));
       fixture.disconnect();
+      assert.equal(fixture.ready(), 0);
+      assert.equal(fixture.failures(), 1);
+      assert.match(fixture.failure(), /transport closed before initial readiness/);
       fixture.connect(false, 1, 1);
-      assert.equal(fixture.ready(), 1);
       oldResponse.release(blob);
       await settleHierarchy();
-      assert.equal(fixture.ready(), 1);
-      assert.equal(fixture.sequence(), 1);
-      assert.equal(fixture.value(), "initial", "old HTTP completion must not replace the new session");
+      assert.equal(fixture.ready(), 0, "failed initial readiness must not resurrect");
+      assert.equal(fixture.failures(), 1);
+      assert.equal(fixture.sequence(), -1);
+      assert.equal(fixture.value(), "", "old HTTP completion must not install a failed bootstrap");
+      assert.equal(fixture.changes(), 0);
       fixture.close();
     }
     {

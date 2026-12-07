@@ -248,6 +248,54 @@ pub fn a_disconnect_removes_that_session_for_peers_test() -> Nil {
 }
 
 @target(javascript)
+pub fn transport_close_removes_presence_without_an_explicit_sluice_disconnect_test() -> Nil {
+  let sluice = sluice_js.start(tenant: "default", document: "presence-close")
+  let alice = sluice_js.connect(sluice, user_id: "alice")
+  let bob = sluice_js.connect(sluice, user_id: "bob")
+  let #(_a, _) = track(sluice, alice, config(), Panel("sudoku"))
+  let #(_b, log_b) = track(sluice, bob, config(), Panel("text"))
+  sluice_js.settle(sluice)
+  watershed.close(alice)
+  sluice_js.settle(sluice)
+  keys_and_panels(roster(log_b)) |> expect.to_equal([#("bob", "text")])
+  watershed.close(bob)
+}
+
+@target(javascript)
+pub fn nonpositive_effective_ripple_timing_is_rejected_but_server_timing_is_unused_test() -> Nil {
+  list.each([#(0, 100), #(-1, 100), #(100, 0), #(100, -1)], fn(timing) {
+    list.each([presence.Ripple, presence.Auto, presence.Server], fn(mode) {
+      let sluice =
+        sluice_js.start(tenant: "default", document: "presence-invalid")
+      case mode {
+        presence.Server -> Nil
+        _ -> sluice_js.disable_presence(sluice)
+      }
+      let document = sluice_js.connect(sluice, user_id: "alice")
+      let cfg =
+        config()
+        |> presence.with_mode(mode)
+        |> presence.with_ripple_timing(timing.0, timing.1)
+      let #(_handle, log) = track(sluice, document, cfg, Panel("test"))
+      // Select the mode without advancing the logical timer queue.
+      sluice_js.settle(sluice)
+      case mode {
+        presence.Server -> failures(log) |> expect.to_equal([])
+        _ ->
+          failures(log)
+          |> expect.to_equal([
+            presence.Rejected(
+              "invalid_ripple_timing",
+              "ripple heartbeat and TTL must be positive",
+            ),
+          ])
+      }
+      watershed.close(document)
+    })
+  })
+}
+
+@target(javascript)
 /// A reconnect mints a new session, and the rejoin carries whatever metadata is
 /// current — including a change made while the socket was down.
 pub fn a_reconnect_rejoins_with_the_latest_metadata_test() -> Nil {

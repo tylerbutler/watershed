@@ -26,6 +26,69 @@ import watershed/wire/fluid_inbound
 import watershed/wire/lz4
 import watershed/wire/socket
 
+@target(javascript)
+@external(javascript, "./algorithm_work_ffi.mjs", "listWork")
+fn list_work(work: fn() -> Nil) -> Int
+
+fn length_extension(amount: Int) -> BitArray {
+  bit_array.concat([
+    list.repeat(<<255>>, amount / 255) |> bit_array.concat,
+    <<{ amount % 255 }>>,
+  ])
+}
+
+fn long_match_frame(prefix: String, length: Int) -> BitArray {
+  let prefix = bit_array.from_string(prefix)
+  let distance = bit_array.byte_size(prefix)
+  let block =
+    bit_array.concat([
+      <<15, distance:size(16)-little>>,
+      length_extension(length - 19),
+      <<80, "tail!":utf8>>,
+    ])
+  let size = bit_array.byte_size(block)
+  bit_array.concat([
+    frame_from_hex("04224d184040c0"),
+    <<{ distance + 0x8000_0000 }:size(32)-little>>,
+    prefix,
+    <<size:size(32)-little>>,
+    block,
+    <<0:size(32)>>,
+  ])
+}
+
+fn expect_long_match(prefix: String, length: Int) -> Nil {
+  let size = bit_array.byte_size(bit_array.from_string(prefix))
+  let repeated =
+    bit_array.from_string(string.repeat(prefix, { length + size - 1 } / size))
+  let assert Ok(matched) = bit_array.slice(repeated, 0, length)
+  let expected =
+    bit_array.concat([bit_array.from_string(prefix), matched, <<"tail!">>])
+  let frame = long_match_frame(prefix, length)
+  lz4.decompress(frame, size + length + 5)
+  |> expect.to_equal(Ok(expected))
+  lz4.decompress(frame, size + length + 4)
+  |> expect.to_equal(Error(lz4.OutputLimitExceeded))
+}
+
+pub fn algorithm_hotpaths_lz4_long_overlapping_copies_test() -> Nil {
+  expect_long_match("a", 32_768)
+  expect_long_match(string.repeat("abcd", 512), 32_768)
+  expect_long_match(string.repeat("abcd", 1024), 32_768)
+  expect_long_match("abcdefg", 32_771)
+  expect_long_match(string.repeat("x", 4093) <> "yz", 32_771)
+  expect_long_match(string.repeat("x", 4095) <> "yz", 32_771)
+}
+
+@target(javascript)
+pub fn algorithm_hotpaths_lz4_match_list_work_test() -> Nil {
+  let near = list_work(fn() { expect_long_match("a", 32_768) })
+  let far =
+    list_work(fn() { expect_long_match(string.repeat("abcd", 512), 32_768) })
+  assert near > 0
+  assert far <= near * 3 as "Match history lookup traverses the byte prefix"
+}
+
 fn physical_message(compression: String) -> String {
   "{
     \"clientId\":\"writer-a\",

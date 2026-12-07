@@ -47,7 +47,7 @@ type Header {
 type Output {
   Output(
     total: Int,
-    current_reversed: List(Int),
+    current: BitArray,
     current_length: Int,
     chunks_reversed: List(BitArray),
     history: Dict(Int, BitArray),
@@ -73,7 +73,7 @@ pub fn decompress(
       let output =
         Output(
           total: 0,
-          current_reversed: [],
+          current: <<>>,
           current_length: 0,
           chunks_reversed: [],
           history: dict.new(),
@@ -403,22 +403,30 @@ fn append_literal_bytes(
 ) -> Result(Output, Error) {
   let count = bit_array.byte_size(bytes)
   use _ <- result.try(check_output_limit(output.total, count, max_output_bytes))
-  append_literal_loop(output, bytes, 0)
+  Ok(append_bytes(output, bytes))
 }
 
-fn append_literal_loop(
-  output: Output,
-  bytes: BitArray,
-  offset: Int,
-) -> Result(Output, Error) {
-  case offset == bit_array.byte_size(bytes) {
-    True -> Ok(output)
-    False ->
-      case read_u8(bytes, offset) {
-        Error(error) -> Error(error)
-        Ok(byte) ->
-          append_literal_loop(append_byte(output, byte), bytes, offset + 1)
+fn append_bytes(output: Output, bytes: BitArray) -> Output {
+  case bit_array.byte_size(bytes) {
+    0 -> output
+    length -> {
+      let output = case output.current_length == output_chunk_bytes {
+        True -> seal_current(output)
+        False -> output
       }
+      let count = int.min(length, output_chunk_bytes - output.current_length)
+      let assert Ok(part) = bit_array.slice(bytes, 0, count)
+      let assert Ok(rest) = bit_array.slice(bytes, count, length - count)
+      append_bytes(
+        Output(
+          ..output,
+          total: output.total + count,
+          current: bit_array.append(output.current, part),
+          current_length: output.current_length + count,
+        ),
+        rest,
+      )
+    }
   }
 }
 
@@ -442,12 +450,30 @@ fn append_match_loop(
 ) -> Result(Output, Error) {
   case remaining {
     0 -> Ok(output)
-    _ ->
-      case output_byte(output, output.total - offset) {
-        Error(error) -> Error(error)
-        Ok(byte) ->
-          append_match_loop(append_byte(output, byte), offset, remaining - 1)
+    _ -> {
+      let output = case output.current_length == output_chunk_bytes {
+        True -> seal_current(output)
+        False -> output
       }
+      let count = int.min(remaining, output_chunk_bytes - output.current_length)
+      case output_slice(output, output.total - offset, int.min(offset, count)) {
+        Error(error) -> Error(error)
+        Ok(seed) -> {
+          let seed_length = bit_array.byte_size(seed)
+          // Only a complete offset-wide seed can repeat across the source boundary.
+          let count = case seed_length == offset {
+            True -> count
+            False -> seed_length
+          }
+          let bytes = repeat_match(seed, count)
+          append_match_loop(
+            append_bytes(output, bytes),
+            offset,
+            remaining - count,
+          )
+        }
+      }
+    }
   }
 }
 
@@ -462,21 +488,19 @@ fn check_output_limit(
   }
 }
 
-fn append_byte(output: Output, byte: Int) -> Output {
-  let output = case output.current_length == output_chunk_bytes {
-    True -> seal_current(output)
-    False -> output
+fn repeat_match(seed: BitArray, count: Int) -> BitArray {
+  let length = bit_array.byte_size(seed)
+  case length >= count {
+    True -> {
+      let assert Ok(bytes) = bit_array.slice(seed, 0, count)
+      bytes
+    }
+    False -> repeat_match(bit_array.append(seed, seed), count)
   }
-  Output(
-    ..output,
-    total: output.total + 1,
-    current_reversed: [byte, ..output.current_reversed],
-    current_length: output.current_length + 1,
-  )
 }
 
 fn seal_current(output: Output) -> Output {
-  let chunk = reversed_bytes(output.current_reversed)
+  let chunk = output.current
   let chunk_index = output.total / output_chunk_bytes - 1
   let history = dict.insert(output.history, chunk_index, chunk)
   let retained_chunks =
@@ -488,7 +512,7 @@ fn seal_current(output: Output) -> Output {
   }
   Output(
     ..output,
-    current_reversed: [],
+    current: <<>>,
     current_length: 0,
     chunks_reversed: [chunk, ..output.chunks_reversed],
     history: history,
@@ -496,12 +520,20 @@ fn seal_current(output: Output) -> Output {
   )
 }
 
-fn output_byte(output: Output, position: Int) -> Result(Int, Error) {
+fn output_slice(
+  output: Output,
+  position: Int,
+  count: Int,
+) -> Result(BitArray, Error) {
   let current_start = output.total - output.current_length
   case position >= current_start {
     True ->
-      output.current_reversed
-      |> list_byte(output.total - position - 1)
+      bit_array.slice(
+        output.current,
+        position - current_start,
+        int.min(count, output.total - position),
+      )
+      |> result.map_error(fn(_) { InvalidMatch })
     False -> {
       let chunk_index = position / output_chunk_bytes
       let in_chunk = position % output_chunk_bytes
@@ -509,31 +541,19 @@ fn output_byte(output: Output, position: Int) -> Result(Int, Error) {
         dict.get(output.history, chunk_index)
         |> result.map_error(fn(_) { InvalidMatch }),
       )
-      read_u8(chunk, in_chunk)
+      bit_array.slice(
+        chunk,
+        in_chunk,
+        int.min(count, output_chunk_bytes - in_chunk),
+      )
       |> result.map_error(fn(_) { InvalidMatch })
     }
   }
 }
 
-fn list_byte(bytes: List(Int), index: Int) -> Result(Int, Error) {
-  case bytes, index {
-    [byte, ..], 0 -> Ok(byte)
-    [_, ..rest], index if index > 0 -> list_byte(rest, index - 1)
-    _, _ -> Error(InvalidMatch)
-  }
-}
-
 fn output_bytes(output: Output) -> BitArray {
-  let current = reversed_bytes(output.current_reversed)
-  [current, ..output.chunks_reversed]
+  [output.current, ..output.chunks_reversed]
   |> list.reverse()
-  |> bit_array.concat()
-}
-
-fn reversed_bytes(bytes: List(Int)) -> BitArray {
-  bytes
-  |> list.reverse()
-  |> list.map(fn(byte) { <<byte>> })
   |> bit_array.concat()
 }
 

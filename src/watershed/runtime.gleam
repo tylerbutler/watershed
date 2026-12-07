@@ -282,6 +282,7 @@ type PendingSummary {
     snapshot_sequence_number: Int,
     attempt_id: Int,
     resolve: fn(Result(String, String)) -> Nil,
+    cancel_deadline: fn() -> Nil,
   )
 }
 
@@ -4789,7 +4790,7 @@ fn attempt_summary(cell: Cell(State)) -> Nil {
 
 @target(javascript)
 /// Summarize the current confirmed state of the document to the storage of
-/// floodgate. A later client can then start from that snapshot, and it does not
+/// Floodgate. A later client can then start from that snapshot, and it does not
 /// replay the full operation history. The promise resolves after `summaryAck`
 /// with the published Git commit ID. The connection must be synchronized, and
 /// the token must carry the `summary:write` scope.
@@ -4797,6 +4798,10 @@ fn attempt_summary(cell: Cell(State)) -> Nil {
 /// The upload is asynchronous. The sequence number
 /// of that operation comes from the live core at push time, and not at the
 /// start of the upload, so a concurrent local edit cannot collide with it.
+///
+/// The attempt expires after nine seconds. Expiry releases the pending slot
+/// without changing the checkpoint or discarding edits. A later valid
+/// sequenced acknowledgement still updates the global checkpoint.
 pub fn summarize(runtime: Runtime) -> Promise(Result(String, String)) {
   let cell = runtime.cell
   let state = cell_get(cell)
@@ -4848,18 +4853,49 @@ fn summarize_native(
                             State(
                               ..state,
                               phase: Ready(core, None),
-                              pending_summary: Some(PendingSummary(
-                                "",
-                                core.client_id,
-                                -1,
-                                None,
-                                fluid_document.sequence_number(captured),
-                                attempt_id,
-                                resolve,
-                              )),
+                              pending_summary: Some(
+                                PendingSummary(
+                                  "",
+                                  core.client_id,
+                                  -1,
+                                  None,
+                                  fluid_document.sequence_number(captured),
+                                  attempt_id,
+                                  resolve,
+                                  fn() { Nil },
+                                ),
+                              ),
                               next_summary_attempt_id: attempt_id + 1,
                             ),
                           )
+                          let cancel =
+                            state.scheduler.schedule(
+                              fn() {
+                                resolve_summary_attempt(
+                                  cell,
+                                  attempt_id,
+                                  Error("summary publication timed out"),
+                                )
+                              },
+                              9000,
+                            )
+                          let current = cell_get(cell)
+                          case current.pending_summary {
+                            Some(pending) if pending.attempt_id == attempt_id ->
+                              cell_set(
+                                cell,
+                                State(
+                                  ..current,
+                                  pending_summary: Some(
+                                    PendingSummary(
+                                      ..pending,
+                                      cancel_deadline: cancel,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            _ -> cancel()
+                          }
                           let _ =
                             git_storage.stage_hierarchy(
                               base_url: state.http_base_url,
@@ -5035,6 +5071,7 @@ fn resolve_pending_summary(
     None -> Nil
     Some(pending) -> {
       cell_set(cell, State(..state, pending_summary: None))
+      pending.cancel_deadline()
       observe("summary publication", fn() { pending.resolve(outcome) })
     }
   }
@@ -5115,9 +5152,11 @@ fn on_close(cell: Cell(State)) -> Nil {
       )
       abort_pending_summary(state)
       notify_session_lost(cell, state.phase)
+      // A restored core starts here before its initial readiness callback.
+      fire_ready(cell, Error("transport closed before initial readiness"))
     }
-    // Not yet connected: Phoenix will retry the join, which re-fires on_join.
-    Connecting | Failed(_) | SuspendedPendingTree(_, _) -> Nil
+    Connecting -> fail(cell, "transport closed before initial readiness")
+    Failed(_) | SuspendedPendingTree(_, _) -> Nil
   }
 }
 
@@ -5829,13 +5868,19 @@ fn take_runtime_outcomes(
       Some(pending), runtime_core.SummaryPublished(sequence_number, version_id)
         if pending.proposal_sequence_number == Some(sequence_number)
       -> #(State(..state, pending_summary: None), [
-        fn() { pending.resolve(Ok(version_id)) },
+        fn() {
+          pending.cancel_deadline()
+          pending.resolve(Ok(version_id))
+        },
         ..outcomes
       ])
       Some(pending), runtime_core.SummaryRejected(sequence_number, reason)
         if pending.proposal_sequence_number == Some(sequence_number)
       -> #(State(..state, pending_summary: None), [
-        fn() { pending.resolve(Error(reason)) },
+        fn() {
+          pending.cancel_deadline()
+          pending.resolve(Error(reason))
+        },
         ..outcomes
       ])
       _, _ -> #(state, outcomes)
@@ -5920,10 +5965,12 @@ fn take_outcome_waiters(
 fn abort_pending_summary(state: State) -> Nil {
   case state.pending_summary {
     None -> Nil
-    Some(pending) ->
+    Some(pending) -> {
+      pending.cancel_deadline()
       observe("summary publication", fn() {
         pending.resolve(Error("summary publication was interrupted"))
       })
+    }
   }
 }
 
