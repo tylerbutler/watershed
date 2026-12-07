@@ -1,5 +1,19 @@
 import assert from "node:assert/strict";
 
+export function subscriberCount(runtime) {
+  const subscribers = runtime.cell.value.subscribers;
+  assert.equal(typeof subscribers?.[Symbol.iterator], "function",
+    "subscriberCount requires the actual document runtime registry");
+  return Array.from(subscribers).length;
+}
+
+export function operationActive(runtime) {
+  const active = runtime.state.value.operation_active;
+  assert.equal(typeof active, "boolean",
+    "operationActive requires the actual component runtime state");
+  return active;
+}
+
 export function withReporter(fallback, work) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "reportError");
   const previousConsoleError = console.error;
