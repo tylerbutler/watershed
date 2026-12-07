@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Fixed"
+body = "Browser sessions fail initial readiness on terminal channel errors and expire summary attempts after nine seconds without discarding pending edits or checkpoint history. Persistence status observers cannot interrupt saves. Signaling timeouts retire their sockets and timers, and early ICE queues have count, UTF-8 byte, room-size and expiry bounds. Sluice close removes membership, ripple presence rejects nonpositive effective timing, and each logical advance runs a finite timer turn."

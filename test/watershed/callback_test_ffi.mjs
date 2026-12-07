@@ -140,6 +140,48 @@ export async function summaryOwnership(makeFixture, proposal, response) {
     return { outcome, wire };
   };
   try {
+    for (const duringUpload of [false, true]) {
+      const fixture = make();
+      let release;
+      let old;
+      if (duringUpload) {
+        const delayed = new Promise((resolve) => { deferred = resolve; });
+        old = fixture.summarize();
+        release = await delayed;
+      } else {
+        ({ outcome: old } = await start(fixture));
+        receive(fixture, proposal("local", 1));
+      }
+      const beforeTimeout = fixture.since_summary();
+      fixture.advance(8999);
+      assert.equal(fixture.pending(), true);
+      fixture.advance(1);
+      assert.equal(fixture.pending(), false, "deadline must release the attempt slot");
+      assert.match(await old, /^error:.*timed out/);
+      assert.equal(fixture.since_summary(), beforeTimeout,
+        "expiry itself must leave the checkpoint unchanged");
+      const submitted = fixture.next_submission();
+      const next = fixture.summarize();
+      const wire = JSON.parse(await submitted);
+      if (release) {
+        release.resolve();
+        await flush();
+      } else {
+        receive(fixture, response(2, 1, true));
+        assert.equal(fixture.since_summary(), 1,
+          "a valid sequenced ack still advances global checkpoint history");
+      }
+      assert.equal(fixture.pending(), true, "old completion must not settle a new attempt");
+      // The new proposal uses its own CSN and the next server sequence.
+      const sequence = duringUpload ? 1 : 3;
+      const raw = JSON.parse(proposal("local", sequence));
+      raw.clientSequenceNumber = wire.messageBatches[0][0].clientSequenceNumber;
+      receive(fixture, JSON.stringify(raw), response(sequence + 1, sequence, true));
+      assert.equal(await next, "ok:published");
+      fixture.advance(9000);
+      assert.equal(fixture.pending(), false);
+      fixture.close();
+    }
     for (const peer of ["peer", ""]) {
       for (const accepted of [true, false]) {
         for (const localFirst of [true, false]) {

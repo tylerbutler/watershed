@@ -69,6 +69,7 @@ _test-gleam:
 # separate suite, not a re-run: neither target sees the other's tests.
 _test-js:
     trellis run test --target javascript watershed
+    node --experimental-vm-modules --test test/watershed/transport_lifecycle.test.mjs test/watershed/signaling_lifecycle.test.mjs
     node smoke/runtime_callbacks.mjs
     node smoke/shared_tree_storage.mjs
     node smoke/shared_tree_bootstrap.mjs

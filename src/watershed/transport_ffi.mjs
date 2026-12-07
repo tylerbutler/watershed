@@ -60,7 +60,10 @@ export function connect(url, topic, joinPayloadJson, onEvent, onJoin, onClose) {
 
   // recHooks persist across Phoenix's automatic rejoins, so this fires on the
   // initial handshake and on every reconnect.
-  channel.join().receive("ok", () => onJoin());
+  channel.join()
+    .receive("ok", () => onJoin())
+    .receive("error", () => onClose())
+    .receive("timeout", () => onClose());
 
   return channel;
 }

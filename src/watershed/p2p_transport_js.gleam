@@ -50,6 +50,10 @@
 //// JavaScript target only.
 
 @target(javascript)
+import gleam/bit_array
+@target(javascript)
+import gleam/bool
+@target(javascript)
 import gleam/dict.{type Dict}
 @target(javascript)
 import gleam/int
@@ -63,6 +67,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/order
 @target(javascript)
 import gleam/result
+@target(javascript)
+import gleam/set.{type Set}
 @target(javascript)
 import gleam/string
 
@@ -170,7 +176,12 @@ pub fn session_peer_id(session: SignalingSession) -> String {
 /// only:
 ///
 /// > The smaller of any two peers learns about the larger one, through a
-/// > `PeerJoined(larger)` signal, or through any `Message` from that peer.
+/// > `PeerJoined(larger)` signal, or through an `Offer` from that peer.
+///
+/// Candidates alone do not introduce a peer. Before discovery, they wait in
+/// this join for at most ten seconds. Each peer has at most 128 candidates
+/// and 262,144 UTF-8 bytes, including its ID. The room limit bounds the number
+/// of these queues. A leave or terminal signaling failure discards them.
 ///
 /// Nothing more is necessary, and no event has to repeat. In particular:
 ///
@@ -593,12 +604,26 @@ type State {
     configuration: String,
     callbacks: Callbacks,
     peers: Dict(String, Peer),
+    early_candidates: Dict(String, EarlyCandidates),
+    next_early_id: Int,
+    retired_peers: Set(String),
+    early_enabled: Bool,
     /// The signals that an adapter delivered synchronously from inside `join`,
     /// before that call returned the session that `send` needs. The transport
     /// applies them in arrival order, at the moment that it stores the
     /// session.
     pending_signals: List(Signal),
     closed: Bool,
+  )
+}
+
+@target(javascript)
+type EarlyCandidates {
+  EarlyCandidates(
+    candidates: List(String),
+    bytes: Int,
+    generation: Int,
+    deadline: transport_js.TimerId,
   )
 }
 
@@ -739,6 +764,10 @@ pub fn start_with_rtc(
       configuration: rtc_configuration_json(ice_servers),
       callbacks: callbacks,
       peers: dict.new(),
+      early_candidates: dict.new(),
+      next_early_id: 0,
+      retired_peers: set.new(),
+      early_enabled: True,
       pending_signals: [],
       closed: False,
     ))
@@ -746,8 +775,12 @@ pub fn start_with_rtc(
     signaling.join(room, peer_id, fn(signal) { handle_signal(cell, signal) })
   {
     Error(detail) -> {
+      clear_early_candidates(cell)
       let state = transport_js.get_cell(cell)
-      transport_js.set_cell(cell, State(..state, closed: True))
+      transport_js.set_cell(
+        cell,
+        State(..state, closed: True, pending_signals: []),
+      )
       Error(p2p.SignalingFailed(detail))
     }
     Ok(session) -> {
@@ -899,10 +932,19 @@ pub fn close(transport: Transport) -> Nil {
   case state.closed {
     True -> Nil
     False -> {
+      clear_early_candidates(cell)
+      let state = transport_js.get_cell(cell)
       let peers = dict.values(state.peers)
       transport_js.set_cell(
         cell,
-        State(..state, peers: dict.new(), session: None, closed: True),
+        State(
+          ..state,
+          peers: dict.new(),
+          session: None,
+          closed: True,
+          early_enabled: False,
+          retired_peers: set.new(),
+        ),
       )
       list.each(peers, fn(peer) { state.rtc.close(peer.id) })
       case state.session {
@@ -935,10 +977,15 @@ fn handle_signal(cell: Cell(State), signal: Signal) -> Nil {
   case state.closed, state.session {
     True, _ -> Nil
     False, None ->
-      transport_js.set_cell(
-        cell,
-        State(..state, pending_signals: [signal, ..state.pending_signals]),
-      )
+      case signal {
+        Message(from, Candidate(candidate)) ->
+          queue_join_candidate(cell, from, candidate)
+        _ ->
+          transport_js.set_cell(
+            cell,
+            State(..state, pending_signals: [signal, ..state.pending_signals]),
+          )
+      }
     False, Some(_) ->
       case signal {
         Roster(peers) -> handle_roster(cell, peers)
@@ -969,6 +1016,9 @@ fn handle_roster(cell: Cell(State), peers: List(String)) -> Nil {
 /// and does nothing more. An open data channel needs no signaling, so to close
 /// the mesh here would destroy the connectivity that stayed.
 fn signaling_failed(cell: Cell(State), detail: String) -> Nil {
+  clear_early_candidates(cell)
+  let state = transport_js.get_cell(cell)
+  transport_js.set_cell(cell, State(..state, early_enabled: False))
   transport_js.get_cell(cell).callbacks.on_error(p2p.SignalingFailed(detail))
 }
 
@@ -1077,10 +1127,20 @@ fn ensure_peer(
               Error(Nil)
             }
             False -> {
-              let peer = new_peer(state.peer_id, peer_id)
+              let candidates = take_early_candidates(cell, peer_id)
+              let state = transport_js.get_cell(cell)
+              let peer =
+                Peer(
+                  ..new_peer(state.peer_id, peer_id),
+                  queued_candidates: candidates,
+                )
               transport_js.set_cell(
                 cell,
-                State(..state, peers: dict.insert(state.peers, peer_id, peer)),
+                State(
+                  ..state,
+                  peers: dict.insert(state.peers, peer_id, peer),
+                  retired_peers: set.delete(state.retired_peers, peer_id),
+                ),
               )
               Ok(#(peer, True))
             }
@@ -1200,16 +1260,14 @@ fn handle_answer(cell: Cell(State), from: String, sdp: String) -> Nil {
 /// and the transport applies the queue in arrival order after a description
 /// arrives.
 ///
-/// The function drops a candidate for a peer that the transport does not know,
-/// and it does not create that peer. A `PeerJoined` signal and an offer are the
-/// two events that introduce a peer. A candidate that arrived before both of
-/// them describes a connection that does not exist yet. To let that candidate
-/// create a peer would also let a flooding peer return at the moment that its
-/// flood closed it.
+/// An unknown peer gets only a bounded, expiring queue in this join. A roster,
+/// join notice, or offer must introduce it before that queue can reach RTC.
+/// Retirement discards the queue and blocks later candidates until a new
+/// introduction. Candidate frames never create or resurrect a peer.
 fn handle_candidate(cell: Cell(State), from: String, candidate: String) -> Nil {
   let known = transport_js.get_cell(cell).peers
   case dict.get(known, from) {
-    Error(Nil) -> Nil
+    Error(Nil) -> queue_early_candidate(cell, from, candidate)
     Ok(peer) ->
       case peer.have_remote_description {
         // Re-adding a candidate the ICE agent already has is a no-operation by
@@ -1245,6 +1303,252 @@ fn handle_candidate(cell: Cell(State), from: String, candidate: String) -> Nil {
               }
           }
       }
+  }
+}
+
+@target(javascript)
+fn candidate_bytes(raw: String) -> Int {
+  bit_array.byte_size(<<raw:utf8>>)
+}
+
+@target(javascript)
+fn take_early_candidates(cell: Cell(State), peer_id: String) -> List(String) {
+  let state = transport_js.get_cell(cell)
+  case dict.get(state.early_candidates, peer_id) {
+    Error(Nil) -> []
+    Ok(early) -> {
+      transport_js.set_cell(
+        cell,
+        State(
+          ..state,
+          early_candidates: dict.delete(state.early_candidates, peer_id),
+        ),
+      )
+      transport_js.clear_timer(early.deadline)
+      early.candidates
+    }
+  }
+}
+
+@target(javascript)
+fn clear_early_candidates(cell: Cell(State)) -> Nil {
+  let state = transport_js.get_cell(cell)
+  transport_js.set_cell(cell, State(..state, early_candidates: dict.new()))
+  dict.values(state.early_candidates)
+  |> list.each(fn(early) { transport_js.clear_timer(early.deadline) })
+}
+
+@target(javascript)
+fn retire_early_peer(cell: Cell(State), peer_id: String) -> Nil {
+  let _ = take_early_candidates(cell, peer_id)
+  let state = transport_js.get_cell(cell)
+  case
+    state.closed
+    || !state.early_enabled
+    || set.contains(state.retired_peers, peer_id)
+  {
+    True -> Nil
+    False -> {
+      let bytes =
+        set.to_list(state.retired_peers)
+        |> list.fold(candidate_bytes(peer_id), fn(total, id) {
+          total + candidate_bytes(id)
+        })
+      case
+        set.size(state.retired_peers) >= max_queued_candidates
+        || bytes > crdt_wire.default_limits().envelope_bytes
+      {
+        True -> {
+          clear_early_candidates(cell)
+          let state = transport_js.get_cell(cell)
+          transport_js.set_cell(cell, State(..state, early_enabled: False))
+          state.callbacks.on_error(p2p.PeerConnectionFailed(
+            peer_id,
+            "early ice retirement limit exceeded",
+          ))
+        }
+        False ->
+          transport_js.set_cell(
+            cell,
+            State(
+              ..state,
+              retired_peers: set.insert(state.retired_peers, peer_id),
+            ),
+          )
+      }
+    }
+  }
+}
+
+@target(javascript)
+fn reject_early_candidate(cell: Cell(State), from: String) -> Nil {
+  let state = transport_js.get_cell(cell)
+  let pending =
+    list.filter(state.pending_signals, fn(signal) {
+      case signal {
+        Message(peer, Candidate(_)) if peer == from -> False
+        _ -> True
+      }
+    })
+  transport_js.set_cell(cell, State(..state, pending_signals: pending))
+  retire_early_peer(cell, from)
+  transport_js.get_cell(cell).callbacks.on_error(p2p.PeerConnectionFailed(
+    from,
+    "early ice candidate queue limit exceeded",
+  ))
+}
+
+// Keep synchronous join callbacks in order without an unbounded candidate queue.
+@target(javascript)
+fn queue_join_candidate(
+  cell: Cell(State),
+  from: String,
+  candidate: String,
+) -> Nil {
+  let state = transport_js.get_cell(cell)
+  use <- bool.guard(
+    !state.early_enabled
+      || from == ""
+      || from == state.peer_id
+      || set.contains(state.retired_peers, from),
+    Nil,
+  )
+  let queued =
+    list.filter_map(state.pending_signals, fn(signal) {
+      case signal {
+        Message(peer, Candidate(raw)) -> Ok(#(peer, raw))
+        _ -> Error(Nil)
+      }
+    })
+  let for_peer =
+    list.filter_map(queued, fn(entry) {
+      case entry.0 == from {
+        True -> Ok(entry.1)
+        False -> Error(Nil)
+      }
+    })
+  use <- bool.guard(list.contains(for_peer, candidate), Nil)
+  let bytes =
+    list.fold(
+      for_peer,
+      candidate_bytes(from) + candidate_bytes(candidate),
+      fn(total, raw) { total + candidate_bytes(raw) },
+    )
+  let peers =
+    list.fold(queued, set.from_list([from]), fn(peers, entry) {
+      set.insert(peers, entry.0)
+    })
+  case
+    list.length(for_peer) >= max_queued_candidates
+    || bytes > crdt_wire.default_limits().envelope_bytes
+    || set.size(peers) >= room_limit()
+  {
+    True -> reject_early_candidate(cell, from)
+    False ->
+      transport_js.set_cell(
+        cell,
+        State(..state, pending_signals: [
+          Message(from, Candidate(candidate)),
+          ..state.pending_signals
+        ]),
+      )
+  }
+}
+
+@target(javascript)
+fn queue_early_candidate(
+  cell: Cell(State),
+  from: String,
+  candidate: String,
+) -> Nil {
+  let state = transport_js.get_cell(cell)
+  case
+    !state.early_enabled
+    || state.closed
+    || from == ""
+    || from == state.peer_id
+    || set.contains(state.retired_peers, from)
+  {
+    True -> Nil
+    False -> {
+      let bytes = candidate_bytes(candidate)
+      let byte_limit = crdt_wire.default_limits().envelope_bytes
+      case dict.get(state.early_candidates, from) {
+        Ok(early) ->
+          case list.contains(early.candidates, candidate) {
+            True -> Nil
+            False ->
+              case
+                list.length(early.candidates) >= max_queued_candidates
+                || early.bytes + bytes > byte_limit
+              {
+                True -> reject_early_candidate(cell, from)
+                False ->
+                  transport_js.set_cell(
+                    cell,
+                    State(
+                      ..state,
+                      early_candidates: dict.insert(
+                        state.early_candidates,
+                        from,
+                        EarlyCandidates(
+                          ..early,
+                          candidates: [candidate, ..early.candidates],
+                          bytes: early.bytes + bytes,
+                        ),
+                      ),
+                    ),
+                  )
+              }
+          }
+        Error(Nil) ->
+          case
+            dict.size(state.early_candidates) + dict.size(state.peers)
+            >= room_limit() - 1
+            || bytes + candidate_bytes(from) > byte_limit
+          {
+            True -> reject_early_candidate(cell, from)
+            False -> {
+              let generation = state.next_early_id
+              let deadline =
+                transport_js.set_timer(
+                  fn() {
+                    case
+                      dict.get(
+                        transport_js.get_cell(cell).early_candidates,
+                        from,
+                      )
+                    {
+                      Ok(early) if early.generation == generation -> {
+                        let _ = take_early_candidates(cell, from)
+                        Nil
+                      }
+                      _ -> Nil
+                    }
+                  },
+                  10_000,
+                )
+              transport_js.set_cell(
+                cell,
+                State(
+                  ..state,
+                  next_early_id: generation + 1,
+                  early_candidates: dict.insert(
+                    state.early_candidates,
+                    from,
+                    EarlyCandidates(
+                      [candidate],
+                      bytes + candidate_bytes(from),
+                      generation,
+                      deadline,
+                    ),
+                  ),
+                ),
+              )
+            }
+          }
+      }
+    }
   }
 }
 
@@ -1614,7 +1918,7 @@ fn teardown(
 /// the room.
 fn drop_peer(cell: Cell(State), peer_id: String) -> Result(Peer, Nil) {
   let state = transport_js.get_cell(cell)
-  case dict.get(state.peers, peer_id) {
+  let removed = case dict.get(state.peers, peer_id) {
     Error(Nil) -> Error(Nil)
     Ok(peer) -> {
       transport_js.set_cell(
@@ -1625,6 +1929,8 @@ fn drop_peer(cell: Cell(State), peer_id: String) -> Result(Peer, Nil) {
       Ok(peer)
     }
   }
+  retire_early_peer(cell, peer_id)
+  removed
 }
 
 @target(javascript)

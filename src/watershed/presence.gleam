@@ -91,6 +91,9 @@ pub fn with_mode(config: Config(a), mode: Mode) -> Config(a) {
 /// Replace the ripple heartbeat interval and the liveness window. Server mode
 /// ignores both values. It has no heartbeat in the browser at all, because the
 /// connection *is* the liveness signal.
+/// Ripple mode requires both values to be positive. The driver reports
+/// `Rejected("invalid_ripple_timing", ...)` when it selects ripple mode with
+/// invalid timing. `Auto` uses the same check when it selects ripple mode.
 pub fn with_ripple_timing(
   config: Config(a),
   heartbeat_milliseconds heartbeat_milliseconds: Int,
@@ -206,7 +209,7 @@ pub type PresenceError {
   /// The application forced `Mode.Server` against a server that does not
   /// announce `presence_v1`.
   UnsupportedPresence
-  /// The server rejected a presence command.
+  /// The server rejected a presence command, or the driver rejected its timing.
   Rejected(code: String, message: String)
   /// The metadata of one peer failed the decoder of the application. This
   /// module dropped that entry and kept the rest of the roster.

@@ -218,6 +218,22 @@ export function closePool(pool) {
   return undefined;
 }
 
+// Terminal failure must not wait for an unfinished key derivation or publish.
+export function retirePool(pool) {
+  pool.closing = true;
+  pool.closed = true;
+  for (const entry of pool.entries) {
+    entry.dead = true;
+    entry.queue = [];
+    try {
+      entry.socket.close();
+    } catch {
+      // Already closing; asked for.
+    }
+  }
+  return undefined;
+}
+
 // ── receiving ───────────────────────────────────────────────────────────────
 
 function receive(pool, event) {
