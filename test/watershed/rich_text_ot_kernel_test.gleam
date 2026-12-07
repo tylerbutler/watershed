@@ -1,5 +1,6 @@
 import gleam/option.{None, Some}
 import test_support/expect
+import watershed/channel
 import watershed/ot_client
 import watershed/rich_text_ot
 import watershed/rich_text_ot_kernel.{RichTextOtChanged, RichTextOtWireOperation} as kernel
@@ -12,6 +13,51 @@ fn document(raw: String) -> rich_text_ot.Document {
 fn delta(raw: String) -> rich_text_ot.Delta {
   let assert Ok(delta) = rich_text_ot.parse_delta(raw)
   delta
+}
+
+pub fn issue30_summary_restores_sparse_transform_window_test() -> Nil {
+  let a = RichTextOtWireOperation(0, delta("[{\"insert\":\"A\"}]"))
+  let b = RichTextOtWireOperation(0, delta("[{\"insert\":\"B\"}]"))
+  let c =
+    RichTextOtWireOperation(7, delta("[{\"retain\":2},{\"insert\":\"C\"}]"))
+  let #(source, _) =
+    kernel.apply_remote(kernel.new(), a, 3, 0) |> expect.to_be_ok()
+  let snapshot =
+    channel.snapshot(channel.RichTextOtState(source)) |> expect.to_be_ok()
+  let assert channel.RichTextOtState(restored) =
+    channel.from_snapshot(snapshot, replica: "restored") |> expect.to_be_ok()
+  let #(source, _) = kernel.apply_remote(source, b, 7, 0) |> expect.to_be_ok()
+  let #(restored, _) =
+    kernel.apply_remote(restored, b, 7, 0) |> expect.to_be_ok()
+  restored.sequenced |> expect.to_equal(document("[{\"insert\":\"AB\"}]"))
+  let #(source, _) = kernel.apply_remote(source, c, 9, 7) |> expect.to_be_ok()
+  let #(restored, _) =
+    kernel.apply_remote(restored, c, 9, 7) |> expect.to_be_ok()
+  restored.sequenced |> expect.to_equal(source.sequenced)
+  restored.log |> expect.to_equal([ot_client.LogEntry(9, c.delta)])
+}
+
+pub fn issue30_delayed_promotion_sends_rebased_operation_test() -> Nil {
+  let a = delta("[{\"insert\":\"A\"}]")
+  let b = delta("[{\"retain\":1},{\"insert\":\"B\"}]")
+  let #(state, _, _) = kernel.submit(kernel.new(), a, 0) |> expect.to_be_ok()
+  let #(state, _, _) = kernel.submit(state, b, 0) |> expect.to_be_ok()
+  let #(state, _) =
+    kernel.ack_local(state, RichTextOtWireOperation(0, a), 3, 0)
+    |> expect.to_be_ok()
+  let remote = RichTextOtWireOperation(3, delta("[{\"insert\":\"X\"}]"))
+  let #(state, _) =
+    kernel.apply_remote(state, remote, 7, 7) |> expect.to_be_ok()
+  let #(state, sent) = kernel.take_outbound(state)
+  sent
+  |> expect.to_equal(
+    Some(RichTextOtWireOperation(
+      7,
+      delta("[{\"retain\":2},{\"insert\":\"B\"}]"),
+    )),
+  )
+  state.log |> expect.to_equal([])
+  kernel.view(state) |> expect.to_equal(Ok(document("[{\"insert\":\"XAB\"}]")))
 }
 
 pub fn new_summary_and_view_test() -> Nil {

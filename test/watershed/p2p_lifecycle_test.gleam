@@ -676,6 +676,7 @@ fn expect_unsupported_p2p(result: Result(a, channel.ChannelError)) -> Nil {
     Error(channel.UnsupportedP2p(_)) -> Nil
     Ok(_)
     | Error(channel.UnexpectedAck(..))
+    | Error(channel.UnsupportedOtWindow(..))
     | Error(channel.WrongChannelType(..))
     | Error(channel.CorruptRemoteOperation(..))
     | Error(channel.OrMapOperationFailed(..)) ->

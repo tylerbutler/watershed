@@ -341,7 +341,7 @@ fn apply_initial_layout(
           list.append(channels, [
             Channel(
               definition.id,
-              channel.fluid_attributes(channel.snapshot_type(snapshot)),
+              channel.snapshot_attributes(snapshot),
               snapshot,
             ),
           ]),
@@ -606,15 +606,17 @@ pub fn native(
   )
   use entries <- result.try(
     list.try_map(channels, fn(entry) {
+      use _ <- result.try(validate_ot_snapshot(
+        entry.1,
+        sequence_number,
+        minimum_sequence_number,
+        entry.0,
+      ))
       case string.split(entry.0, "/") {
         [store, id] if store != "" && id != "" ->
           Ok(#(
             store,
-            Channel(
-              id,
-              channel.fluid_attributes(channel.snapshot_type(entry.1)),
-              entry.1,
-            ),
+            Channel(id, channel.snapshot_attributes(entry.1), entry.1),
           ))
         _ ->
           Error(fluid_summary.MalformedEntry(
@@ -1189,8 +1191,13 @@ fn decode_datastore(
               )
             }),
           )
+          use version <- result.try(text(
+            attributes,
+            ["snapshotFormatVersion"],
+            channel_path,
+          ))
           use decoder <- result.try(
-            channel.snapshot_decoder(kind)
+            channel.snapshot_decoder_version(kind, version)
             |> result.map_error(fn(error) {
               fluid_summary.MalformedEntry(
                 channel_path <> "/header",
@@ -1211,6 +1218,12 @@ fn decode_datastore(
       use _ <- result.try(validate_attributes(
         attributes,
         snapshot,
+        channel_path,
+      ))
+      use _ <- result.try(validate_ot_snapshot(
+        snapshot,
+        sequence_number,
+        minimum_sequence_number,
         channel_path,
       ))
       Ok(Channel(entry.0, attributes, snapshot))
@@ -1246,6 +1259,50 @@ fn bind_json_string_references(
   }
 }
 
+fn captured_attributes(
+  attributes: Json,
+  snapshot: channel.Snapshot,
+  path: String,
+) -> Result(Json, SummaryError) {
+  case snapshot {
+    channel.JsonOtWindowSnapshot(_) | channel.RichTextOtWindowSnapshot(_) -> {
+      use kind <- result.try(text(attributes, ["type"], path))
+      use version <- result.try(text(
+        attributes,
+        ["snapshotFormatVersion"],
+        path,
+      ))
+      use package <- result.try(text(attributes, ["packageVersion"], path))
+      use _ <- result.try(require(
+        kind == channel.fluid_type_to_string(channel.snapshot_type(snapshot))
+          && { version == "1" || version == "2" }
+          && package == "1",
+        path,
+        "unsupported OT channel attributes",
+      ))
+      use fields <- result.try(
+        json.parse(
+          json.to_string(attributes),
+          decode.dict(decode.string, wire.json_value_decoder()),
+        )
+        |> result.map_error(fn(_) {
+          fluid_summary.MalformedEntry(path, "invalid channel attributes")
+        }),
+      )
+      Ok(
+        json.object(
+          dict.to_list(dict.insert(
+            fields,
+            "snapshotFormatVersion",
+            json.string("2"),
+          )),
+        ),
+      )
+    }
+    _ -> Ok(attributes)
+  }
+}
+
 fn validate_attributes(
   attributes: Json,
   snapshot: channel.Snapshot,
@@ -1257,7 +1314,7 @@ fn validate_attributes(
   let expected = case channel.snapshot_type(snapshot) {
     channel.TreeChannel -> #("0.0.0", "3.1.0")
     channel.MapChannel -> #("0.2", "3.1.0")
-    _ -> #("1", "1")
+    _ -> #(channel.snapshot_format_version(snapshot), "1")
   }
   require(
     kind == channel.fluid_type_to_string(channel.snapshot_type(snapshot))
@@ -1266,6 +1323,23 @@ fn validate_attributes(
     path <> "/.attributes",
     "unsupported channel attributes",
   )
+}
+
+fn validate_ot_snapshot(
+  snapshot: channel.Snapshot,
+  head: Int,
+  floor: Int,
+  path: String,
+) -> Result(Nil, SummaryError) {
+  case channel.snapshot_type(snapshot) {
+    channel.JsonOtChannel | channel.RichTextOtChannel ->
+      channel.from_snapshot_at(snapshot, "summary", head, floor)
+      |> result.map(fn(_) { Nil })
+      |> result.map_error(fn(error) {
+        fluid_summary.UnsupportedEntry(path, string.inspect(error))
+      })
+    _ -> Ok(Nil)
+  }
 }
 
 pub fn encode(summary: DocumentSummary) -> Result(SummaryEntry, SummaryError) {
@@ -1302,6 +1376,12 @@ pub fn encode(summary: DocumentSummary) -> Result(SummaryEntry, SummaryError) {
     list.try_map(datastores, fn(store) {
       use channels <- result.try(
         list.try_map(store.channels, fn(item) {
+          use _ <- result.try(validate_ot_snapshot(
+            item.snapshot,
+            sequence_number,
+            minimum_sequence_number,
+            "/.channels/" <> store.id <> "/.channels/" <> item.id,
+          ))
           use entries <- result.try(case item.snapshot {
             channel.TreeSnapshot(snapshot) -> {
               use compressor <- result.try(case compressor {
@@ -1719,6 +1799,11 @@ pub fn capture(
                 "/.channels/" <> entry.0 <> "/.attributes",
               )),
             )
+            use attributes <- result.try(captured_attributes(
+              attributes,
+              entry.1,
+              "/.channels/" <> entry.0,
+            ))
             use _ <- result.try(validate_attributes(
               attributes,
               entry.1,

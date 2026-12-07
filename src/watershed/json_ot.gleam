@@ -395,14 +395,21 @@ fn preimages_equal(actual: JsonValue, expected: JsonValue) -> Bool {
       && list.all(list.zip(left, right), fn(pair) {
         preimages_equal(pair.0, pair.1)
       })
-    VObject(left), VObject(right) ->
-      list.length(left) == list.length(right)
-      && list.all(left, fn(member) {
-        case list.key_find(right, member.0) {
-          Ok(value) -> preimages_equal(member.1, value)
-          Error(_) -> False
+    VObject(left), VObject(right) -> {
+      case list.length(left) == list.length(right) {
+        False -> False
+        True -> {
+          // Keep the first value for a key, as list.key_find does.
+          let right = dict.from_list(list.reverse(right))
+          list.all(left, fn(member) {
+            case dict.get(right, member.0) {
+              Ok(value) -> preimages_equal(member.1, value)
+              Error(_) -> False
+            }
+          })
         }
-      })
+      }
+    }
     _, _ -> actual == expected
   }
 }

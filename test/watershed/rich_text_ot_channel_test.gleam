@@ -14,6 +14,7 @@ import watershed/tree/checked_test as checked
 
 import gleam/dynamic/decode
 import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
 import test_support/expect
 
@@ -23,6 +24,7 @@ import watershed/json_ot
 import watershed/ot_client
 import watershed/rich_text_ot
 import watershed/rich_text_ot_kernel
+import watershed/wire/fluid_container
 import watershed/wire/op as wire_op
 
 fn document(raw: String) -> rich_text_ot.Document {
@@ -57,6 +59,222 @@ fn meta(
 
 // ── channel type dispatch ────────────────────────────────────────────────────
 
+pub fn issue30_legacy_json_document_with_window_keys_roundtrips_test() -> Nil {
+  let legacy =
+    json_ot.parse_json(
+      "{\"formatVersion\":2,\"document\":[],\"windowFloor\":0,\"headSequenceNumber\":0,\"history\":[]}",
+    )
+    |> expect.to_be_ok()
+  let snapshot = channel.JsonOtSnapshot(legacy)
+  let assert fluid_container.ChannelAttach(_, kind, encoded) =
+    wire_op.attachment_message("watershed/json", snapshot) |> expect.to_be_ok()
+  let decoded =
+    wire_op.decode_attach_snapshot(kind, encoded)
+    |> expect.to_be_ok()
+  decoded |> expect.to_equal(snapshot)
+}
+
+pub fn issue30_fix1_rich_history_checks_content_and_scalar_boundaries_test() -> Nil {
+  let emoji = document("[{\"insert\":\"\\ud83d\\ude00\"}]")
+  list.each(
+    [
+      ot_client.Window(emoji, 0, 1, [
+        ot_client.LogEntry(1, delta("[{\"insert\":\"A\"}]")),
+      ]),
+      ot_client.Window(document("[{\"insert\":\"B\"}]"), 0, 1, [
+        ot_client.LogEntry(1, delta("[{\"insert\":\"A\"}]")),
+      ]),
+      ot_client.Window(document("[{\"insert\":\"\\ud83d\\ude00A\"}]"), 0, 1, [
+        ot_client.LogEntry(1, delta("[{\"retain\":1},{\"insert\":\"A\"}]")),
+      ]),
+    ],
+    fn(window) {
+      rich_text_ot_kernel.from_window(window) |> expect.to_be_error()
+      Nil
+    },
+  )
+}
+
+pub fn issue30_fix1_rich_deletions_and_attribute_history_remain_readable_test() -> Nil {
+  let #(state, _) =
+    rich_text_ot_kernel.apply_remote(
+      rich_text_ot_kernel.new(),
+      rich_text_ot_kernel.RichTextOtWireOperation(
+        0,
+        delta("[{\"insert\":\"\\ud83d\\ude00A\"}]"),
+      ),
+      1,
+      0,
+    )
+    |> expect.to_be_ok()
+  let #(state, _) =
+    rich_text_ot_kernel.apply_remote(
+      state,
+      rich_text_ot_kernel.RichTextOtWireOperation(1, delta("[{\"delete\":2}]")),
+      2,
+      0,
+    )
+    |> expect.to_be_ok()
+  let #(state, _) =
+    rich_text_ot_kernel.apply_remote(
+      state,
+      rich_text_ot_kernel.RichTextOtWireOperation(
+        2,
+        delta("[{\"retain\":1,\"attributes\":{\"bold\":true}}]"),
+      ),
+      3,
+      0,
+    )
+    |> expect.to_be_ok()
+  rich_text_ot_kernel.from_window(rich_text_ot_kernel.snapshot(state))
+  |> expect.to_equal(Ok(state))
+}
+
+pub fn issue30_fix1_v2_ot_attaches_are_rejected_test() -> Nil {
+  list.each(issue30_v2_attach_windows(), fn(snapshot) {
+    let kind = channel.fluid_type_to_string(channel.snapshot_type(snapshot))
+    let encoded =
+      json.object([
+        #(
+          "entries",
+          json.preprocessed_array(
+            list.map(
+              [
+                #(".attributes", channel.snapshot_attributes(snapshot)),
+                #(
+                  "header",
+                  channel.encode_snapshot(snapshot) |> expect.to_be_ok(),
+                ),
+              ],
+              fn(blob) {
+                json.object([
+                  #("path", json.string(blob.0)),
+                  #("mode", json.string("100644")),
+                  #("type", json.string("Blob")),
+                  #(
+                    "value",
+                    json.object([
+                      #("contents", json.string(json.to_string(blob.1))),
+                      #("encoding", json.string("utf-8")),
+                    ]),
+                  ),
+                ])
+              },
+            ),
+          ),
+        ),
+      ])
+    wire_op.decode_attach_snapshot(kind, encoded) |> expect.to_be_error()
+    Nil
+  })
+}
+
+pub fn issue30_fix1_v2_ot_attach_writers_refuse_windows_test() -> Nil {
+  list.each(issue30_v2_attach_windows(), fn(snapshot) {
+    wire_op.attachment_message("watershed/ot", snapshot) |> expect.to_be_error()
+    Nil
+  })
+}
+
+fn issue30_v2_attach_windows() -> List(channel.Snapshot) {
+  [
+    channel.JsonOtWindowSnapshot(
+      ot_client.Window(json_ot.VArray([]), 0, 99, []),
+    ),
+    channel.RichTextOtWindowSnapshot(
+      ot_client.Window(rich_text_ot.empty_document(), 0, 99, []),
+    ),
+  ]
+}
+
+pub fn issue30_rich_history_rejects_impossible_apply_context_test() -> Nil {
+  let decoder =
+    channel.snapshot_decoder_version(channel.RichTextOtChannel, "2")
+    |> expect.to_be_ok()
+  let snapshot =
+    json.parse(
+      "{\"formatVersion\":2,\"document\":[{\"insert\":\"A\"}],\"windowFloor\":0,\"headSequenceNumber\":3,\"history\":[{\"sequenceNumber\":3,\"operation\":[{\"retain\":2},{\"insert\":\"X\"}]}]}",
+      decoder,
+    )
+    |> expect.to_be_ok()
+  channel.from_snapshot_at(snapshot, "reader", 3, 0) |> expect.to_be_error()
+  Nil
+}
+
+pub fn issue30_restoration_validates_history_before_trimming_test() -> Nil {
+  let component =
+    json_ot.Component(
+      ..json_ot.object_insert([json_ot.Key("n")], json_ot.VNull),
+      object_insert: None,
+      na: Some(json_ot.NInt(0)),
+    )
+  let snapshot =
+    channel.JsonOtWindowSnapshot(
+      ot_client.Window(
+        json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(7)))]),
+        0,
+        2,
+        [ot_client.LogEntry(2, [component])],
+      ),
+    )
+  case channel.from_snapshot_at(snapshot, "replica", 2, 2) {
+    Error(channel.UnsupportedOtWindow(_)) -> Nil
+    _ -> panic as "unsupported history must not disappear during restoration"
+  }
+}
+
+pub fn issue30_legacy_and_window_context_boundaries_test() -> Nil {
+  list.each(
+    [
+      channel.JsonOtSnapshot(json_ot.VArray([])),
+      channel.RichTextOtSnapshot(rich_text_ot.empty_document()),
+    ],
+    fn(legacy) {
+      let state =
+        channel.from_snapshot_at(legacy, "replica", 3, 3)
+        |> expect.to_be_ok()
+      let snapshot = channel.snapshot_at(state, 4, 3) |> expect.to_be_ok()
+      channel.from_snapshot_at(snapshot, "reader", 4, 2) |> expect.to_be_error()
+      channel.from_snapshot_at(snapshot, "reader", 5, 3) |> expect.to_be_error()
+      Nil
+    },
+  )
+}
+
+pub fn issue30_window_codecs_refuse_malformed_history_test() -> Nil {
+  list.each([channel.JsonOtChannel, channel.RichTextOtChannel], fn(kind) {
+    let decoder =
+      channel.snapshot_decoder_version(kind, "2") |> expect.to_be_ok()
+    let doc = "[]"
+    list.each(
+      [
+        "{\"formatVersion\":3,\"document\":"
+          <> doc
+          <> ",\"windowFloor\":0,\"headSequenceNumber\":3,\"history\":[]}",
+        "{\"formatVersion\":2,\"document\":"
+          <> doc
+          <> ",\"windowFloor\":0,\"headSequenceNumber\":3}",
+        "{\"formatVersion\":2,\"document\":"
+          <> doc
+          <> ",\"windowFloor\":4,\"headSequenceNumber\":3,\"history\":[]}",
+        "{\"formatVersion\":2,\"document\":"
+          <> doc
+          <> ",\"windowFloor\":0,\"headSequenceNumber\":3,\"history\":[{\"sequenceNumber\":3,\"operation\":[]},{\"sequenceNumber\":3,\"operation\":[]}]}",
+        "{\"formatVersion\":2,\"document\":"
+          <> doc
+          <> ",\"windowFloor\":0,\"headSequenceNumber\":3,\"history\":[{\"sequenceNumber\":4,\"operation\":[]}]}",
+        "{\"formatVersion\":2,\"document\":"
+          <> doc
+          <> ",\"windowFloor\":1,\"headSequenceNumber\":3,\"history\":[{\"sequenceNumber\":1,\"operation\":[]}]}",
+      ],
+      fn(raw) {
+        json.parse(raw, decoder) |> expect.to_be_error()
+        Nil
+      },
+    )
+  })
+}
+
 pub fn rich_text_ot_channel_type_round_trips_test() -> Nil {
   let kind = channel.RichTextOtChannel
   channel.type_to_string(kind) |> expect.to_equal("richTextOt")
@@ -77,7 +295,11 @@ pub fn rich_text_ot_init_type_and_new_dispatch_test() -> Nil {
   let state = channel.new(channel.InitRichTextOt, replica: "client-a")
   channel.channel_type(state) |> expect.to_equal(channel.RichTextOtChannel)
   checked.value(channel.snapshot(state))
-  |> expect.to_equal(channel.RichTextOtSnapshot(rich_text_ot.empty_document()))
+  |> expect.to_equal(
+    channel.RichTextOtWindowSnapshot(
+      ot_client.Window(rich_text_ot.empty_document(), 0, 0, []),
+    ),
+  )
 }
 
 pub fn rich_text_ot_snapshot_type_dispatch_test() -> Nil {
@@ -234,7 +456,11 @@ pub fn rich_text_ot_attach_snapshot_includes_pending_persisted_excludes_it_test(
   let state = channel.RichTextOtState(kernel)
 
   checked.value(channel.snapshot(state))
-  |> expect.to_equal(channel.RichTextOtSnapshot(rich_text_ot.empty_document()))
+  |> expect.to_equal(
+    channel.RichTextOtWindowSnapshot(
+      ot_client.Window(rich_text_ot.empty_document(), 0, 0, []),
+    ),
+  )
   checked.value(channel.attach_snapshot(state))
   |> expect.to_equal(
     channel.RichTextOtSnapshot(document("[{\"insert\":\"A\"}]")),

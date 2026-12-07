@@ -56,7 +56,9 @@
 //// after the author already rebased it under another id. The two replicas then
 //// give opposite sides to the same pair, and the document forks.
 
+import gleam/dynamic/decode.{type Decoder}
 import gleam/int
+import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -70,6 +72,116 @@ import gleam/result
 /// is the head context at its `sequence_number`.
 pub type LogEntry(operation) {
   LogEntry(sequence_number: Int, operation: operation)
+}
+
+/// The confirmed document and its complete retained transform window.
+pub type Window(document, operation) {
+  Window(
+    document: document,
+    window_floor: Int,
+    head_sequence_number: Int,
+    history: List(LogEntry(operation)),
+  )
+}
+
+/// Check the window positions. Channel sequence positions can be sparse.
+pub fn validate_window(
+  window: Window(document, operation),
+) -> Result(Nil, String) {
+  use _ <- result.try(
+    case
+      window.window_floor >= 0
+      && window.head_sequence_number >= window.window_floor
+    {
+      True -> Ok(Nil)
+      False -> Error("invalid OT window bounds")
+    },
+  )
+  use _ <- result.try(
+    list.try_fold(window.history, window.window_floor, fn(previous, entry) {
+      case
+        entry.sequence_number > previous
+        && entry.sequence_number <= window.head_sequence_number
+      {
+        True -> Ok(entry.sequence_number)
+        False -> Error("OT history positions must increase within the window")
+      }
+    }),
+  )
+  Ok(Nil)
+}
+
+pub fn capture_window(
+  window: Window(document, operation),
+  head: Int,
+  floor: Int,
+) -> Result(Window(document, operation), String) {
+  use _ <- result.try(validate_window(window))
+  case
+    floor >= window.window_floor
+    && head >= window.head_sequence_number
+    && floor <= head
+  {
+    True ->
+      Ok(Window(window.document, floor, head, gc_log(window.history, floor)))
+    False -> Error("required OT history is outside the retained window")
+  }
+}
+
+pub fn restore_window(
+  window: Window(document, operation),
+  head: Int,
+  floor: Int,
+) -> Result(Window(document, operation), String) {
+  case window.head_sequence_number == head {
+    True -> capture_window(window, head, floor)
+    False -> Error("OT window head does not match the document summary")
+  }
+}
+
+pub fn encode_window(
+  window: Window(document, operation),
+  encode_document: fn(document) -> Json,
+  encode_operation: fn(operation) -> Json,
+) -> Json {
+  json.object([
+    #("formatVersion", json.int(2)),
+    #("document", encode_document(window.document)),
+    #("windowFloor", json.int(window.window_floor)),
+    #("headSequenceNumber", json.int(window.head_sequence_number)),
+    #(
+      "history",
+      json.array(window.history, fn(entry) {
+        json.object([
+          #("sequenceNumber", json.int(entry.sequence_number)),
+          #("operation", encode_operation(entry.operation)),
+        ])
+      }),
+    ),
+  ])
+}
+
+pub fn window_decoder(
+  document: Decoder(document),
+  operation: Decoder(operation),
+) -> Decoder(Window(document, operation)) {
+  use version <- decode.field("formatVersion", decode.int)
+  use document <- decode.field("document", document)
+  use floor <- decode.field("windowFloor", decode.int)
+  use head <- decode.field("headSequenceNumber", decode.int)
+  use history <- decode.field(
+    "history",
+    decode.list({
+      use sequence <- decode.field("sequenceNumber", decode.int)
+      use operation <- decode.field("operation", operation)
+      decode.success(LogEntry(sequence, operation))
+    }),
+  )
+  let window = Window(document, floor, head, history)
+  case version == 2, validate_window(window) {
+    True, Ok(_) -> decode.success(window)
+    _, _ -> decode.failure(window, "valid formatVersion 2 OT window")
+  }
 }
 
 /// Fold an incoming operation past every logged entry that sequenced inside its

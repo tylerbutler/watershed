@@ -55,6 +55,7 @@ import watershed/map_kernel
 import watershed/mv_register_kernel
 import watershed/or_map_kernel
 import watershed/or_set_kernel
+import watershed/ot_client
 import watershed/pact_map_kernel
 import watershed/pn_counter_kernel
 import watershed/register_map_kernel
@@ -169,6 +170,29 @@ pub fn fluid_attributes(channel_type: ChannelType) -> Json {
     #("type", json.string(fluid_type_to_string(channel_type))),
     #("snapshotFormatVersion", json.string(snapshot_version)),
     #("packageVersion", json.string(package_version)),
+  ])
+}
+
+pub fn snapshot_format_version(snapshot: Snapshot) -> String {
+  case snapshot {
+    JsonOtWindowSnapshot(_) | RichTextOtWindowSnapshot(_) -> "2"
+    MapSnapshot(_) -> "0.2"
+    TreeSnapshot(_) -> "0.0.0"
+    _ -> "1"
+  }
+}
+
+pub fn snapshot_attributes(snapshot: Snapshot) -> Json {
+  json.object([
+    #("type", json.string(fluid_type_to_string(snapshot_type(snapshot)))),
+    #("snapshotFormatVersion", json.string(snapshot_format_version(snapshot))),
+    #(
+      "packageVersion",
+      json.string(case snapshot_type(snapshot) {
+        MapChannel | TreeChannel -> "3.1.0"
+        _ -> "1"
+      }),
+    ),
   ])
 }
 
@@ -427,6 +451,9 @@ pub type Snapshot {
   TaskManagerSnapshot(queues: List(#(String, List(Int))))
   PactMapSnapshot(entries: List(#(String, pact_map_kernel.Pact)))
   JsonOtSnapshot(document: json_ot.JsonValue)
+  JsonOtWindowSnapshot(
+    window: ot_client.Window(json_ot.JsonValue, json_ot.Operation),
+  )
   DirectorySnapshot(summary: directory_kernel.DirectorySummary)
   FifoWorkQueueSnapshot(
     queue: List(Json),
@@ -434,6 +461,9 @@ pub type Snapshot {
   )
   SequenceCrdtSummary(state: Sequence(Json))
   RichTextOtSnapshot(document: rich_text_ot.Document)
+  RichTextOtWindowSnapshot(
+    window: ot_client.Window(rich_text_ot.Document, rich_text_ot.Delta),
+  )
   TextCrdtSummary(state: Text)
   TreeSnapshot(snapshot: tree_kernel.TreeSnapshot)
 }
@@ -534,6 +564,7 @@ pub type ChannelError {
   TreeFailure(error: tree_types.TreeError)
   MissingDocumentContext(detail: String)
   UnsupportedTreeOperation(detail: String)
+  UnsupportedOtWindow(detail: String)
 }
 
 pub fn channel_type(state: ChannelState) -> ChannelType {
@@ -580,11 +611,11 @@ pub fn snapshot_type(snapshot: Snapshot) -> ChannelType {
     ClaimsSnapshot(_) -> ClaimsChannel
     TaskManagerSnapshot(_) -> TaskManagerChannel
     PactMapSnapshot(_) -> PactMapChannel
-    JsonOtSnapshot(_) -> JsonOtChannel
+    JsonOtSnapshot(_) | JsonOtWindowSnapshot(_) -> JsonOtChannel
     DirectorySnapshot(_) -> DirectoryChannel
     FifoWorkQueueSnapshot(_, _) -> FifoWorkQueueChannel
     SequenceCrdtSummary(_) -> SequenceCrdtChannel
-    RichTextOtSnapshot(_) -> RichTextOtChannel
+    RichTextOtSnapshot(_) | RichTextOtWindowSnapshot(_) -> RichTextOtChannel
     TextCrdtSummary(_) -> TextCrdtChannel
     TreeSnapshot(_) -> TreeChannel
   }
@@ -693,6 +724,10 @@ pub fn from_snapshot(
       Ok(PactMapState(pact_map_kernel.from_summary(entries)))
     JsonOtSnapshot(document) ->
       Ok(JsonOtState(json_ot_kernel.from_summary(document)))
+    JsonOtWindowSnapshot(window) ->
+      json_ot_kernel.from_window(window)
+      |> result.map(JsonOtState)
+      |> result.map_error(string.inspect)
     DirectorySnapshot(summary) ->
       Ok(DirectoryState(directory_kernel.from_summary(summary)))
     FifoWorkQueueSnapshot(queue, jobs) ->
@@ -706,6 +741,10 @@ pub fn from_snapshot(
       )
     RichTextOtSnapshot(document) ->
       Ok(RichTextOtState(rich_text_ot_kernel.from_summary(document)))
+    RichTextOtWindowSnapshot(window) ->
+      rich_text_ot_kernel.from_window(window)
+      |> result.map(RichTextOtState)
+      |> result.map_error(string.inspect)
     TextCrdtSummary(state) ->
       Ok(
         TextCrdtState(text_crdt_kernel.from_sequenced(
@@ -714,6 +753,100 @@ pub fn from_snapshot(
         )),
       )
     TreeSnapshot(_) -> Error("tree snapshot requires document context")
+  }
+}
+
+/// Restore an OT summary against the document head and required history floor.
+pub fn from_snapshot_at(
+  snapshot: Snapshot,
+  replica: String,
+  head: Int,
+  floor: Int,
+) -> Result(ChannelState, ChannelError) {
+  case snapshot {
+    JsonOtSnapshot(document) -> {
+      use _ <- result.try(legacy_ot_context(head, floor))
+      restore_json_window(ot_client.Window(document, floor, head, []))
+    }
+    RichTextOtSnapshot(document) -> {
+      use _ <- result.try(legacy_ot_context(head, floor))
+      restore_rich_window(ot_client.Window(document, floor, head, []))
+    }
+    JsonOtWindowSnapshot(window) -> {
+      use _ <- result.try(restore_json_window(window))
+      use window <- result.try(
+        ot_client.restore_window(window, head, floor)
+        |> result.map_error(UnsupportedOtWindow),
+      )
+      restore_json_window(window)
+    }
+    RichTextOtWindowSnapshot(window) -> {
+      use _ <- result.try(restore_rich_window(window))
+      use window <- result.try(
+        ot_client.restore_window(window, head, floor)
+        |> result.map_error(UnsupportedOtWindow),
+      )
+      restore_rich_window(window)
+    }
+    _ ->
+      from_snapshot(snapshot, replica: replica)
+      |> result.map_error(CorruptRemoteOperation)
+  }
+}
+
+fn legacy_ot_context(head: Int, floor: Int) -> Result(Nil, ChannelError) {
+  case head >= 0 && floor == head {
+    True -> Ok(Nil)
+    False ->
+      Error(UnsupportedOtWindow(
+        "legacy OT summary has no required pre-head transform history",
+      ))
+  }
+}
+
+fn restore_json_window(
+  window: ot_client.Window(json_ot.JsonValue, json_ot.Operation),
+) -> Result(ChannelState, ChannelError) {
+  json_ot_kernel.from_window(window)
+  |> result.map(JsonOtState)
+  |> result.map_error(fn(error) { UnsupportedOtWindow(string.inspect(error)) })
+}
+
+fn restore_rich_window(
+  window: ot_client.Window(rich_text_ot.Document, rich_text_ot.Delta),
+) -> Result(ChannelState, ChannelError) {
+  rich_text_ot_kernel.from_window(window)
+  |> result.map(RichTextOtState)
+  |> result.map_error(fn(error) { UnsupportedOtWindow(string.inspect(error)) })
+}
+
+pub fn snapshot_at(
+  state: ChannelState,
+  head: Int,
+  floor: Int,
+) -> Result(Snapshot, ChannelError) {
+  case state {
+    JsonOtState(kernel) -> {
+      use window <- result.try(
+        ot_client.capture_window(json_ot_kernel.snapshot(kernel), head, floor)
+        |> result.map_error(UnsupportedOtWindow),
+      )
+      use _ <- result.try(restore_json_window(window))
+      Ok(JsonOtWindowSnapshot(window))
+    }
+    RichTextOtState(kernel) -> {
+      use window <- result.try(
+        ot_client.capture_window(
+          rich_text_ot_kernel.snapshot(kernel),
+          head,
+          floor,
+        )
+        |> result.map_error(UnsupportedOtWindow),
+      )
+      use _ <- result.try(restore_rich_window(window))
+      Ok(RichTextOtWindowSnapshot(window))
+    }
+    _ -> snapshot(state)
   }
 }
 
@@ -758,7 +891,8 @@ pub fn snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
       Ok(TaskManagerSnapshot(task_manager_kernel.summary_queues(kernel)))
     PactMapState(kernel) ->
       Ok(PactMapSnapshot(pact_map_kernel.summary_entries(kernel)))
-    JsonOtState(kernel) -> Ok(JsonOtSnapshot(json_ot_kernel.summary(kernel)))
+    JsonOtState(kernel) ->
+      Ok(JsonOtWindowSnapshot(json_ot_kernel.snapshot(kernel)))
     DirectoryState(kernel) ->
       Ok(DirectorySnapshot(directory_kernel.summary_tree(kernel)))
     FifoWorkQueueState(kernel) ->
@@ -768,7 +902,7 @@ pub fn snapshot(state: ChannelState) -> Result(Snapshot, ChannelError) {
       ))
     SequenceCrdtState(kernel) -> Ok(SequenceCrdtSummary(kernel.sequenced))
     RichTextOtState(kernel) ->
-      Ok(RichTextOtSnapshot(rich_text_ot_kernel.summary(kernel)))
+      Ok(RichTextOtWindowSnapshot(rich_text_ot_kernel.snapshot(kernel)))
     TextCrdtState(kernel) -> Ok(TextCrdtSummary(kernel.sequenced))
     TreeState(kernel) ->
       tree_kernel.snapshot(kernel)
@@ -1034,6 +1168,8 @@ pub fn apply_remote(
           Ok(#(JsonOtState(kernel), list.map(events, JsonOtEvent), []))
         Error(json_ot_kernel.UnexpectedAck(detail)) ->
           Error(UnexpectedAck(detail))
+        Error(json_ot_kernel.UnsupportedWindow(detail)) ->
+          Error(UnsupportedOtWindow(detail))
         Error(json_ot_kernel.OtFailure(error)) ->
           Error(CorruptRemoteOperation(json_ot_error_detail(error)))
         Error(json_ot_kernel.UnsupportedHistory(name)) ->
@@ -1078,6 +1214,8 @@ pub fn apply_remote(
           Ok(#(RichTextOtState(kernel), list.map(events, RichTextOtEvent), []))
         Error(rich_text_ot_kernel.UnexpectedAck(detail)) ->
           Error(UnexpectedAck(detail))
+        Error(rich_text_ot_kernel.UnsupportedWindow(detail)) ->
+          Error(UnsupportedOtWindow(detail))
         Error(rich_text_ot_kernel.RichTextOtFailure(error)) ->
           Error(CorruptRemoteOperation(rich_text_ot_error_detail(error)))
       }
@@ -1725,6 +1863,8 @@ pub fn ack_local(
       {
         Ok(#(kernel, events)) ->
           Ok(#(JsonOtState(kernel), list.map(events, JsonOtEvent), None))
+        Error(json_ot_kernel.UnsupportedWindow(detail)) ->
+          Error(UnsupportedOtWindow(detail))
         Error(json_ot_kernel.UnexpectedAck(detail)) ->
           Error(UnexpectedAck(detail))
         Error(json_ot_kernel.OtFailure(error)) ->
@@ -1832,6 +1972,8 @@ pub fn ack_local(
       {
         Ok(#(kernel, events)) ->
           Ok(#(RichTextOtState(kernel), list.map(events, RichTextOtEvent), None))
+        Error(rich_text_ot_kernel.UnsupportedWindow(detail)) ->
+          Error(UnsupportedOtWindow(detail))
         Error(rich_text_ot_kernel.UnexpectedAck(detail)) ->
           Error(UnexpectedAck(detail))
         Error(rich_text_ot_kernel.RichTextOtFailure(error)) ->
@@ -2437,6 +2579,7 @@ pub fn take_outbound(
       let #(kernel, out) = json_ot_kernel.take_outbound(kernel)
       #(JsonOtState(kernel), option.map(out, JsonOtOperation))
     }
+
     RichTextOtState(kernel) -> {
       let #(kernel, out) = rich_text_ot_kernel.take_outbound(kernel)
       #(RichTextOtState(kernel), option.map(out, RichTextOtOperation))
@@ -2461,6 +2604,27 @@ pub fn take_outbound(
     | SequenceCrdtState(_)
     | TextCrdtState(_)
     | TreeState(_) -> #(state, None)
+  }
+}
+
+/// Resolve an OT send against the current confirmed document.
+pub fn send_operation(
+  state: ChannelState,
+  operation: ChannelOperation,
+  reference: Int,
+) -> Result(ChannelOperation, String) {
+  case state, operation {
+    JsonOtState(kernel), JsonOtOperation(_) ->
+      json_ot_kernel.pending_wire(kernel, reference)
+      |> option.to_result("JSON OT send has no pending operation")
+      |> result.map(JsonOtOperation)
+    RichTextOtState(kernel), RichTextOtOperation(_) ->
+      rich_text_ot_kernel.pending_wire(kernel, reference)
+      |> option.to_result("rich-text OT send has no pending operation")
+      |> result.map(RichTextOtOperation)
+    _, JsonOtOperation(_) | _, RichTextOtOperation(_) ->
+      Error("OT send does not match the registered channel")
+    _, _ -> Ok(operation)
   }
 }
 
@@ -2790,6 +2954,7 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
       json.to_string(encode_pact_entries(ours))
       == json.to_string(encode_pact_entries(echoed))
     JsonOtSnapshot(ours), JsonOtSnapshot(echoed) -> ours == echoed
+    JsonOtWindowSnapshot(ours), JsonOtWindowSnapshot(echoed) -> ours == echoed
     DirectorySnapshot(ours), DirectorySnapshot(echoed) ->
       json.to_string(encode_directory_summary(ours))
       == json.to_string(encode_directory_summary(echoed))
@@ -2807,6 +2972,8 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
         sequence.to_json(echoed, fn(value) { value }),
       )
     RichTextOtSnapshot(ours), RichTextOtSnapshot(echoed) -> ours == echoed
+    RichTextOtWindowSnapshot(ours), RichTextOtWindowSnapshot(echoed) ->
+      ours == echoed
     TextCrdtSummary(ours), TextCrdtSummary(echoed) ->
       same_json_value(text.to_json(ours), text.to_json(echoed))
     LwwMapSnapshot(_), _
@@ -2825,10 +2992,12 @@ pub fn same_snapshot(ours: Snapshot, echoed: Snapshot) -> Bool {
     | TaskManagerSnapshot(_), _
     | PactMapSnapshot(_), _
     | JsonOtSnapshot(_), _
+    | JsonOtWindowSnapshot(_), _
     | DirectorySnapshot(_), _
     | FifoWorkQueueSnapshot(_, _), _
     | SequenceCrdtSummary(_), _
     | RichTextOtSnapshot(_), _
+    | RichTextOtWindowSnapshot(_), _
     | TextCrdtSummary(_), _
     | TreeSnapshot(_), _
     -> False
@@ -2976,12 +3145,24 @@ pub fn encode_snapshot(snapshot: Snapshot) -> Result(Json, ChannelError) {
     TaskManagerSnapshot(queues) -> Ok(encode_task_queues(queues))
     PactMapSnapshot(entries) -> Ok(encode_pact_entries(entries))
     JsonOtSnapshot(document) -> Ok(json_ot.to_json(document))
+    JsonOtWindowSnapshot(window) ->
+      Ok(ot_client.encode_window(
+        window,
+        json_ot.to_json,
+        json_ot.operation_to_json,
+      ))
     DirectorySnapshot(summary) -> Ok(encode_directory_summary(summary))
     FifoWorkQueueSnapshot(queue, jobs) ->
       Ok(encode_fifo_work_queue_snapshot(queue, jobs))
     SequenceCrdtSummary(state) ->
       Ok(sequence.to_json(state, fn(value) { value }))
     RichTextOtSnapshot(document) -> Ok(rich_text_ot.document_to_json(document))
+    RichTextOtWindowSnapshot(window) ->
+      Ok(ot_client.encode_window(
+        window,
+        rich_text_ot.document_to_json,
+        rich_text_ot.delta_to_json,
+      ))
     TextCrdtSummary(state) -> Ok(text.to_json(state))
     TreeSnapshot(_) ->
       Error(MissingDocumentContext("tree snapshot requires document context"))
@@ -3057,6 +3238,49 @@ pub fn snapshot_decoder(
     SequenceCrdtChannel -> Ok(sequence_crdt_summary_decoder())
     RichTextOtChannel -> Ok(rich_text_ot_snapshot_decoder())
     TextCrdtChannel -> Ok(text_crdt_summary_decoder())
+  }
+}
+
+pub fn snapshot_decoder_version(
+  kind: ChannelType,
+  version: String,
+) -> Result(Decoder(Snapshot), ChannelError) {
+  case kind, version {
+    JsonOtChannel, "2" ->
+      Ok(
+        ot_client.window_decoder(json_ot.decoder(), json_ot.operation_decoder())
+        |> decode.map(JsonOtWindowSnapshot),
+      )
+    RichTextOtChannel, "2" ->
+      Ok(
+        ot_client.window_decoder(
+          rich_text_document_decoder(),
+          rich_text_delta_decoder(),
+        )
+        |> decode.map(RichTextOtWindowSnapshot),
+      )
+    JsonOtChannel, "1" | RichTextOtChannel, "1" -> snapshot_decoder(kind)
+    JsonOtChannel, _ | RichTextOtChannel, _ ->
+      Error(UnsupportedOtWindow("unsupported OT snapshot format"))
+    _, _ -> snapshot_decoder(kind)
+  }
+}
+
+fn rich_text_document_decoder() -> Decoder(rich_text_ot.Document) {
+  use value <- decode.then(json_ot.decoder())
+  case rich_text_ot.document_from_json(value) {
+    Ok(document) -> decode.success(document)
+    Error(_) ->
+      decode.failure(rich_text_ot.empty_document(), "rich-text document")
+  }
+}
+
+fn rich_text_delta_decoder() -> Decoder(rich_text_ot.Delta) {
+  use value <- decode.then(json_ot.decoder())
+  case rich_text_ot.delta_from_json(value) {
+    Ok(delta) -> decode.success(delta)
+    Error(_) ->
+      decode.failure(rich_text_ot.empty_delta(), "rich-text operation")
   }
 }
 

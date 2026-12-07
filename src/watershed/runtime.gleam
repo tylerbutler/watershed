@@ -5593,6 +5593,9 @@ fn apply_received_operations(
           }
         }
         Error(runtime_core.UnsupportedJsonOtHistory(_, _, _) as core_error)
+        | Error(
+            runtime_core.ChannelBoundaryFailed(channel.UnsupportedOtWindow(_)) as core_error,
+          )
         | Error(runtime_core.UnsupportedJsonOtSubmission(_, _) as core_error) -> {
           let reason =
             "sequenced op processing failed: "

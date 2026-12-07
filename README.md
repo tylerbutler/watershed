@@ -127,6 +127,30 @@ Indexing rules differ by structure and are enforced, not clamped:
 `RichTextOt` uses **UTF-16 code units** to match Quill and JavaScript string
 indexing exactly.
 
+### OT summaries and reconnects
+
+`JsonOt` and `RichTextOt` summaries use `formatVersion: 2`. Each summary
+contains the confirmed `document`, `windowFloor`, `headSequenceNumber`, and
+ordered `history` entries with `sequenceNumber` and `operation`. Channel
+sequence numbers can be sparse because other channels share the sequence
+space. Pending local edits stay out of the summary.
+
+The channel's `.attributes.snapshotFormatVersion` selects the decoder:
+`"2"` means an OT window; `"1"` means a legacy document, even if that document
+has keys named `formatVersion` or `history`. A legacy summary cannot supply
+history when the required floor is below its head. Loading then needs adequate
+earlier history through existing recovery paths, or stops with
+`UnsupportedOtWindow`. This change adds no automatic reconstruction. Preserve
+the checkpoint and history rather than treating missing history as an empty log.
+
+Older readers cannot read v2 summaries, so coordinate client updates before
+publishing them. Attachments remain legacy version 1; v2 OT windows are
+summary-only.
+
+Delayed sends and reconnect resubmissions use the kernel's rebased pending
+operation. The operation's embedded reference and the outer submission
+reference both name the current send context.
+
 ### G-Counter
 
 `G-Counter` only goes up, which is what you want for hit counts, votes, and

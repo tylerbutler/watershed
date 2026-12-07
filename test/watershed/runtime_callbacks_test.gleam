@@ -22,6 +22,9 @@ import watershed/json_ot
 import watershed/json_ot_kernel
 @target(javascript)
 import watershed/map_kernel
+import watershed/rich_text_ot
+import watershed/rich_text_ot/attribute_map
+import watershed/rich_text_ot_kernel
 @target(javascript)
 import watershed/runtime
 @target(erlang)
@@ -32,7 +35,409 @@ import watershed/sluice_js
 @target(javascript)
 import watershed/transport_js
 import watershed/wire
+import watershed/wire/fluid_container
 import watershed/wire/op
+
+fn issue30_initial_snapshot(rich: Bool) -> channel.Snapshot {
+  case rich {
+    True -> channel.RichTextOtSnapshot(rich_text_ot.empty_document())
+    False -> channel.JsonOtSnapshot(json_ot.VArray([]))
+  }
+}
+
+fn issue30_wire(
+  rich: Bool,
+  reference: Int,
+  position: Int,
+  text: String,
+) -> channel.ChannelOperation {
+  case rich {
+    True -> {
+      let delta = rich_text_ot.empty_delta()
+      let delta = case position {
+        0 -> delta
+        _ ->
+          rich_text_ot.delta_retain(delta, position, attribute_map.empty())
+          |> expect.to_be_ok()
+      }
+      channel.RichTextOtOperation(rich_text_ot_kernel.RichTextOtWireOperation(
+        reference,
+        rich_text_ot.delta_insert_text(delta, text, attribute_map.empty())
+          |> expect.to_be_ok(),
+      ))
+    }
+    False ->
+      channel.JsonOtOperation(
+        json_ot_kernel.JsonOtWireOperation(reference, [
+          json_ot.list_insert([json_ot.Index(position)], json_ot.VString(text)),
+        ]),
+      )
+  }
+}
+
+fn issue30_attach(rich: Bool) -> frame.Sequenced {
+  issue32_json_message(
+    "peer",
+    1,
+    wire.OutboundOperation(
+      1,
+      0,
+      "op",
+      op.encode_attach("watershed/J", issue30_initial_snapshot(rich))
+        |> expect.to_be_ok(),
+      None,
+    ),
+  )
+}
+
+fn issue30_remote(rich: Bool) -> frame.Sequenced {
+  let message =
+    issue32_json_message(
+      "peer",
+      2,
+      op.outbound_channel_operation(
+        "watershed/J",
+        2,
+        1,
+        issue30_wire(rich, 1, 0, "R"),
+      )
+        |> expect.to_be_ok(),
+    )
+  frame.Sequenced(..message, minimum_sequence_number: 2)
+}
+
+fn issue30_assert_submission(
+  payload: json.Json,
+  rich: Bool,
+  reference: Int,
+  position: Int,
+) -> Nil {
+  let parsed =
+    json.parse(json.to_string(payload), decode.dynamic) |> expect.to_be_ok()
+  let submission = frame.decode_submit_operation(parsed) |> expect.to_be_ok()
+  let assert [[outbound]] = submission.batches
+  outbound.reference_sequence_number |> expect.to_equal(reference)
+  let batch =
+    fluid_container.decode(outbound.contents, outbound.metadata)
+    |> expect.to_be_ok()
+  let message =
+    list.find(batch.messages, fn(message) {
+      case message.kind {
+        fluid_container.ChannelOperation(
+          fluid_container.Route("watershed", "J"),
+          _,
+        ) -> True
+        _ -> False
+      }
+    })
+    |> expect.to_be_ok()
+  let assert fluid_container.ChannelOperation(_, contents) = message.kind
+  let expected = case issue30_wire(rich, reference, position, "L") {
+    channel.JsonOtOperation(wire) -> op.encode_json_ot_operation(wire)
+    channel.RichTextOtOperation(wire) -> op.encode_rich_text_ot_operation(wire)
+    _ -> panic as "expected OT wire"
+  }
+  wire.json_semantically_equal(contents, expected) |> expect.to_be_true()
+}
+
+@target(javascript)
+fn issue30_live_queued_js(rich: Bool) -> Nil {
+  let reference = transport_js.new_cell(None)
+  let sent = transport_js.new_cell([])
+  let scheduled = transport_js.new_cell([])
+  let owner =
+    runtime.start_with_transport(
+      http_base_url: "https://unused.invalid",
+      connect_message: summary_connect_message(),
+      transport: runtime.Transport(connect: fn(callbacks) {
+        transport_js.set_cell(reference, Some(callbacks))
+        runtime.TransportHandle(
+          push: fn(event, payload) {
+            case event {
+              "submitOp" ->
+                transport_js.set_cell(
+                  sent,
+                  list.append(transport_js.get_cell(sent), [payload]),
+                )
+              _ -> Nil
+            }
+          },
+          close: fn() { Nil },
+          drop: fn() { Nil },
+          hold: fn() { Nil },
+          resume: fn() { Nil },
+        )
+      }),
+      on_ready: fn(outcome) { outcome |> expect.to_be_ok() },
+    )
+  runtime.set_scheduler(
+    owner,
+    transport_js.Scheduler(
+      now_milliseconds: fn() { 0 },
+      schedule: fn(action, _) {
+        transport_js.set_cell(
+          scheduled,
+          list.append(transport_js.get_cell(scheduled), [action]),
+        )
+        fn() { Nil }
+      },
+    ),
+  )
+  let assert Some(callbacks) = transport_js.get_cell(reference)
+  callbacks.on_event(
+    "connect_document_success",
+    summary_connected("local", 0) |> json.to_string(),
+  )
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([issue30_attach(rich)]) |> json.to_string(),
+  )
+  let counter = runtime.create_counter(owner) |> expect.to_be_ok()
+  runtime.set_checked(
+    owner,
+    "watershed/root",
+    "counter",
+    handle.encode_handle(counter),
+  )
+  |> expect.to_be_ok()
+  case issue30_wire(rich, 1, 0, "L") {
+    channel.JsonOtOperation(wire) ->
+      runtime.submit_json_ot(owner, "watershed/J", wire.components)
+    channel.RichTextOtOperation(wire) ->
+      runtime.submit_rich_text_ot(owner, "watershed/J", wire.delta)
+    _ -> Nil
+  }
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([issue30_remote(rich)]) |> json.to_string(),
+  )
+  list.each(transport_js.get_cell(scheduled), fn(action) { action() })
+  callbacks.on_close()
+  callbacks.on_join()
+  callbacks.on_event(
+    "connect_document_success",
+    summary_connected("new", 2) |> json.to_string(),
+  )
+  list.each(transport_js.get_cell(scheduled), fn(action) { action() })
+  let submissions = transport_js.get_cell(sent)
+  runtime.close(owner)
+  let assert [first, resent] = submissions
+  issue30_assert_submission(first, rich, 1, 0)
+  issue30_assert_submission(resent, rich, 2, 1)
+}
+
+@target(javascript)
+pub fn issue30_live_json_queued_js_test() -> Nil {
+  issue30_live_queued_js(False)
+}
+
+@target(javascript)
+pub fn issue30_live_rich_queued_js_test() -> Nil {
+  issue30_live_queued_js(True)
+}
+
+@target(erlang)
+fn issue30_live_reconnect_beam(rich: Bool) -> Nil {
+  let #(owner, handlers, connections, submissions) = summary_actor(0)
+  handlers.on_event("op", frame.encode_operation_event([issue30_attach(rich)]))
+  case issue30_wire(rich, 1, 0, "L") {
+    channel.JsonOtOperation(wire) ->
+      process.send(
+        owner,
+        runtime_beam.SubmitJsonOt("watershed/J", wire.components),
+      )
+    channel.RichTextOtOperation(wire) ->
+      process.send(
+        owner,
+        runtime_beam.SubmitRichTextOt("watershed/J", wire.delta),
+      )
+    _ -> Nil
+  }
+  process.receive(submissions, 1000) |> expect.to_be_ok()
+  handlers.on_event("op", frame.encode_operation_event([issue30_remote(rich)]))
+  let _ = runtime_beam.connection_observation(owner)
+  handlers.on_close("reconnect")
+  let current = process.receive(connections, 1000) |> expect.to_be_ok()
+  current.on_ready(
+    runtime_beam.TransportHandle(
+      push: fn(event, payload) {
+        case event {
+          "submitOp" -> process.send(submissions, payload)
+          _ -> Nil
+        }
+        Ok(Nil)
+      },
+      close: fn() { Nil },
+      drop: fn() { Nil },
+    ),
+  )
+  current.on_event("connect_document_success", summary_connected("new", 2))
+  runtime_beam.await_ready(owner) |> expect.to_be_ok()
+  let payload = process.receive(submissions, 1000)
+  process.send(owner, runtime_beam.Shutdown)
+  issue30_assert_submission(payload |> expect.to_be_ok(), rich, 2, 1)
+}
+
+@target(erlang)
+pub fn issue30_live_json_reconnect_beam_test() -> Nil {
+  issue30_live_reconnect_beam(False)
+}
+
+@target(erlang)
+pub fn issue30_live_rich_reconnect_beam_test() -> Nil {
+  issue30_live_reconnect_beam(True)
+}
+
+fn issue30_unavailable_reference(rich: Bool) -> frame.Sequenced {
+  let message =
+    issue32_json_message(
+      "peer",
+      3,
+      op.outbound_channel_operation(
+        "watershed/J",
+        3,
+        1,
+        issue30_wire(rich, 1, 0, "invalid"),
+      )
+        |> expect.to_be_ok(),
+    )
+  frame.Sequenced(..message, minimum_sequence_number: 2)
+}
+
+@target(javascript)
+fn issue30_window_suspension_js(rich: Bool) -> Nil {
+  let reference = transport_js.new_cell(None)
+  let closes = transport_js.new_cell(0)
+  let owner =
+    runtime.start_with_transport(
+      http_base_url: "https://unused.invalid",
+      connect_message: summary_connect_message(),
+      transport: runtime.Transport(connect: fn(callbacks) {
+        transport_js.set_cell(reference, Some(callbacks))
+        runtime.TransportHandle(
+          push: fn(_, _) { Nil },
+          close: fn() {
+            transport_js.set_cell(closes, transport_js.get_cell(closes) + 1)
+          },
+          drop: fn() { Nil },
+          hold: fn() { Nil },
+          resume: fn() { Nil },
+        )
+      }),
+      on_ready: fn(outcome) { outcome |> expect.to_be_ok() },
+    )
+  let assert Some(callbacks) = transport_js.get_cell(reference)
+  callbacks.on_event(
+    "connect_document_success",
+    summary_connected("local", 0) |> json.to_string(),
+  )
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([
+      issue30_attach(rich),
+      issue30_remote(rich),
+    ])
+      |> json.to_string(),
+  )
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([
+      issue30_unavailable_reference(rich),
+    ])
+      |> json.to_string(),
+  )
+  let phase = runtime.connection_observation(owner).phase
+  let retained = case rich {
+    True ->
+      runtime.rich_text_ot_view(owner, "watershed/J")
+      == Ok(
+        rich_text_ot.parse_document("[{\"insert\":\"R\"}]") |> expect.to_be_ok(),
+      )
+    False ->
+      runtime.json_ot_view(owner, "watershed/J")
+      == Ok(json_ot.VArray([json_ot.VString("R")]))
+  }
+  let closed = transport_js.get_cell(closes)
+  runtime.close(owner)
+  phase |> expect.to_equal("suspended")
+  retained |> expect.to_be_true()
+  closed |> expect.to_equal(1)
+}
+
+@target(javascript)
+pub fn issue30_json_unavailable_window_suspends_js_test() -> Nil {
+  issue30_window_suspension_js(False)
+}
+
+@target(javascript)
+pub fn issue30_rich_unavailable_window_suspends_js_test() -> Nil {
+  issue30_window_suspension_js(True)
+}
+
+@target(erlang)
+fn issue30_window_suspension_beam(rich: Bool) -> Nil {
+  let reference = process.new_subject()
+  let closes = process.new_subject()
+  let owner =
+    runtime_beam.start_with_transport(
+      host: "unused.invalid",
+      port: 0,
+      connect_message: summary_connect_message(),
+      transport: runtime_beam.Transport(connect: fn(callbacks) {
+        process.send(reference, callbacks)
+      }),
+    )
+    |> expect.to_be_ok()
+  let callbacks = process.receive(reference, 1000) |> expect.to_be_ok()
+  callbacks.on_ready(
+    runtime_beam.TransportHandle(
+      push: fn(_, _) { Ok(Nil) },
+      close: fn() { process.send(closes, Nil) },
+      drop: fn() { Nil },
+    ),
+  )
+  callbacks.on_event("connect_document_success", summary_connected("local", 0))
+  runtime_beam.await_ready(owner) |> expect.to_be_ok()
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([
+      issue30_attach(rich),
+      issue30_remote(rich),
+    ]),
+  )
+  callbacks.on_event(
+    "op",
+    frame.encode_operation_event([
+      issue30_unavailable_reference(rich),
+    ]),
+  )
+  let phase = runtime_beam.connection_observation(owner).phase
+  let retained = case rich {
+    True ->
+      process.call(owner, 1000, runtime_beam.GetRichTextOtView("watershed/J", _))
+      == Ok(
+        rich_text_ot.parse_document("[{\"insert\":\"R\"}]") |> expect.to_be_ok(),
+      )
+    False ->
+      process.call(owner, 1000, runtime_beam.GetJsonOtView("watershed/J", _))
+      == Ok(json_ot.VArray([json_ot.VString("R")]))
+  }
+  let closed = process.receive(closes, 0)
+  process.send(owner, runtime_beam.Shutdown)
+  phase |> expect.to_equal("suspended")
+  retained |> expect.to_be_true()
+  closed |> expect.to_equal(Ok(Nil))
+}
+
+@target(erlang)
+pub fn issue30_json_unavailable_window_suspends_beam_test() -> Nil {
+  issue30_window_suspension_beam(False)
+}
+
+@target(erlang)
+pub fn issue30_rich_unavailable_window_suspends_beam_test() -> Nil {
+  issue30_window_suspension_beam(True)
+}
 
 fn issue32_json_message(
   client: String,

@@ -6,9 +6,92 @@ import test_support/expect
 import watershed/channel
 import watershed/fluid_ids
 import watershed/handle
+import watershed/json_ot
+import watershed/json_ot_kernel
 import watershed/map_kernel
+import watershed/rich_text_ot
+import watershed/rich_text_ot_kernel
 import watershed/wire/fluid_document
 import watershed/wire/fluid_summary
+
+pub fn issue30_document_summary_roundtrip_retains_both_ot_windows_test() -> Nil {
+  let json_a =
+    json_ot_kernel.JsonOtWireOperation(0, [
+      json_ot.list_insert([json_ot.Index(0)], json_ot.VString("A")),
+    ])
+  let rich_a =
+    rich_text_ot_kernel.RichTextOtWireOperation(
+      0,
+      rich_text_ot.parse_delta("[{\"insert\":\"A\"}]") |> expect.to_be_ok(),
+    )
+  let #(j, _) =
+    json_ot_kernel.apply_remote(
+      json_ot_kernel.from_value(json_ot.VArray([])),
+      json_a,
+      3,
+      0,
+    )
+    |> expect.to_be_ok()
+  let #(r, _) =
+    rich_text_ot_kernel.apply_remote(rich_text_ot_kernel.new(), rich_a, 3, 0)
+    |> expect.to_be_ok()
+  let snapshots = [
+    #("watershed/root", channel.MapSnapshot([])),
+    #(
+      "watershed/json",
+      channel.snapshot_at(channel.JsonOtState(j), 7, 0) |> expect.to_be_ok(),
+    ),
+    #(
+      "watershed/rich",
+      channel.snapshot_at(channel.RichTextOtState(r), 7, 0) |> expect.to_be_ok(),
+    ),
+  ]
+  let document = fluid_document.native(7, 0, [], snapshots) |> expect.to_be_ok()
+  let encoded = fluid_document.encode(document) |> expect.to_be_ok()
+  let session =
+    fluid_ids.session_id("70000000-0000-4000-8000-000000000007")
+    |> expect.to_be_ok()
+  let view =
+    fluid_ids.stable_id("60000000-0000-4000-8000-000000000006")
+    |> expect.to_be_ok()
+  let decoded =
+    fluid_document.decode(encoded, None, session, view) |> expect.to_be_ok()
+  let store =
+    list.find(fluid_document.datastores(decoded), fn(store) {
+      store.id == "watershed"
+    })
+    |> expect.to_be_ok()
+  list.map(store.channels, fn(item) { #(item.id, item.snapshot) })
+  |> expect.to_equal(
+    list.map(snapshots, fn(pair) {
+      #(
+        case pair.0 {
+          "watershed/root" -> "root"
+          "watershed/json" -> "json"
+          _ -> "rich"
+        },
+        pair.1,
+      )
+    }),
+  )
+}
+
+pub fn issue30_document_writer_refuses_insufficient_legacy_history_test() -> Nil {
+  list.each(
+    [
+      channel.JsonOtSnapshot(json_ot.VArray([])),
+      channel.RichTextOtSnapshot(rich_text_ot.empty_document()),
+    ],
+    fn(snapshot) {
+      fluid_document.native(7, 0, [], [
+        #("watershed/root", channel.MapSnapshot([])),
+        #("watershed/ot", snapshot),
+      ])
+      |> expect.to_be_error()
+      Nil
+    },
+  )
+}
 
 pub fn map_document_summary_preserves_mixed_key_order_test() {
   let assert Ok(document) =

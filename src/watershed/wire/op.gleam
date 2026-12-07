@@ -362,8 +362,14 @@ fn channel_attach_snapshot(
   snapshot: channel.Snapshot,
   source_context: Option(String),
 ) -> Result(Json, fluid_container.ContainerError) {
-  let kind = channel.snapshot_type(snapshot)
-  let attributes = channel.fluid_attributes(kind)
+  use _ <- result.try(case snapshot {
+    channel.JsonOtWindowSnapshot(_) | channel.RichTextOtWindowSnapshot(_) ->
+      Error(fluid_container.UnsupportedMessage(
+        "version 2 OT windows are summary-only",
+      ))
+    _ -> Ok(Nil)
+  })
+  let attributes = channel.snapshot_attributes(snapshot)
   use blobs <- result.try(case snapshot {
     channel.MapSnapshot(entries) -> Ok(encode_map_attach_blobs(entries))
     _ ->
@@ -2659,7 +2665,7 @@ fn decode_attach_snapshot_context(
       Error(fluid_container.UnsupportedMessage(
         "tree attach requires document context",
       ))
-    _, _ -> decode_non_tree_attach(kind, entries)
+    _, _ -> decode_non_tree_attach(kind, attributes.1, entries)
   }
 }
 
@@ -2723,6 +2729,7 @@ fn attach_entry_summary(
 
 fn decode_non_tree_attach(
   kind: channel.ChannelType,
+  version: String,
   entries: dict.Dict(String, AttachEntry),
 ) -> Result(channel.Snapshot, fluid_container.ContainerError) {
   use header <- result.try(attach_blob_contents(entries, "header"))
@@ -2731,7 +2738,7 @@ fn decode_non_tree_attach(
       decode_map_attach(entries, header)
       |> result.map(channel.MapSnapshot)
     _ ->
-      case channel.snapshot_decoder(kind) {
+      case channel.snapshot_decoder_version(kind, version) {
         Ok(decoder) ->
           json.parse(header, decoder) |> result.map_error(string.inspect)
         Error(error) -> Error(string.inspect(error))

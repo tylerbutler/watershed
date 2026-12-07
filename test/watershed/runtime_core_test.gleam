@@ -31,14 +31,19 @@ import watershed/claims_kernel
 import watershed/counter_kernel
 import watershed/fluid_ids
 import watershed/handle
+import watershed/json_ot
+import watershed/json_ot_kernel
 import watershed/map_kernel.{Delete, Set, ValueChanged}
 import watershed/or_map_kernel
+import watershed/ot_client
 import watershed/register_map_kernel
 import watershed/rich_text_ot
 import watershed/rich_text_ot_kernel
 import watershed/runtime_core.{type Core}
 import watershed/summary_policy
 import watershed/text_crdt_kernel
+import watershed/tree/runtime_fixture
+import watershed/tree/types as tree_types
 import watershed/wire
 import watershed/wire/fluid_container
 import watershed/wire/fluid_document
@@ -402,7 +407,9 @@ fn attached_rich_text_ot_core() -> Core {
         #("watershed/root", channel.MapSnapshot([])),
         #(
           "watershed/rich",
-          channel.RichTextOtSnapshot(rich_text_ot.empty_document()),
+          channel.RichTextOtWindowSnapshot(
+            ot_client.Window(rich_text_ot.empty_document(), 0, 1, []),
+          ),
         ),
       ],
       members: [],
@@ -414,6 +421,620 @@ fn attached_rich_text_ot_core() -> Core {
     Ok(runtime_core.MissingPrefix(..)) | Error(_) ->
       panic as "expected rich-text summary bootstrap to complete"
   }
+}
+
+pub fn issue30_json_reconnect_sends_current_context_test() -> Nil {
+  issue30_send_context(channel.InitJsonOt, True, False)
+}
+
+pub fn issue30_rich_reconnect_sends_current_context_test() -> Nil {
+  issue30_send_context(channel.InitRichTextOt, True, False)
+}
+
+pub fn issue30_json_queued_send_uses_current_context_test() -> Nil {
+  issue30_send_context(channel.InitJsonOt, False, False)
+}
+
+pub fn issue30_rich_queued_send_uses_current_context_test() -> Nil {
+  issue30_send_context(channel.InitRichTextOt, False, False)
+}
+
+pub fn issue30_json_grouped_reconnect_uses_current_context_test() -> Nil {
+  issue30_send_context(channel.InitJsonOt, True, True)
+}
+
+pub fn issue30_rich_grouped_reconnect_uses_current_context_test() -> Nil {
+  issue30_send_context(channel.InitRichTextOt, True, True)
+}
+
+fn issue30_send_context(
+  init: channel.ChannelInit,
+  reconnect: Bool,
+  grouped: Bool,
+) -> Nil {
+  let kind = channel.init_type(init)
+  let state = case kind {
+    channel.JsonOtChannel ->
+      channel.JsonOtState(json_ot_kernel.from_value(json_ot.VArray([])))
+    _ -> channel.new(init, replica: our_client_id)
+  }
+
+  let core =
+    runtime_core.bootstrap(
+      connected_message([], 0),
+      summary: Some(
+        runtime_core.Summary(
+          0,
+          [
+            #("watershed/root", channel.MapSnapshot([])),
+            #(
+              "watershed/ot",
+              channel.attach_snapshot(state) |> expect.to_be_ok(),
+            ),
+          ],
+          [],
+        ),
+      ),
+    )
+    |> expect.to_be_ok()
+  let assert runtime_core.Complete(core) = core
+  let assert #(core, _, [sent]) =
+    case kind {
+      channel.JsonOtChannel ->
+        runtime_core.submit_json_ot(core, "watershed/ot", [
+          json_ot.list_insert([json_ot.Index(0)], json_ot.VString("L")),
+        ])
+      _ ->
+        runtime_core.submit_rich_text_ot(
+          core,
+          "watershed/ot",
+          rich_text_ot_delta("[{\"insert\":\"L\"}]"),
+        )
+    }
+    |> expect.to_be_ok()
+  let #(core, sent) = case grouped {
+    True -> {
+      let #(core, _, other) = root_set(core, "other", json.int(1))
+      let assert #(core, [combined]) =
+        runtime_core.coalesce_outbound_operations(core, [sent, other])
+        |> expect.to_be_ok()
+      #(core, combined)
+    }
+    False -> #(core, sent)
+  }
+  let remote = case kind {
+    channel.JsonOtChannel ->
+      channel.JsonOtOperation(
+        json_ot_kernel.JsonOtWireOperation(0, [
+          json_ot.list_insert([json_ot.Index(0)], json_ot.VString("R")),
+        ]),
+      )
+    _ ->
+      channel.RichTextOtOperation(rich_text_ot_kernel.RichTextOtWireOperation(
+        0,
+        rich_text_ot_delta("[{\"insert\":\"R\"}]"),
+      ))
+  }
+  let message =
+    sequenced_message(
+      Some(other_client_id),
+      1,
+      1,
+      "op",
+      json_to_dynamic(
+        wire_op.encode_channel_envelope("watershed/ot", remote)
+        |> expect.to_be_ok(),
+      ),
+    )
+  let message =
+    types.SequencedDocumentMessage(..message, minimum_sequence_number: 1)
+  let #(core, _) =
+    runtime_core.handle_sequenced(core, message) |> expect.to_be_ok()
+  let #(core, outbound, reference, client) = case reconnect {
+    True -> {
+      let core =
+        runtime_core.adopt_reconnect(
+          core,
+          reconnect_connected(reconnect_client_id, 2),
+        )
+        |> expect.to_be_ok()
+      let join = join_message(2, reconnect_client_id)
+      let #(core, _) =
+        apply(
+          core,
+          types.SequencedDocumentMessage(..join, minimum_sequence_number: 1),
+        )
+      let #(core, outbound) = runtime_core.resubmit(core) |> expect.to_be_ok()
+      #(core, outbound, 2, reconnect_client_id)
+    }
+    False -> {
+      let #(core, outbound) =
+        runtime_core.coalesce_outbound_operations(core, [sent])
+        |> expect.to_be_ok()
+      #(core, outbound, 1, our_client_id)
+    }
+  }
+  let assert [resent] = outbound
+  sent.reference_sequence_number |> expect.to_equal(0)
+  resent.reference_sequence_number |> expect.to_equal(reference)
+  let expected = case kind {
+    channel.JsonOtChannel ->
+      channel.JsonOtOperation(
+        json_ot_kernel.JsonOtWireOperation(reference, [
+          json_ot.list_insert([json_ot.Index(1)], json_ot.VString("L")),
+        ]),
+      )
+    _ ->
+      channel.RichTextOtOperation(rich_text_ot_kernel.RichTextOtWireOperation(
+        reference,
+        rich_text_ot_delta("[{\"retain\":1},{\"insert\":\"L\"}]"),
+      ))
+  }
+  let encoded =
+    wire_op.outbound_channel_operation("watershed/ot", 1, reference, expected)
+    |> expect.to_be_ok()
+  let batch =
+    fluid_container.decode(resent.contents, resent.metadata)
+    |> expect.to_be_ok()
+  let message =
+    list.find(batch.messages, fn(item) {
+      case item.kind {
+        fluid_container.ChannelOperation(
+          fluid_container.Route("watershed", "ot"),
+          _,
+        ) -> True
+        _ -> False
+      }
+    })
+    |> expect.to_be_ok()
+  let assert fluid_container.ChannelOperation(_, contents) = message.kind
+  let expected_batch =
+    fluid_container.decode(encoded.contents, encoded.metadata)
+    |> expect.to_be_ok()
+  let assert [
+    fluid_container.ContainerMessage(
+      kind: fluid_container.ChannelOperation(_, expected_contents),
+      ..,
+    ),
+  ] = expected_batch.messages
+  wire.json_semantically_equal(contents, expected_contents)
+  |> expect.to_be_true()
+  let acknowledged = echo_outbound(client, resent, reference + 1)
+  let #(core, _) =
+    apply_tagged(
+      core,
+      types.SequencedDocumentMessage(..acknowledged, minimum_sequence_number: 1),
+    )
+  case kind {
+    channel.JsonOtChannel ->
+      runtime_core.json_ot_view(core, "watershed/ot")
+      |> expect.to_equal(
+        Ok(json_ot.VArray([json_ot.VString("R"), json_ot.VString("L")])),
+      )
+    _ ->
+      runtime_core.rich_text_ot_view(core, "watershed/ot")
+      |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"RL\"}]")))
+  }
+}
+
+pub fn issue30_legacy_summary_requires_a_sufficient_window_test() -> Nil {
+  list.each(
+    [
+      channel.JsonOtSnapshot(json_ot.VArray([])),
+      channel.RichTextOtSnapshot(rich_text_ot.empty_document()),
+    ],
+    fn(snapshot) {
+      let restored =
+        runtime_core.bootstrap(
+          connected_message([], 1),
+          summary: Some(
+            runtime_core.Summary(
+              1,
+              [
+                #("watershed/root", channel.MapSnapshot([])),
+                #("watershed/ot", snapshot),
+              ],
+              [],
+            ),
+          ),
+        )
+      case restored {
+        Error(runtime_core.ChannelBoundaryFailed(channel.UnsupportedOtWindow(_))) ->
+          Nil
+        _ -> panic as "legacy OT summary must refuse a required pre-head window"
+      }
+    },
+  )
+}
+
+pub fn issue30_fix1_native_bootstrap_preserves_captured_floor_test() -> Nil {
+  list.each([False, True], fn(rich) {
+    let initial = case rich {
+      True -> channel.RichTextOtSnapshot(rich_text_ot.empty_document())
+      False -> channel.JsonOtSnapshot(json_ot.VArray([]))
+    }
+    let assert runtime_core.Complete(core) =
+      runtime_core.bootstrap(
+        connected_message([], 0),
+        summary: Some(
+          runtime_core.Summary(
+            0,
+            [
+              #("watershed/root", channel.MapSnapshot([])),
+              #("watershed/ot", initial),
+            ],
+            [],
+          ),
+        ),
+      )
+      |> expect.to_be_ok()
+    let #(core, _) = apply(core, issue30_remote_message(rich, 1, 0, 0, "A"))
+    let next = issue30_remote_message(rich, 2, 1, 1, "B")
+    let #(core, _) =
+      apply(
+        core,
+        types.SequencedDocumentMessage(..next, minimum_sequence_number: 1),
+      )
+    let core =
+      list.fold([3, 4, 5, 6, 7], core, fn(core, sequence) {
+        let #(core, _) =
+          apply(
+            core,
+            types.SequencedDocumentMessage(
+              ..join_message(sequence, "peer-" <> int.to_string(sequence)),
+              minimum_sequence_number: int.min(sequence - 1, 5),
+            ),
+          )
+        core
+      })
+    let summary =
+      runtime_core.Summary(
+        7,
+        runtime_core.summary_channels(core) |> expect.to_be_ok(),
+        runtime_core.summary_members(core),
+      )
+    let assert runtime_core.Complete(restored) =
+      runtime_core.bootstrap(connected_message([], 7), summary: Some(summary))
+      |> expect.to_be_ok()
+    restored.minimum_sequence_number |> expect.to_equal(5)
+    runtime_core.summary_channels(restored)
+    |> expect.to_equal(Ok(summary.channels))
+  })
+}
+
+pub fn issue30_fix1_native_bootstrap_rejects_inconsistent_floors_test() -> Nil {
+  let summary =
+    runtime_core.Summary(
+      7,
+      [
+        #("watershed/root", channel.MapSnapshot([])),
+        #(
+          "watershed/json",
+          channel.JsonOtWindowSnapshot(
+            ot_client.Window(json_ot.VArray([]), 5, 7, []),
+          ),
+        ),
+        #(
+          "watershed/rich",
+          channel.RichTextOtWindowSnapshot(
+            ot_client.Window(rich_text_ot.empty_document(), 6, 7, []),
+          ),
+        ),
+      ],
+      [],
+    )
+  runtime_core.bootstrap(connected_message([], 7), summary: Some(summary))
+  |> expect.to_be_error()
+  Nil
+}
+
+pub fn issue30_json_summary_bootstrap_replays_prehead_tail_test() -> Nil {
+  issue30_summary_bootstrap(False)
+}
+
+pub fn issue30_rich_summary_bootstrap_replays_prehead_tail_test() -> Nil {
+  issue30_summary_bootstrap(True)
+}
+
+fn issue30_summary_bootstrap(rich: Bool) -> Nil {
+  let initial = case rich {
+    True -> channel.RichTextOtSnapshot(rich_text_ot.empty_document())
+    False -> channel.JsonOtSnapshot(json_ot.VArray([]))
+  }
+  let assert runtime_core.Complete(core) =
+    runtime_core.bootstrap(
+      connected_message([], 0),
+      summary: Some(
+        runtime_core.Summary(
+          0,
+          [
+            #("watershed/root", channel.MapSnapshot([])),
+            #("watershed/ot", initial),
+          ],
+          [],
+        ),
+      ),
+    )
+    |> expect.to_be_ok()
+  let #(core, _) = apply(core, join_message(1, "peer"))
+  let #(core, _) = apply(core, issue30_remote_message(rich, 2, 0, 0, "A"))
+  let #(core, _) = apply(core, join_message(3, "third"))
+  let #(core, _) = apply(core, issue30_remote_message(rich, 4, 0, 0, "B"))
+  let #(core, _) = apply(core, join_message(5, "fourth"))
+  let summary =
+    runtime_core.Summary(
+      5,
+      runtime_core.summary_channels(core) |> expect.to_be_ok(),
+      runtime_core.summary_members(core),
+    )
+  let assert runtime_core.Complete(restored) =
+    runtime_core.bootstrap(
+      connected_message([issue30_remote_message(rich, 6, 0, 0, "C")], 6),
+      summary: Some(summary),
+    )
+    |> expect.to_be_ok()
+  case rich {
+    True ->
+      runtime_core.rich_text_ot_view(restored, "watershed/ot")
+      |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"ABC\"}]")))
+    False ->
+      runtime_core.json_ot_view(restored, "watershed/ot")
+      |> expect.to_equal(
+        Ok(json_ot.VArray(list.map(["A", "B", "C"], json_ot.VString))),
+      )
+  }
+  let next = issue30_remote_message(rich, 7, 6, 3, "D")
+  let #(restored, _) =
+    apply(
+      restored,
+      types.SequencedDocumentMessage(..next, minimum_sequence_number: 5),
+    )
+  let snapshot =
+    runtime_core.summary_channels(restored)
+    |> expect.to_be_ok()
+    |> list.find(fn(pair) { pair.0 == "watershed/ot" })
+    |> expect.to_be_ok()
+  let window =
+    channel.encode_snapshot(snapshot.1)
+    |> expect.to_be_ok()
+    |> json.to_string()
+  json.parse(window, decode.at(["windowFloor"], decode.int))
+  |> expect.to_equal(Ok(5))
+  json.parse(
+    window,
+    decode.at(
+      ["history"],
+      decode.list(decode.at(["sequenceNumber"], decode.int)),
+    ),
+  )
+  |> expect.to_equal(Ok([6, 7]))
+}
+
+fn issue30_remote_message(
+  rich: Bool,
+  sequence: Int,
+  reference: Int,
+  position: Int,
+  value: String,
+) -> types.SequencedDocumentMessage(Dynamic) {
+  issue30_remote_message_at(
+    "watershed/ot",
+    rich,
+    sequence,
+    reference,
+    position,
+    value,
+  )
+}
+
+fn issue30_remote_message_at(
+  address: String,
+  rich: Bool,
+  sequence: Int,
+  reference: Int,
+  position: Int,
+  value: String,
+) -> types.SequencedDocumentMessage(Dynamic) {
+  let operation = case rich {
+    True ->
+      channel.RichTextOtOperation(rich_text_ot_kernel.RichTextOtWireOperation(
+        reference,
+        rich_text_ot_delta(
+          "["
+          <> case position {
+            0 -> ""
+            _ -> "{\"retain\":" <> int.to_string(position) <> "},"
+          }
+          <> "{\"insert\":\""
+          <> value
+          <> "\"}]",
+        ),
+      ))
+    False ->
+      channel.JsonOtOperation(
+        json_ot_kernel.JsonOtWireOperation(reference, [
+          json_ot.list_insert([json_ot.Index(position)], json_ot.VString(value)),
+        ]),
+      )
+  }
+  let message =
+    sequenced_message(
+      Some(other_client_id),
+      sequence,
+      sequence,
+      "op",
+      json_to_dynamic(
+        wire_op.encode_channel_envelope(address, operation)
+        |> expect.to_be_ok(),
+      ),
+    )
+  types.SequencedDocumentMessage(
+    ..message,
+    reference_sequence_number: reference,
+  )
+}
+
+pub fn issue30_mixed_tree_ot_reconnect_preserves_both_edits_test() -> Nil {
+  list.each([False, True], fn(rich) {
+    let core = runtime_fixture.routed_core() |> expect.to_be_ok()
+    let initial = case rich {
+      True -> channel.RichTextOtSnapshot(rich_text_ot.empty_document())
+      False -> channel.JsonOtSnapshot(json_ot.VArray([]))
+    }
+    let attach =
+      wire.OutboundOperation(
+        1,
+        2,
+        "op",
+        wire_op.encode_attach("A/ot", initial) |> expect.to_be_ok(),
+        None,
+      )
+    let #(core, _) =
+      runtime_core.handle_sequenced(
+        core,
+        echo_outbound(other_client_id, attach, 3),
+      )
+      |> expect.to_be_ok()
+    let assert #(core, _, [tree]) =
+      runtime_core.submit_tree_edits(core, "A/_C", [
+        tree_types.SetField(["title"], tree_types.StringValue("pending")),
+      ])
+      |> expect.to_be_ok()
+    let assert #(core, _, [ot]) =
+      case rich {
+        True ->
+          runtime_core.submit_rich_text_ot(
+            core,
+            "A/ot",
+            rich_text_ot_delta("[{\"insert\":\"L\"}]"),
+          )
+        False ->
+          runtime_core.submit_json_ot(core, "A/ot", [
+            json_ot.list_insert([json_ot.Index(0)], json_ot.VString("L")),
+          ])
+      }
+      |> expect.to_be_ok()
+    let assert #(core, [grouped]) =
+      runtime_core.coalesce_outbound_operations(core, [tree, ot])
+      |> expect.to_be_ok()
+    let #(core, _) =
+      runtime_core.handle_sequenced(
+        core,
+        issue30_remote_message_at("A/ot", rich, 4, 3, 0, "R"),
+      )
+      |> expect.to_be_ok()
+    let core =
+      runtime_core.adopt_reconnect(
+        core,
+        runtime_fixture.connected("reader-next", [], 4),
+      )
+      |> expect.to_be_ok()
+    let assert #(core, [resent]) =
+      runtime_core.resubmit(runtime_core.go_live(core))
+      |> expect.to_be_ok()
+    let original =
+      fluid_container.decode(grouped.contents, grouped.metadata)
+      |> expect.to_be_ok()
+    let batch =
+      fluid_container.decode(resent.contents, resent.metadata)
+      |> expect.to_be_ok()
+    batch.grouped |> expect.to_be_true()
+    list.length(batch.messages)
+    |> expect.to_equal(list.length(original.messages))
+    let message =
+      list.find(batch.messages, fn(message) {
+        case message.kind {
+          fluid_container.ChannelOperation(fluid_container.Route("A", "ot"), _) ->
+            True
+          _ -> False
+        }
+      })
+      |> expect.to_be_ok()
+    let assert fluid_container.ChannelOperation(_, contents) = message.kind
+    let expected = case rich {
+      True ->
+        wire_op.encode_rich_text_ot_operation(
+          rich_text_ot_kernel.RichTextOtWireOperation(
+            4,
+            rich_text_ot_delta("[{\"retain\":1},{\"insert\":\"L\"}]"),
+          ),
+        )
+      False ->
+        wire_op.encode_json_ot_operation(
+          json_ot_kernel.JsonOtWireOperation(4, [
+            json_ot.list_insert([json_ot.Index(1)], json_ot.VString("L")),
+          ]),
+        )
+    }
+    wire.json_semantically_equal(contents, expected) |> expect.to_be_true()
+    resent.reference_sequence_number |> expect.to_equal(4)
+    let #(core, _) =
+      runtime_core.handle_sequenced(
+        core,
+        echo_outbound("reader-next", resent, 5),
+      )
+      |> expect.to_be_ok()
+    core.in_flight |> expect.to_equal([])
+    runtime_core.tree_read(core, "A/_C", ["title"])
+    |> expect.to_equal(Ok(Some(tree_types.StringValue("pending"))))
+    case rich {
+      True ->
+        runtime_core.rich_text_ot_view(core, "A/ot")
+        |> expect.to_equal(Ok(rich_text_ot_document("[{\"insert\":\"RL\"}]")))
+      False ->
+        runtime_core.json_ot_view(core, "A/ot")
+        |> expect.to_equal(
+          Ok(json_ot.VArray([json_ot.VString("R"), json_ot.VString("L")])),
+        )
+    }
+  })
+}
+
+pub fn issue30_summary_captures_global_head_and_confirmed_window_test() -> Nil {
+  let core = attached_rich_text_ot_core()
+  let message =
+    rich_text_ot_operation_message(
+      other_client_id,
+      2,
+      1,
+      "watershed/rich",
+      rich_text_ot_kernel.RichTextOtWireOperation(
+        1,
+        rich_text_ot_delta("[{\"insert\":\"R\"}]"),
+      ),
+    )
+  let #(core, _) =
+    runtime_core.handle_sequenced(core, message) |> expect.to_be_ok()
+  let #(core, _) = apply(core, join_message(3, "other"))
+  let #(core, _, _) =
+    runtime_core.submit_rich_text_ot(
+      core,
+      "watershed/rich",
+      rich_text_ot_delta("[{\"retain\":1},{\"insert\":\"local\"}]"),
+    )
+    |> expect.to_be_ok()
+  let snapshots = runtime_core.summary_channels(core) |> expect.to_be_ok()
+  let snapshot =
+    list.find(snapshots, fn(pair) { pair.0 == "watershed/rich" })
+    |> expect.to_be_ok()
+  let raw =
+    channel.encode_snapshot(snapshot.1) |> expect.to_be_ok() |> json.to_string()
+  json.parse(raw, decode.at(["headSequenceNumber"], decode.int))
+  |> expect.to_equal(Ok(3))
+  json.parse(raw, decode.at(["windowFloor"], decode.int))
+  |> expect.to_equal(Ok(0))
+  json.parse(raw, decode.at(["document"], json_ot.decoder()))
+  |> expect.to_equal(
+    Ok(json_ot.VArray([json_ot.VObject([#("insert", json_ot.VString("R"))])])),
+  )
+  json.parse(
+    raw,
+    decode.at(
+      ["history"],
+      decode.list(decode.at(["sequenceNumber"], decode.int)),
+    ),
+  )
+  |> expect.to_equal(Ok([2]))
 }
 
 fn root_set(
