@@ -12,6 +12,8 @@ pub const compilation_target = "javascript"
 @target(javascript)
 import gleam/option.{type Option, None, Some}
 @target(javascript)
+import watershed/callback_js
+@target(javascript)
 import watershed/crdt_js.{type CrdtDocument}
 @target(javascript)
 import watershed/persist_js.{type PersistenceError, type Storage}
@@ -233,7 +235,7 @@ fn start_save_if_changed(controller: Controller(root)) -> Bool {
     False ->
       case crdt_js.digest(state.document) {
         Error(error) -> {
-          state.on_status(SaveFailed(persist_js.SnapshotFailure(error)))
+          notify_status(state, SaveFailed(persist_js.SnapshotFailure(error)))
           False
         }
         Ok(digest) ->
@@ -245,7 +247,7 @@ fn start_save_if_changed(controller: Controller(root)) -> Bool {
                 controller,
                 State(..state, dirty: False, saving: True, debounce: None),
               )
-              state.on_status(Saving)
+              notify_status(state, Saving)
               state.save(state.document, fn(outcome) {
                 let current = get(controller)
                 case outcome {
@@ -254,14 +256,14 @@ fn start_save_if_changed(controller: Controller(root)) -> Bool {
                       controller,
                       State(..current, last_saved: saved_digest, saving: False),
                     )
-                    current.on_status(Saved(saved_digest))
+                    notify_status(current, Saved(saved_digest))
                   }
                   Error(error) -> {
                     set(
                       controller,
                       State(..current, dirty: True, saving: False),
                     )
-                    current.on_status(SaveFailed(error))
+                    notify_status(current, SaveFailed(error))
                   }
                 }
                 continue_after_save(controller)
@@ -304,8 +306,17 @@ fn arm_debounce_if_needed(controller: Controller(root)) -> Nil {
             False -> Nil
           }
         Error(error) ->
-          state.on_status(SaveFailed(persist_js.SnapshotFailure(error)))
+          notify_status(state, SaveFailed(persist_js.SnapshotFailure(error)))
       }
+  }
+}
+
+@target(javascript)
+fn notify_status(state: State(root), status: Status) -> Nil {
+  case callback_js.capture(fn() { state.on_status(status) }) {
+    Ok(Nil) -> Nil
+    Error(reason) ->
+      callback_js.report("persistence status observer: " <> reason)
   }
 }
 

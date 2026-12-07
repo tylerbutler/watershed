@@ -434,13 +434,14 @@ pub fn sequence_number(sluice: Sluice) -> Int {
 }
 
 @target(javascript)
-/// Advance the logical clock of the sluice and run every timer that became
-/// due. A test can thus check the logic that depends on a time-to-live (TTL) or
-/// on a heartbeat, without a wait for the real time.
+/// Advance the logical clock of Sluice and run timers that are due at the
+/// start of this turn. A test can check a time-to-live (TTL) or heartbeat
+/// without a wait for real time.
 ///
 /// The timers run one at a time, and the function reads the cell again between
 /// them. A heartbeat schedules itself again from inside its own callback, and
-/// this same `advance` call must not run that replacement.
+/// this same `advance` call does not run that replacement. Call `advance`
+/// again, with zero milliseconds if needed, to run newly scheduled work.
 pub fn advance(sluice: Sluice, milliseconds: Int) -> Nil {
   let state = transport_js.get_cell(sluice.cell)
   transport_js.set_cell(
@@ -510,20 +511,27 @@ fn cancel_timer(sluice: Sluice, id: Int) -> Nil {
 }
 
 @target(javascript)
-/// Run the earliest timer that is due, then look again. The function recurses,
-/// and it does not fold, and that choice is deliberate. Each callback can
-/// schedule, cancel, or run more timers, so the function must read the list
-/// again in every round.
+/// Run the timers due at the start of this turn. Read the cell between
+/// callbacks to honor cancellation. Newly scheduled timers wait for the next
+/// advance, even when their delay is zero.
 fn fire_due(sluice: Sluice) -> Nil {
   let state = transport_js.get_cell(sluice.cell)
-  let now = core.now(state.core)
-  let due = list.filter(state.timers, fn(timer) { timer.0 <= now })
+  fire_due_turn(sluice, core.now(state.core), state.next_timer_id)
+}
+
+@target(javascript)
+fn fire_due_turn(sluice: Sluice, now: Int, before_id: Int) -> Nil {
+  let state = transport_js.get_cell(sluice.cell)
+  let due =
+    list.filter(state.timers, fn(timer) {
+      timer.0 <= now && timer.1 < before_id
+    })
   case list.sort(due, fn(a, b) { int.compare(a.0, b.0) }) {
     [] -> Nil
     [#(_, id, action), ..] -> {
       cancel_timer(sluice, id)
       action()
-      fire_due(sluice)
+      fire_due_turn(sluice, now, before_id)
     }
   }
 }
@@ -599,21 +607,35 @@ fn make_transport(cell: Cell(State)) -> runtime.Transport {
         )
       // Closes over the *token*, not the server-assigned id, so the handle keeps
       // working after a reconnect reassigns the latter.
-      // `close` and `drop` stay inert: the sluice drives those from the outside,
-      // through `sluice_js.disconnect` / `drop`, because a test scripting a
-      // race needs to sequence operations *between* the two halves of a
-      // reconnect. `hold`/`resume` have no such external caller — they exist so
-      // `watershed.go_offline` behaves the same here as over a real socket,
-      // which is what lets an app test its own offline path.
+      // `drop` stays externally scripted so a test can act between disconnect
+      // and rejoin. A terminal close retires the connection.
       runtime.TransportHandle(
         push: fn(event, payload) { push(cell, token, event, payload) },
-        close: fn() { Nil },
+        close: fn() { close_token(cell, token) },
         drop: fn() { Nil },
         hold: fn() { drop_token(cell, token) },
         resume: fn() { rejoin_token(cell, token) },
       )
     },
   )
+}
+
+@target(javascript)
+fn close_token(cell: Cell(State), token: String) -> Nil {
+  let state = transport_js.get_cell(cell)
+  case list.key_find(state.conns, token) {
+    Error(_) -> Nil
+    Ok(conn) ->
+      transport_js.set_cell(
+        cell,
+        State(
+          ..state,
+          core: core.disconnect(state.core, conn.current),
+          conns: list.filter(state.conns, fn(pair) { pair.0 != token }),
+          bindings: list.filter(state.bindings, fn(pair) { pair.1 != token }),
+        ),
+      )
+  }
 }
 
 @target(javascript)

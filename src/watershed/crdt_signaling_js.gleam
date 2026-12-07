@@ -45,6 +45,8 @@ import gleam/int
 import gleam/option.{type Option, None, Some}
 
 @target(javascript)
+import watershed/callback_js
+@target(javascript)
 import watershed/crdt_signaling.{type ClientFrame, type ServerFrame}
 @target(javascript)
 import watershed/p2p_transport_js.{
@@ -158,7 +160,11 @@ pub fn websocket_signaling_with_timeout(
         Error(detail) -> Error(detail)
         Ok(socket) -> {
           let state = transport_js.get_cell(cell)
-          transport_js.set_cell(cell, State(..state, socket: Some(socket)))
+          case state.closed || state.failed {
+            True -> native_close(socket)
+            False ->
+              transport_js.set_cell(cell, State(..state, socket: Some(socket)))
+          }
           transport_js.set_cell(current, Some(cell))
           write(cell, crdt_signaling.Join(room: room, peer: peer))
           arm(cell, roster_timeout_milliseconds, on_signal, on_failure)
@@ -275,9 +281,16 @@ fn fail(
     _, True -> Nil
     _, False -> {
       disarm(state)
-      transport_js.set_cell(cell, State(..state, deadline: None, failed: True))
-      on_signal(Failed(detail))
-      on_failure(detail)
+      transport_js.set_cell(
+        cell,
+        State(..state, socket: None, deadline: None, failed: True, closed: True),
+      )
+      case state.socket {
+        Some(socket) -> native_close(socket)
+        None -> Nil
+      }
+      report_failure_callback(fn() { on_signal(Failed(detail)) })
+      report_failure_callback(fn() { on_failure(detail) })
     }
   }
 }
@@ -290,6 +303,15 @@ fn write(cell: Cell(State), frame: ClientFrame) -> Nil {
     _, None -> Nil
     _, Some(socket) ->
       native_send(socket, crdt_signaling.client_to_string(frame))
+  }
+}
+
+@target(javascript)
+fn report_failure_callback(callback: fn() -> Nil) -> Nil {
+  case callback_js.capture(callback) {
+    Ok(Nil) -> Nil
+    Error(reason) ->
+      callback_js.report("signaling failure observer: " <> reason)
   }
 }
 

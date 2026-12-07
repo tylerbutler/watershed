@@ -610,6 +610,26 @@ pub fn throwing_ready_presence_and_ripple_observers_do_not_stop_the_session_test
 }
 
 @target(javascript)
+pub fn early_transport_close_completes_readiness_once_test() -> Nil {
+  let outcomes = transport_js.new_cell([])
+  let #(owner, callbacks, _) =
+    manual_runtime(fn(outcome) {
+      transport_js.set_cell(outcomes, [
+        outcome,
+        ..transport_js.get_cell(outcomes)
+      ])
+    })
+  callbacks.on_close()
+  runtime.diagnostics(owner).phase
+  |> expect.to_equal("failed: transport closed before initial readiness")
+  callbacks.on_close()
+  callbacks.on_join()
+  transport_js.get_cell(outcomes) |> list.length |> expect.to_equal(1)
+  let assert [Error(_)] = transport_js.get_cell(outcomes)
+  runtime.close(owner)
+}
+
+@target(javascript)
 pub fn throwing_pact_observer_cannot_skip_outbound_signoffs_test() -> Nil {
   use count, _ <- with_reporter(False)
   let sluice = sluice_js.start(tenant: "default", document: "throw-pact")
@@ -828,6 +848,8 @@ pub type SummaryFixture {
     edit: fn() -> Nil,
     submissions: fn() -> List(String),
     flush: fn() -> Nil,
+    advance: fn(Int) -> Nil,
+    since_summary: fn() -> Int,
     next_sequence: fn() -> Option(Int),
     close: fn() -> Nil,
   )
@@ -845,6 +867,7 @@ fn summary_fixture_with_clock(hold_flush: Bool) -> SummaryFixture {
   let submissions = transport_js.new_cell([])
   let scheduled = transport_js.new_cell([])
   let edit_number = transport_js.new_cell(0)
+  let clock = sluice_js.start(tenant: "default", document: "summary-clock")
   let owner =
     runtime.start_with_transport(
       http_base_url: "https://summary.invalid",
@@ -880,18 +903,23 @@ fn summary_fixture_with_clock(hold_flush: Bool) -> SummaryFixture {
       on_ready: fn(outcome) { outcome |> expect.to_be_ok },
     )
   case hold_flush {
-    False -> Nil
+    False -> runtime.set_scheduler(owner, sluice_js.scheduler(clock))
     True ->
       runtime.set_scheduler(
         owner,
         transport_js.Scheduler(
           now_milliseconds: fn() { 0 },
-          schedule: fn(action, _) {
-            transport_js.set_cell(
-              scheduled,
-              list.append(transport_js.get_cell(scheduled), [action]),
-            )
-            fn() { Nil }
+          schedule: fn(action, delay) {
+            case delay > 0 {
+              True -> sluice_js.scheduler(clock).schedule(action, delay)
+              False -> {
+                transport_js.set_cell(
+                  scheduled,
+                  list.append(transport_js.get_cell(scheduled), [action]),
+                )
+                fn() { Nil }
+              }
+            }
           },
         ),
       )
@@ -953,6 +981,8 @@ fn summary_fixture_with_clock(hold_flush: Bool) -> SummaryFixture {
     next_sequence: fn() {
       runtime.diagnostics(owner).next_client_sequence_number
     },
+    advance: fn(ms) { sluice_js.advance(clock, ms) },
+    since_summary: fn() { runtime.diagnostics(owner).operations_since_summary },
     close: fn() { runtime.close(owner) },
   )
 }
