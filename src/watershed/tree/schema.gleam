@@ -239,6 +239,16 @@ pub fn validate_root_construction(
   validate_content(schema.repository, schema.repository.root, value, [], True)
 }
 
+@internal
+pub fn validate_field_value(
+  schema: StoredSchema,
+  field: FieldSchema,
+  value: Option(TreeValue),
+  construction: Bool,
+) -> Result(Nil, TreeError) {
+  validate_content(schema.repository, field, value, [], construction)
+}
+
 /// Validate a subtree without applying the document root's allowed types.
 pub fn validate_subtree(
   schema: StoredSchema,

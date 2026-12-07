@@ -205,8 +205,8 @@ values. Missing or ambiguous projections return errors, never a default branch.
 
 ## Named recursion
 
-Use `lazy(factory, name, resolve)` for a named recursive edge. The resolver is
-a pure declaration function, not a value loader:
+Use `recursive(factory, name, define)` for a named recursive node. The
+definition callback receives a typed template for the node itself:
 
 ```gleam
 pub type Outline {
@@ -215,36 +215,62 @@ pub type Outline {
 
 pub fn outline() -> builder.Node(Outline) {
   let f = builder.factory(scope: "com.example")
-  let self = builder.lazy(factory: f, name: "Outline", resolve: outline)
-  builder.object2(
-    f,
-    "Outline",
-    Outline,
-    builder.required(
-      key: "label",
-      node: builder.string(),
-      get: fn(v: Outline) { v.label },
-    ),
-    builder.required(
-      key: "children",
-      node: builder.array(factory: f, name: "Children", element: self),
-      get: fn(v: Outline) { v.children },
-    ),
-  )
+  builder.recursive(f, "Outline", fn(self) {
+    builder.template_object2(
+      f,
+      "Outline",
+      Outline,
+      builder.template_required(
+        "label",
+        builder.template(builder.string()),
+        fn(v: Outline) { v.label },
+      ),
+      builder.template_required(
+        "children",
+        builder.template_array(f, "Children", self),
+        fn(v: Outline) { v.children },
+      ),
+    )
+  })
 }
 ```
 
-The resolver must return a concrete named object, array, or map with the exact
-claimed identifier. Alias-only lazy chains, leaves, differently named
-containers, and multi-type unions are rejected. Recursive union branches
-can themselves be lazy. Mutual recursion and optional recursive children
-work the same way.
+The definition callback runs once when you declare the recursive node. Use its
+typed self reference for recursive edges instead of calling the declaration
+function again. Encoding and decoding reuse that finite declaration; neither
+operation invokes the definition callback.
+
+The definition must describe a concrete named object, array, or map with the
+claimed identifier. Compilation rejects alias-only cycles, leaves, differently
+named containers, and multi-type union roots. A union field can contain a
+recursive variant. Mutual recursion uses a finite inner template that shares
+the outer definition's self reference.
 
 Compilation checks a finite definition graph, including conflicting
 declarations of an already-seen name. Encoding and decoding follow finite
 values instead of expanding the schema. Required cycles retain their declared
 cardinalities and follow the native validator; the builder does not invent an
 empty value for a type with no finite inhabitant.
+
+`Template(self, value)` keeps the recursive record type separate from each
+field's value type. Use `template(node)` for a nonrecursive node,
+`template_array` or `template_map` for collections, and `template_variant` with
+`template_union` for union fields. `template_field(property)` lifts an ordinary
+property, including an Identifier field. For objects with more than two fields,
+use `template_object` with `template_property` descriptors and read them with
+`template_read_property`.
+
+To expose a recursive child descriptor after declaring the node, use
+`bind(node, fn(self) { child_template })`. It returns an ordinary `Node(value)`
+that you can pass to `required`, `optional`, or `narrow`. The binding callback
+also runs once at declaration time. Keep these descriptors with your schema so
+repeated access can reuse the compiled validation context.
+
+This replaces `lazy(factory, name, fn() { declaration() })`. Migrate the
+declaration body into `recursive`'s callback and replace recursive calls with
+the supplied self template. Existing `Node`, `Property`, `Root`, and `Compiled`
+type parameters do not change. Definition callbacks now run at declaration
+time; invalid schemas still return errors from `compile`, not from constructors.
 
 ## Identifier fields and new content
 
@@ -354,6 +380,10 @@ let assert Ok(Nil) = tree.set(item, label_property, "Renamed")
 let assert Ok(label) = tree.get(item, label_property)
 ```
 
+The tree reuses its compiled validation context for descriptors that the
+declaration fully validated. Fresh or unrecognized descriptors still require
+validation before access or narrowing.
+
 `read_root` and `read` return snapshots. A `Ref(a)` instead identifies an
 object, array, or map in one runtime and checkout. Saved references follow
 surviving nodes through insertions and moves; they do not follow the old
@@ -451,7 +481,7 @@ transaction ownership, and reentrant writes have distinct error variants;
 | Implicit required field | `required(key, node, getter)` |
 | `sf.optional(node)` | `optional(key, node, getter)` or `optional_root(node)` |
 | Allowed-type array | `union([variant(node, inject, project), ...])` |
-| Recursive schema reference | `lazy(factory, name, resolve)` |
+| Recursive schema declaration | `recursive(factory, name, define)` with typed templates |
 | `sf.identifier` | `identifier(key, getter)` |
 | View configuration | `root(node)` or `optional_root(node)`, passed to `open_tree(document, declaration)` |
 

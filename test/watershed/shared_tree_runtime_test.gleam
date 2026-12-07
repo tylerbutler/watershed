@@ -40,16 +40,25 @@ import watershed/wire/socket
 const peer_session = "30000000-0000-4000-8000-000000000003"
 
 fn map_core_for(client_id: String, session_id: String) -> runtime_core.Core {
+  map_core_for_root(
+    client_id,
+    session_id,
+    tree_types.ObjectValue("org.watershed.shared-tree.m2.Root", [
+      #(
+        "items",
+        tree_types.MapValue("org.watershed.shared-tree.m2.DynamicMap", []),
+      ),
+    ]),
+  )
+}
+
+fn map_core_for_root(
+  client_id: String,
+  session_id: String,
+  root: tree_types.TreeValue,
+) -> runtime_core.Core {
   let input =
-    runtime_fixture.routed_map_seed_input(
-      "objectContainedMap",
-      tree_types.ObjectValue("org.watershed.shared-tree.m2.Root", [
-        #(
-          "items",
-          tree_types.MapValue("org.watershed.shared-tree.m2.DynamicMap", []),
-        ),
-      ]),
-    )
+    runtime_fixture.routed_map_seed_input("objectContainedMap", root)
     |> expect.to_be_ok()
   let assert Some(compressor) = input.compressor
   let assert Ok(serialized) = fluid_ids.serialize(compressor, False)
@@ -4158,6 +4167,137 @@ pub fn shared_tree_runtime_gap_drains_tree_batch_once_test() {
     runtime_core.handle_sequenced(drained, future) |> expect.to_be_ok
   duplicate.last_seen_sequence_number |> expect.to_equal(4)
   ignored.events |> expect.to_equal([])
+}
+
+pub fn hot_path_core(tree_count: Int, entry_count: Int) -> runtime_core.Core {
+  let entries =
+    list.repeat(Nil, entry_count)
+    |> list.index_map(fn(_, index) {
+      #(int.to_string(index), tree_types.StringValue("entry"))
+    })
+  let core =
+    map_core_for_root(
+      "reader",
+      peer_session,
+      tree_types.ObjectValue("org.watershed.shared-tree.m2.Root", [
+        #(
+          "items",
+          tree_types.MapValue(
+            "org.watershed.shared-tree.m2.DynamicMap",
+            entries,
+          ),
+        ),
+      ]),
+    )
+  let assert Ok(state) = dict.get(core.channels, "A/_C")
+  list.repeat(Nil, tree_count - 1)
+  |> list.index_map(fn(_, index) { index + 2 })
+  |> list.fold(core, fn(core, index) {
+    let address = "A/tree-" <> int.to_string(index)
+    runtime_core.Core(
+      ..core,
+      channels: dict.insert(core.channels, address, state),
+      channel_order: list.append(core.channel_order, [address]),
+    )
+  })
+}
+
+pub fn hot_path_map_delivery(core: runtime_core.Core) -> runtime_core.Core {
+  let map =
+    fluid_container.ChannelOperation(
+      fluid_container.Route("A", "root"),
+      wire_op.encode_map_operation(map_kernel.Set("status", json.string("live"))),
+    )
+  let message =
+    types.SequencedDocumentMessage(
+      ..batch_message([map]),
+      sequence_number: core.last_seen_sequence_number + 1,
+    )
+  let #(next, ingested) =
+    runtime_core.handle_sequenced(core, message) |> expect.to_be_ok
+  let tree_events =
+    list.filter(ingested.events, fn(event) {
+      case event.1 {
+        channel.TreeEvent(_) -> True
+        _ -> False
+      }
+    })
+  tree_events |> expect.to_equal([])
+  runtime_core.get(next, "A/root", "status")
+  |> expect.to_equal(Ok(json.string("live")))
+  next
+}
+
+pub fn hot_path_control_read(core: runtime_core.Core) -> Nil {
+  let assert Ok(Some(_)) = runtime_core.tree_read(core, "A/_C", [])
+  Nil
+}
+
+pub fn shared_tree_runtime_hot_path_non_tree_delivery_test() {
+  [1, 8]
+  |> list.each(fn(tree_count) {
+    [1, 256]
+    |> list.each(fn(entry_count) {
+      let before = hot_path_core(tree_count, entry_count)
+      let after = hot_path_map_delivery(before)
+      after.last_seen_sequence_number
+      |> expect.to_equal(before.last_seen_sequence_number + 1)
+      list.each(after.channel_order, fn(address) {
+        case
+          dict.get(before.channels, address),
+          dict.get(after.channels, address)
+        {
+          Ok(channel.TreeState(previous)), Ok(channel.TreeState(current)) -> {
+            tree_kernel.read(current, [])
+            |> expect.to_equal(tree_kernel.read(previous, []))
+            tree_kernel.history_view(current).sequenced.trunk
+            |> expect.to_equal(
+              tree_kernel.history_view(previous).sequenced.trunk,
+            )
+          }
+          _, _ -> Nil
+        }
+      })
+    })
+  })
+}
+
+pub fn shared_tree_runtime_hot_path_remote_delivery_only_changes_target_test() {
+  let reader = hot_path_core(8, 256)
+  let writer =
+    map_core_for_root(
+      "writer",
+      "50000000-0000-4000-8000-000000000005",
+      tree_types.ObjectValue("org.watershed.shared-tree.m2.Root", [
+        #(
+          "items",
+          tree_types.MapValue("org.watershed.shared-tree.m2.DynamicMap", []),
+        ),
+      ]),
+    )
+  let assert Ok(#(_, _, [outbound])) =
+    runtime_core.submit_tree_edits(writer, "A/_C", [
+      tree_types.MapSet(["items"], "new", tree_types.StringValue("value")),
+    ])
+  let #(updated, ingested) =
+    runtime_core.handle_sequenced(
+      reader,
+      map_message(writer, outbound, reader.last_seen_sequence_number + 1),
+    )
+    |> expect.to_be_ok
+  let assert [
+    #("A/_C", channel.TreeCommitApplied(_, _, False, False)),
+    #("A/_C", channel.TreeEvent(tree_kernel.TreeChanged(False))),
+  ] = ingested.events
+  runtime_core.tree_map_get(updated, "A/_C", ["items"], "new")
+  |> expect.to_equal(Ok(Some(tree_types.StringValue("value"))))
+  let assert Ok(channel.TreeState(untouched)) =
+    dict.get(updated.channels, "A/tree-8")
+  tree_kernel.history_view(untouched).sequenced.trunk |> expect.to_equal([])
+  let assert Ok(channel.TreeState(original)) =
+    dict.get(reader.channels, "A/tree-8")
+  tree_kernel.read(untouched, [])
+  |> expect.to_equal(tree_kernel.read(original, []))
 }
 
 pub fn shared_tree_runtime_non_tree_messages_keep_tree_history_test() {

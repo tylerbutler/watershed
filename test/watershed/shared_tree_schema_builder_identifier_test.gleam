@@ -155,17 +155,21 @@ type Recursive {
 
 fn recursive() -> builder.Node(Recursive) {
   let f = builder.factory("com.example")
-  builder.object2(
-    f,
-    "Recursive",
-    Recursive,
-    builder.identifier("id", fn(v: Recursive) { v.id }),
-    builder.required(
-      "children",
-      builder.array(f, "Children", builder.lazy(f, "Recursive", recursive)),
-      fn(v: Recursive) { v.children },
-    ),
-  )
+  builder.recursive(f, "Recursive", fn(self) {
+    builder.template_object2(
+      f,
+      "Recursive",
+      Recursive,
+      builder.template_field(
+        builder.identifier("id", fn(v: Recursive) { v.id }),
+      ),
+      builder.template_required(
+        "children",
+        builder.template_array(f, "Children", self),
+        fn(v: Recursive) { v.children },
+      ),
+    )
+  })
 }
 
 pub fn typed_identifier_recursive_construction_test() {

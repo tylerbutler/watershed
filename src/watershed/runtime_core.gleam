@@ -3243,7 +3243,7 @@ fn apply_one_state(
   use core <- result.try(advance_tree_positions(core, msg.sequence_number))
   use core <- result.try(sync_tree_checkouts(core))
   use tree_events <- result.try(case payload {
-    fluid_inbound.Complete(_, _) -> tree_change_events(before, core)
+    fluid_inbound.Complete(_, batch) -> tree_change_events(before, core, batch)
     _ -> Ok([])
   })
   let normalized = fluid_inbound.Step(core.inbound, payload)
@@ -3272,8 +3272,28 @@ fn apply_one_state(
 fn tree_change_events(
   before: Core,
   after: Core,
+  batch: fluid_container.DecodedBatch,
 ) -> Result(List(#(String, ChannelEvent)), CoreError) {
-  list.try_fold(after.channel_order, [], fn(events, address) {
+  use affected <- result.try(
+    list.try_fold(batch.messages, dict.new(), fn(affected, message) {
+      case message.kind {
+        fluid_container.ChannelOperation(route, _) -> {
+          use address <- result.try(
+            fluid_container.route_key(route)
+            |> result.map_error(ContainerOperationFailed),
+          )
+          Ok(dict.insert(affected, address, Nil))
+        }
+        _ -> Ok(affected)
+      }
+    }),
+  )
+  // Position advancement does not change content. Compare routed channels only.
+  let addresses =
+    list.filter(after.channel_order, fn(address) {
+      dict.has_key(affected, address)
+    })
+  list.try_fold(addresses, [], fn(events, address) {
     case dict.get(before.channels, address), dict.get(after.channels, address) {
       Ok(channel.TreeState(previous)), Ok(channel.TreeState(current)) -> {
         let schema_events = case
