@@ -1987,6 +1987,26 @@ pub fn json_ot_operation_decoder() -> Decoder(JsonOtWireOperation) {
   decode.success(JsonOtWireOperation(reference_sequence_number, components))
 }
 
+/// Decode a JSON OT operation without discarding instruction validation errors.
+pub fn parse_json_ot_operation(
+  raw: String,
+) -> Result(JsonOtWireOperation, json_ot.OtError) {
+  json.parse(raw, {
+    use reference_sequence_number <- decode.field("refSeq", decode.int)
+    use components <- decode.field(
+      "components",
+      json_ot.operation_result_decoder(),
+    )
+    decode.success(
+      result.map(components, JsonOtWireOperation(reference_sequence_number, _)),
+    )
+  })
+  |> result.replace_error(json_ot.MalformedComponent(
+    "invalid JSON OT wire operation",
+  ))
+  |> result.flatten
+}
+
 /// A strict decoder for a rich-text operation envelope. The `delta` field must
 /// decode as a correct Quill Delta, which is an array of insert, delete, and
 /// retain operations. A malformed delta fails the whole decode. The decoder

@@ -1,4 +1,4 @@
-//// A pure port of `ottypes/json0` (`lib/json0.js`), the JSON operational
+//// A supported subset of `ottypes/json0` (`lib/json0.js`), the JSON operational
 //// transform (OT) algebra. It contains an inspectable JSON value model with
 //// `apply`, `transform` (TP1), `compose`, and `invert`. There is no process
 //// and no state. The stateful client kernel that runs on the watershed
@@ -17,10 +17,15 @@
 //// is a valid convergence oracle. This port does not model the old `si` and
 //// `sd` string operations. Use the `text0` subtype (`t` with `o`) instead, the
 //// same as current json0 usage.
+////
+//// Numeric-add (`na`) instructions are unsupported. Replace numeric values
+//// with object, list, or root replacement operations instead. Text0 offsets
+//// use UTF-16 code units. An edit must not split a surrogate pair.
 
 import gleam/bit_array
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode.{type Decoder}
+import gleam/float
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
@@ -28,6 +33,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/result
 import gleam/string
+import watershed/rich_text_ot/utf16
 
 // ─────────────────────────────────────────────────────────────────────────────
 // JSON value model
@@ -70,6 +76,7 @@ pub type Component {
     list_insert: Option(JsonValue),
     list_delete: Option(JsonValue),
     list_move: Option(Int),
+    /// Retained to identify unsupported direct or saved numeric-add instructions.
     na: Option(Number),
     subtype: Option(#(String, JsonValue)),
   )
@@ -88,6 +95,8 @@ pub type OtError {
   BadPath(detail: String)
   BadValue(detail: String)
   UnknownSubtype(name: String)
+  UnsupportedInstruction(name: String)
+  MalformedComponent(detail: String)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -143,10 +152,6 @@ pub fn list_move(path: List(PathKey), to: Int) -> Component {
   Component(..empty(path), list_move: Some(to))
 }
 
-pub fn number_add(path: List(PathKey), delta: Number) -> Component {
-  Component(..empty(path), na: Some(delta))
-}
-
 pub fn subtype_component(
   path: List(PathKey),
   name: String,
@@ -196,22 +201,72 @@ fn object_remove(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Number helpers
+// Operation validation
 // ─────────────────────────────────────────────────────────────────────────────
 
-fn num_add(a: Number, b: Number) -> Number {
-  case a, b {
-    NInt(x), NInt(y) -> NInt(x + y)
-    NInt(x), NFloat(y) -> NFloat(int.to_float(x) +. y)
-    NFloat(x), NInt(y) -> NFloat(x +. int.to_float(y))
-    NFloat(x), NFloat(y) -> NFloat(x +. y)
-  }
+/// Validate instructions without a document snapshot. Numeric-add instructions
+/// are unsupported, including zero. Document values can still be numbers.
+pub fn validate_operation(operation: Operation) -> Result(Nil, OtError) {
+  use _ <- result.try(list.try_map(operation, validate_component))
+  Ok(Nil)
 }
 
-fn num_negate(a: Number) -> Number {
-  case a {
-    NInt(x) -> NInt(-x)
-    NFloat(x) -> NFloat(0.0 -. x)
+fn validate_component(c: Component) -> Result(Nil, OtError) {
+  let families =
+    [
+      c.object_insert != None || c.object_delete != None,
+      c.list_insert != None || c.list_delete != None,
+      c.list_move != None,
+      c.na != None,
+      c.subtype != None,
+    ]
+    |> list.filter(fn(present) { present })
+    |> list.length
+  use _ <- result.try(case families == 1 {
+    True -> Ok(Nil)
+    False ->
+      Error(MalformedComponent("component must set one instruction family"))
+  })
+  use _ <- result.try(case c.na {
+    Some(_) -> Error(UnsupportedInstruction("na"))
+    None -> Ok(Nil)
+  })
+  use _ <- result.try(
+    case
+      list.any(c.path, fn(key) {
+        case key {
+          Index(index) -> index < 0
+          Key(_) -> False
+        }
+      })
+    {
+      True -> Error(BadPath("list index cannot be negative"))
+      False -> Ok(Nil)
+    },
+  )
+  use _ <- result.try(
+    case c.list_insert != None || c.list_delete != None || c.list_move != None {
+      True ->
+        case list.last(c.path) {
+          Ok(Index(_)) -> Ok(Nil)
+          _ ->
+            Error(MalformedComponent("list instruction requires an index path"))
+        }
+      False -> Ok(Nil)
+    },
+  )
+  use _ <- result.try(case c.list_move {
+    Some(to) if to < 0 ->
+      Error(BadPath("list move destination cannot be negative"))
+    _ -> Ok(Nil)
+  })
+  case c.subtype {
+    Some(#("text0", operation)) -> {
+      use _ <- result.try(text0_parse_operation(operation))
+      Ok(Nil)
+    }
+    Some(#(name, _)) -> Error(UnknownSubtype(name))
+    None -> Ok(Nil)
   }
 }
 
@@ -225,6 +280,7 @@ pub fn apply(
   document: JsonValue,
   operation: Operation,
 ) -> Result(JsonValue, OtError) {
+  use _ <- result.try(validate_operation(operation))
   list.try_fold(operation, document, apply_component)
 }
 
@@ -295,14 +351,10 @@ fn update_at(
 /// Apply an edit whose path is empty. Such an edit targets the root of the
 /// document.
 fn edit_root(document: JsonValue, c: Component) -> Result(JsonValue, OtError) {
+  use _ <- result.try(check_preimage(document, c.object_delete))
   case c {
     Component(object_insert: Some(value), ..) -> Ok(value)
-    Component(na: Some(delta), ..) ->
-      case document {
-        VNumber(n) -> Ok(VNumber(num_add(n, delta)))
-        VNull | VBool(_) | VString(_) | VArray(_) | VObject(_) ->
-          Error(BadValue("na target is not a number"))
-      }
+    Component(na: Some(_), ..) -> Error(UnsupportedInstruction("na"))
     Component(subtype: Some(#(name, sub_operation)), ..) ->
       apply_subtype(name, document, sub_operation)
     Component(object_delete: Some(_), ..) -> Ok(VNull)
@@ -313,6 +365,45 @@ fn edit_root(document: JsonValue, c: Component) -> Result(JsonValue, OtError) {
       object_delete: None,
       ..,
     ) -> Error(BadValue("invalid or missing instruction at root"))
+  }
+}
+
+fn check_preimage(
+  actual: JsonValue,
+  preimage: Option(JsonValue),
+) -> Result(Nil, OtError) {
+  case preimage {
+    None -> Ok(Nil)
+    Some(expected) ->
+      case preimages_equal(actual, expected) {
+        True -> Ok(Nil)
+        False ->
+          Error(BadValue("delete preimage does not match the document value"))
+      }
+  }
+}
+
+fn preimages_equal(actual: JsonValue, expected: JsonValue) -> Bool {
+  case actual, expected {
+    VNumber(NInt(integer)), VNumber(NFloat(number))
+    | VNumber(NFloat(number)), VNumber(NInt(integer))
+    ->
+      // Convert the float to an exact integer. Do not round the integer.
+      float.floor(number) == number && float.truncate(number) == integer
+    VArray(left), VArray(right) ->
+      list.length(left) == list.length(right)
+      && list.all(list.zip(left, right), fn(pair) {
+        preimages_equal(pair.0, pair.1)
+      })
+    VObject(left), VObject(right) ->
+      list.length(left) == list.length(right)
+      && list.all(left, fn(member) {
+        case list.key_find(right, member.0) {
+          Ok(value) -> preimages_equal(member.1, value)
+          Error(_) -> False
+        }
+      })
+    _, _ -> actual == expected
   }
 }
 
@@ -334,20 +425,21 @@ fn edit_object_member(
   c: Component,
 ) -> Result(JsonValue, OtError) {
   case container {
-    VObject(members) ->
+    VObject(members) -> {
+      use _ <- result.try(case c.object_delete {
+        None -> Ok(Nil)
+        Some(_) ->
+          case list.key_find(members, key) {
+            Ok(actual) -> check_preimage(actual, c.object_delete)
+            Error(_) -> Error(BadPath("object key not found: " <> key))
+          }
+      })
       case c {
         Component(object_insert: Some(value), ..) ->
           Ok(VObject(object_set(members, key, value)))
         Component(object_delete: Some(_), ..) ->
           Ok(VObject(object_remove(members, key)))
-        Component(na: Some(delta), ..) ->
-          edit_member_value(members, key, fn(v) {
-            case v {
-              VNumber(n) -> Ok(VNumber(num_add(n, delta)))
-              VNull | VBool(_) | VString(_) | VArray(_) | VObject(_) ->
-                Error(BadValue("na target is not a number"))
-            }
-          })
+        Component(na: Some(_), ..) -> Error(UnsupportedInstruction("na"))
         Component(subtype: Some(#(name, sub_operation)), ..) ->
           edit_member_value(members, key, fn(v) {
             apply_subtype(name, v, sub_operation)
@@ -360,6 +452,7 @@ fn edit_object_member(
           ..,
         ) -> Error(BadValue("invalid object edit at key " <> key))
       }
+    }
     VNull | VBool(_) | VNumber(_) | VString(_) | VArray(_) ->
       Error(BadPath("expected object for key " <> key))
   }
@@ -384,7 +477,15 @@ fn edit_list_element(
   c: Component,
 ) -> Result(JsonValue, OtError) {
   case container {
-    VArray(items) ->
+    VArray(items) -> {
+      use _ <- result.try(case c.list_delete {
+        None -> Ok(Nil)
+        Some(_) ->
+          case element_at(items, index) {
+            Ok(actual) -> check_preimage(actual, c.list_delete)
+            Error(_) -> Error(BadPath("list index out of range"))
+          }
+      })
       case c {
         // List replace
         Component(list_insert: Some(value), list_delete: Some(_), ..) ->
@@ -394,7 +495,10 @@ fn edit_list_element(
           }
         // List insert
         Component(list_insert: Some(value), ..) ->
-          Ok(VArray(list_insert_at(items, index, value)))
+          case index >= 0 && index <= list.length(items) {
+            True -> Ok(VArray(list_insert_at(items, index, value)))
+            False -> Error(BadPath("list insert out of range"))
+          }
         // List delete
         Component(list_delete: Some(_), ..) ->
           case list_delete_at(items, index) {
@@ -407,14 +511,7 @@ fn edit_list_element(
             Ok(updated) -> Ok(VArray(updated))
             Error(_) -> Error(BadPath("list move out of range"))
           }
-        Component(na: Some(delta), ..) ->
-          edit_element_value(items, index, fn(v) {
-            case v {
-              VNumber(n) -> Ok(VNumber(num_add(n, delta)))
-              VNull | VBool(_) | VString(_) | VArray(_) | VObject(_) ->
-                Error(BadValue("na target is not a number"))
-            }
-          })
+        Component(na: Some(_), ..) -> Error(UnsupportedInstruction("na"))
         Component(subtype: Some(#(name, sub_operation)), ..) ->
           edit_element_value(items, index, fn(v) {
             apply_subtype(name, v, sub_operation)
@@ -428,6 +525,7 @@ fn edit_list_element(
           ..,
         ) -> Error(BadValue("invalid list edit"))
       }
+    }
     VNull | VBool(_) | VNumber(_) | VString(_) | VObject(_) ->
       Error(BadPath("expected array for index"))
   }
@@ -493,6 +591,17 @@ fn list_move_element(
   from: Int,
   to: Int,
 ) -> Result(List(JsonValue), Nil) {
+  use _ <- result.try(
+    case
+      from >= 0
+      && from < list.length(items)
+      && to >= 0
+      && to < list.length(items)
+    {
+      True -> Ok(Nil)
+      False -> Error(Nil)
+    },
+  )
   case from == to {
     True -> Ok(items)
     False ->
@@ -511,13 +620,11 @@ fn list_move_element(
 // Path arithmetic (transform helpers)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// The path length of a component, adjusted the same way as in json0. An `na`
-/// operation and a subtype operation both reach one step deeper than their
-/// explicit path.
+/// A subtype operation reaches one step deeper than its explicit path.
 fn adjusted_length(c: Component) -> Int {
-  let extra = case c.na, c.subtype {
-    None, None -> 0
-    _, _ -> 1
+  let extra = case c.subtype {
+    None -> 0
+    Some(_) -> 1
   }
   list.length(c.path) + extra
 }
@@ -643,9 +750,6 @@ type Merge {
 
 fn merge_pair(last: Component, c: Component) -> Merge {
   case last, c {
-    // na + na compress
-    Component(na: Some(a), ..), Component(na: Some(b), ..) ->
-      MergeReplace(number_add(last.path, num_add(a, b)))
     // list insert immediately followed by its delete → noop / drop the insert
     Component(list_insert: Some(last_value), ..),
       Component(list_insert: None, list_delete: Some(component_delete), ..)
@@ -716,6 +820,8 @@ pub fn transform(
   other: Operation,
   side: Side,
 ) -> Result(Operation, OtError) {
+  use _ <- result.try(validate_operation(operation))
+  use _ <- result.try(validate_operation(other))
   case other {
     [] -> Ok(operation)
     _ ->
@@ -874,7 +980,7 @@ fn transform_matrix(
   case other {
     Component(subtype: Some(#(oname, other_operation)), ..) ->
       transform_other_subtype(c, oname, other_operation, side)
-    Component(na: Some(_), ..) -> Ok([c])
+    Component(na: Some(_), ..) -> Error(UnsupportedInstruction("na"))
     Component(list_insert: Some(_), list_delete: Some(_), ..) ->
       Ok(list_replace_branch(c, other, side, common, common_operand))
     Component(list_insert: Some(_), ..) ->
@@ -1282,18 +1388,17 @@ fn lm_vs_lm(
 // invert (json0 `invert`) — powers rollback
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Invert an operation, so that `apply(apply(document, operation),
-/// invert(operation)) == document`. A delete carries its pre-image, so the
-/// caller needs no external snapshot.
-pub fn invert(operation: Operation) -> Operation {
-  list.reverse(operation) |> list.map(invert_component)
+/// Invert a valid operation. Handle the result before applying the inverse.
+/// Apply validates delete preimages, so a valid inverse restores the document.
+pub fn invert(operation: Operation) -> Result(Operation, OtError) {
+  use _ <- result.try(validate_operation(operation))
+  Ok(list.reverse(operation) |> list.map(invert_component))
 }
 
 fn invert_component(c: Component) -> Component {
   let base =
     Component(
       ..empty(c.path),
-      na: option.map(c.na, num_negate),
       object_insert: c.object_delete,
       object_delete: c.object_insert,
       list_insert: c.list_delete,
@@ -1393,7 +1498,19 @@ fn text0_parse_operation(
   operation: JsonValue,
 ) -> Result(List(TextComp), OtError) {
   case operation {
-    VArray(items) -> list.try_map(items, text0_parse_component)
+    VArray(items) -> {
+      use components <- result.try(list.try_map(items, text0_parse_component))
+      list.try_map(components, fn(component) {
+        let text = case component {
+          TextInsert(_, text) | TextDelete(_, text) -> text
+        }
+        case utf16.valid(text) {
+          True -> Ok(component)
+          False ->
+            Error(BadValue("text0 component contains an invalid Unicode scalar"))
+        }
+      })
+    }
     VNull | VBool(_) | VNumber(_) | VString(_) | VObject(_) ->
       Error(BadValue("text0 op must be an array"))
   }
@@ -1438,8 +1555,33 @@ fn text0_serialize_component(component: TextComp) -> JsonValue {
 }
 
 /// Insert `s2` into `s1` at `position`.
-fn string_inject(s1: String, position: Int, s2: String) -> String {
-  string.slice(s1, 0, position) <> s2 <> string.drop_start(s1, position)
+fn string_inject(
+  s1: String,
+  position: Int,
+  s2: String,
+) -> Result(String, OtError) {
+  use #(before, after) <- result.try(string_split_at(s1, position))
+  Ok(before <> s2 <> after)
+}
+
+fn text_slice(value: String, start: Int, size: Int) -> Result(String, OtError) {
+  utf16.slice(value, start, size)
+  |> result.replace_error(BadValue(
+    "text0 range must use UTF-16 scalar boundaries",
+  ))
+}
+
+fn string_split_at(
+  value: String,
+  position: Int,
+) -> Result(#(String, String), OtError) {
+  use before <- result.try(text_slice(value, 0, position))
+  use after <- result.try(text_slice(
+    value,
+    position,
+    utf16.length(value) - position,
+  ))
+  Ok(#(before, after))
 }
 
 fn text0_is_empty_component(component: TextComp) -> Bool {
@@ -1456,17 +1598,19 @@ fn text0_is_empty_component(component: TextComp) -> Bool {
 fn text0_append(
   operation: List(TextComp),
   component: TextComp,
-) -> List(TextComp) {
+) -> Result(List(TextComp), OtError) {
   case text0_is_empty_component(component) {
-    True -> operation
+    True -> Ok(operation)
     False ->
       case text0_split_last(operation) {
-        Error(Nil) -> [component]
-        Ok(#(leading, last)) ->
-          case text0_merge(last, component) {
-            Ok(merged) -> list.append(leading, [merged])
-            Error(Nil) -> list.append(operation, [component])
+        Error(Nil) -> Ok([component])
+        Ok(#(leading, last)) -> {
+          use merged <- result.try(text0_merge(last, component))
+          case merged {
+            Some(merged) -> Ok(list.append(leading, [merged]))
+            None -> Ok(list.append(operation, [component]))
           }
+        }
       }
   }
 }
@@ -1483,46 +1627,47 @@ fn text0_split_last(
 /// Compose `component` onto the last component `last`, when the two are
 /// adjacent edits of the same kind. That is two overlapping inserts, or two
 /// overlapping deletes.
-fn text0_merge(last: TextComp, component: TextComp) -> Result(TextComp, Nil) {
+fn text0_merge(
+  last: TextComp,
+  component: TextComp,
+) -> Result(Option(TextComp), OtError) {
   case last, component {
     TextInsert(last_position, last_insert),
       TextInsert(component_position, component_insert)
     ->
       case
         last_position <= component_position
-        && component_position <= last_position + string.length(last_insert)
+        && component_position <= last_position + utf16.length(last_insert)
       {
-        True ->
-          Ok(TextInsert(
-            last_position,
-            string_inject(
-              last_insert,
-              component_position - last_position,
-              component_insert,
-            ),
+        True -> {
+          use merged <- result.try(string_inject(
+            last_insert,
+            component_position - last_position,
+            component_insert,
           ))
-        False -> Error(Nil)
+          Ok(Some(TextInsert(last_position, merged)))
+        }
+        False -> Ok(None)
       }
     TextDelete(last_position, last_delete),
       TextDelete(component_position, component_delete)
     ->
       case
         component_position <= last_position
-        && last_position <= component_position + string.length(component_delete)
+        && last_position <= component_position + utf16.length(component_delete)
       {
-        True ->
-          Ok(TextDelete(
-            component_position,
-            string_inject(
-              component_delete,
-              last_position - component_position,
-              last_delete,
-            ),
+        True -> {
+          use merged <- result.try(string_inject(
+            component_delete,
+            last_position - component_position,
+            last_delete,
           ))
-        False -> Error(Nil)
+          Ok(Some(TextDelete(component_position, merged)))
+        }
+        False -> Ok(None)
       }
-    TextInsert(_, _), TextDelete(_, _) -> Error(Nil)
-    TextDelete(_, _), TextInsert(_, _) -> Error(Nil)
+    TextInsert(_, _), TextDelete(_, _) -> Ok(None)
+    TextDelete(_, _), TextInsert(_, _) -> Ok(None)
   }
 }
 
@@ -1539,11 +1684,11 @@ fn text0_transform_position(
         component_position < position
         || { component_position == position && insert_after }
       {
-        True -> position + string.length(component_text)
+        True -> position + utf16.length(component_text)
         False -> position
       }
     TextDelete(component_position, component_text) -> {
-      let component_length = string.length(component_text)
+      let component_length = utf16.length(component_text)
       case position <= component_position {
         True -> position
         False ->
@@ -1567,86 +1712,89 @@ fn text0_transform_component(
 ) -> Result(List(TextComp), OtError) {
   case component {
     TextInsert(component_position, component_text) ->
-      Ok(text0_append(
+      text0_append(
         destination,
         TextInsert(
           text0_transform_position(component_position, other, side == Rgt),
           component_text,
         ),
-      ))
+      )
     TextDelete(component_position, component_text) ->
       case other {
         TextInsert(other_position, other_text) -> {
           // Delete vs insert: split the delete around the inserted text.
-          let #(destination, remaining) = case
-            component_position < other_position
-          {
-            True -> #(
-              text0_append(
-                destination,
-                TextDelete(
-                  component_position,
-                  string.slice(
-                    component_text,
-                    0,
+          use #(destination, remaining) <- result.try(
+            case component_position < other_position {
+              True -> {
+                use #(before, remaining) <- result.try(string_split_at(
+                  component_text,
+                  int.min(
                     other_position - component_position,
+                    utf16.length(component_text),
                   ),
-                ),
-              ),
-              string.drop_start(
-                component_text,
-                other_position - component_position,
-              ),
-            )
-            False -> #(destination, component_text)
-          }
+                ))
+                use destination <- result.try(text0_append(
+                  destination,
+                  TextDelete(component_position, before),
+                ))
+                Ok(#(destination, remaining))
+              }
+              False -> Ok(#(destination, component_text))
+            },
+          )
           case remaining == "" {
             True -> Ok(destination)
             False ->
-              Ok(text0_append(
+              text0_append(
                 destination,
                 TextDelete(
-                  component_position + string.length(other_text),
+                  component_position + utf16.length(other_text),
                   remaining,
                 ),
-              ))
+              )
           }
         }
         TextDelete(other_position, other_text) -> {
-          let component_length = string.length(component_text)
-          let other_length = string.length(other_text)
+          let component_length = utf16.length(component_text)
+          let other_length = utf16.length(other_text)
           case component_position >= other_position + other_length {
             True ->
-              Ok(text0_append(
+              text0_append(
                 destination,
                 TextDelete(component_position - other_length, component_text),
-              ))
+              )
             False ->
               case component_position + component_length <= other_position {
-                True -> Ok(text0_append(destination, component))
+                True -> text0_append(destination, component)
                 False -> {
                   // The deletes overlap: keep only the portions `other` did not
                   // already remove.
-                  let part1 = case component_position < other_position {
-                    True ->
-                      string.slice(
-                        component_text,
-                        0,
-                        other_position - component_position,
-                      )
-                    False -> ""
-                  }
-                  let part2 = case
-                    component_position + component_length
-                    > other_position + other_length
-                  {
-                    True ->
-                      string.drop_start(
-                        component_text,
-                        other_position + other_length - component_position,
-                      )
-                    False -> ""
-                  }
+                  use part1 <- result.try(
+                    case component_position < other_position {
+                      True ->
+                        text_slice(
+                          component_text,
+                          0,
+                          other_position - component_position,
+                        )
+                      False -> Ok("")
+                    },
+                  )
+                  use part2 <- result.try(
+                    case
+                      component_position + component_length
+                      > other_position + other_length
+                    {
+                      True -> {
+                        use #(_, after) <- result.try(string_split_at(
+                          component_text,
+                          other_position + other_length - component_position,
+                        ))
+                        Ok(after)
+                      }
+                      False -> Ok("")
+                    },
+                  )
                   let new_d = part1 <> part2
                   let intersect_start =
                     int.max(component_position, other_position)
@@ -1656,18 +1804,16 @@ fn text0_transform_component(
                       other_position + other_length,
                     )
                   let intersect_len = intersect_end - intersect_start
-                  let c_intersect =
-                    string.slice(
-                      component_text,
-                      intersect_start - component_position,
-                      intersect_len,
-                    )
-                  let o_intersect =
-                    string.slice(
-                      other_text,
-                      intersect_start - other_position,
-                      intersect_len,
-                    )
+                  use c_intersect <- result.try(text_slice(
+                    component_text,
+                    intersect_start - component_position,
+                    intersect_len,
+                  ))
+                  use o_intersect <- result.try(text_slice(
+                    other_text,
+                    intersect_start - other_position,
+                    intersect_len,
+                  ))
                   use _ <- result.try(case c_intersect == o_intersect {
                     True -> Ok(Nil)
                     False ->
@@ -1678,7 +1824,7 @@ fn text0_transform_component(
                   case new_d == "" {
                     True -> Ok(destination)
                     False ->
-                      Ok(text0_append(
+                      text0_append(
                         destination,
                         TextDelete(
                           text0_transform_position(
@@ -1688,7 +1834,7 @@ fn text0_transform_component(
                           ),
                           new_d,
                         ),
-                      ))
+                      )
                   }
                 }
               }
@@ -1734,11 +1880,10 @@ fn text0_tx_inner(
   new_right_operation: List(TextComp),
 ) -> Result(#(List(TextComp), List(TextComp)), OtError) {
   case left {
-    [] ->
-      Ok(#(
-        new_left_operation,
-        text0_append(new_right_operation, right_component),
-      ))
+    [] -> {
+      use right <- result.try(text0_append(new_right_operation, right_component))
+      Ok(#(new_left_operation, right))
+    }
     [lc, ..lrest] -> {
       use new_left_operation <- result.try(text0_transform_component(
         new_left_operation,
@@ -1755,20 +1900,30 @@ fn text0_tx_inner(
       case next_c {
         [only] ->
           text0_tx_inner(lrest, only, new_left_operation, new_right_operation)
-        [] ->
-          Ok(#(
-            list.fold(lrest, new_left_operation, text0_append),
-            new_right_operation,
+        [] -> {
+          use left <- result.try(list.try_fold(
+            lrest,
+            new_left_operation,
+            text0_append,
           ))
+          Ok(#(left, new_right_operation))
+        }
         _ -> {
           use #(pair_left, pair_right) <- result.try(text0_transform_x(
             lrest,
             next_c,
           ))
-          Ok(#(
-            list.fold(pair_left, new_left_operation, text0_append),
-            list.fold(pair_right, new_right_operation, text0_append),
+          use left <- result.try(list.try_fold(
+            pair_left,
+            new_left_operation,
+            text0_append,
           ))
+          use right <- result.try(list.try_fold(
+            pair_right,
+            new_right_operation,
+            text0_append,
+          ))
+          Ok(#(left, right))
         }
       }
     }
@@ -1804,19 +1959,28 @@ fn text0_apply(
 ) -> Result(JsonValue, OtError) {
   case value {
     VString(s) -> {
+      use _ <- result.try(case utf16.valid(s) {
+        True -> Ok(Nil)
+        False ->
+          Error(BadValue("text0 document contains an invalid Unicode scalar"))
+      })
       use operation <- result.try(text0_parse_operation(sub_operation))
       use result <- result.try(
         list.try_fold(operation, s, fn(snapshot, component) {
           case component {
-            TextInsert(p, i) -> Ok(string_inject(snapshot, p, i))
+            TextInsert(p, i) -> string_inject(snapshot, p, i)
             TextDelete(p, d) -> {
-              let deleted = string.slice(snapshot, p, string.length(d))
+              use deleted <- result.try(text_slice(snapshot, p, utf16.length(d)))
               case deleted == d {
-                True ->
-                  Ok(
-                    string.slice(snapshot, 0, p)
-                    <> string.drop_start(snapshot, p + string.length(d)),
-                  )
+                True -> {
+                  use before <- result.try(text_slice(snapshot, 0, p))
+                  use after <- result.try(text_slice(
+                    snapshot,
+                    p + utf16.length(d),
+                    utf16.length(snapshot) - p - utf16.length(d),
+                  ))
+                  Ok(before <> after)
+                }
                 False ->
                   Error(BadValue(
                     "text0 delete does not match the document text",
@@ -1972,10 +2136,23 @@ fn num_to_json(n: Number) -> Json {
   }
 }
 
-/// The decoder for a json0 operation from parsed JSON. It is the inverse of
-/// `operation_to_json`.
+/// Decode the supported json0 operation subset. Reject numeric-add and
+/// malformed components. The encoder can retain unsupported saved instructions.
 pub fn operation_decoder() -> Decoder(Operation) {
-  decode.list(component_decoder())
+  use operation <- decode.then(operation_result_decoder())
+  case operation {
+    Ok(operation) -> decode.success(operation)
+    Error(error) -> decode.failure([], string.inspect(error))
+  }
+}
+
+/// Preserve validation errors when a caller must distinguish unsupported
+/// instructions from malformed wire input.
+pub fn operation_result_decoder() -> Decoder(Result(Operation, OtError)) {
+  use operation <- decode.then(decode.list(component_decoder()))
+  decode.success(
+    validate_operation(operation) |> result.map(fn(_) { operation }),
+  )
 }
 
 fn component_decoder() -> Decoder(Component) {

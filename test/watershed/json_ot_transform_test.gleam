@@ -64,10 +64,6 @@ fn object_replace(
   json_ot.object_replace(path, old_value, new_value)
 }
 
-fn number_add(path: List(json_ot.PathKey), delta: Int) -> Component {
-  json_ot.number_add(path, NInt(delta))
-}
-
 fn transform(
   operation: Operation,
   other: Operation,
@@ -102,8 +98,8 @@ pub fn operations_on_deleted_elements_become_noops_test() -> Nil {
   )
   |> expect.to_equal([list_insert([Index(0)], string_value("x"))])
   transform(
-    [number_add([Index(0)], -3)],
-    [list_delete([Index(0)], number_value(48))],
+    [object_replace([Index(0), Key("n")], number_value(48), number_value(45))],
+    [list_delete([Index(0)], object([#("n", number_value(48))]))],
     Lft,
   )
   |> expect.to_equal([])
@@ -626,12 +622,6 @@ pub fn re_delete_key_noop_test() -> Nil {
 
 pub fn deleted_data_reflects_edits_test() -> Nil {
   transform(
-    [object_replace([], number_value(22), array([]))],
-    [number_add([], 3)],
-    Lft,
-  )
-  |> expect.to_equal([object_replace([], number_value(25), array([]))])
-  transform(
     [object_replace([], object([#("toves", number_value(0))]), number_value(4))],
     [object_replace([Key("toves")], number_value(0), string_value(""))],
     Lft,
@@ -640,7 +630,7 @@ pub fn deleted_data_reflects_edits_test() -> Nil {
     object_replace([], object([#("toves", string_value(""))]), number_value(4)),
   ])
   transform(
-    [number_add([Key("bird")], 2)],
+    [object_replace([Key("bird")], number_value(38), number_value(40))],
     [
       object_replace(
         [],
@@ -659,7 +649,7 @@ pub fn deleted_data_reflects_edits_test() -> Nil {
         number_value(20),
       ),
     ],
-    [number_add([Key("bird")], 2)],
+    [object_replace([Key("bird")], number_value(38), number_value(40))],
     Lft,
   )
   |> expect.to_equal([
@@ -667,7 +657,7 @@ pub fn deleted_data_reflects_edits_test() -> Nil {
   ])
   transform(
     [object_delete([Key("He")], array([]))],
-    [number_add([Key("The")], -3)],
+    [object_replace([Key("The")], number_value(3), number_value(0))],
     Rgt,
   )
   |> expect.to_equal([object_delete([Key("He")], array([]))])
@@ -677,24 +667,6 @@ pub fn deleted_data_reflects_edits_test() -> Nil {
     Lft,
   )
   |> expect.to_equal([])
-}
-
-// ── number: transformX keeps na merges intact (diamond) ───────────────────────
-
-pub fn na_merge_diamond_test() -> Nil {
-  let right_operation = [
-    object_replace([], number_value(0), number_value(15)),
-    number_add([], 4),
-    number_add([], 1),
-    number_add([], 1),
-  ]
-  let left_operation = [number_add([], 4), number_add([], -1)]
-  let assert Ok(right_) =
-    json_ot.transform(right_operation, left_operation, Rgt)
-  let assert Ok(left_) = json_ot.transform(left_operation, right_operation, Lft)
-  let assert Ok(s_c) = json_ot.apply(number_value(21), left_)
-  let assert Ok(c_s) = json_ot.apply(number_value(3), right_)
-  s_c |> expect.to_equal(c_s)
 }
 
 // ── object insert tie-break interplay with multi-operation transformX

@@ -7056,6 +7056,26 @@ fn handle_operation_delivery(
   case state.phase {
     Ready(core, resubmit_at) ->
       case apply_operations(core, operations) {
+        Error(runtime_core.UnsupportedJsonOtHistory(_, _, _) as error)
+        | Error(runtime_core.UnsupportedJsonOtSubmission(_, _) as error) -> {
+          let reason =
+            "sequenced op processing failed: "
+            <> string.inspect(error)
+            <> "; preserve the checkpoint and history; request owner-approved recovery and a coordinated client update"
+          let stopped = fail(discard_pending_outbound(state), reason)
+          let stopped =
+            State(
+              ..stopped,
+              phase: SuspendedPendingTree(core, reason),
+              channel: None,
+              generation: state.generation + 1,
+            )
+          case state.channel {
+            Some(channel) -> channel.close()
+            None -> Nil
+          }
+          #(stopped, Error(reason))
+        }
         Error(error) -> {
           let reason =
             "sequenced op processing failed: " <> string.inspect(error)

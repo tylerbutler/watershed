@@ -1,6 +1,7 @@
 //// Tests for the `text0` subtype: direct apply/invert plus TP1 convergence of
 //// concurrent string edits, both standalone and embedded in a json0 document.
 
+import gleam/json
 import test_support/expect
 import watershed/json_ot.{
   type JsonValue, type Operation, Key, Lft, NInt, Rgt, VNumber, VObject, VString,
@@ -55,7 +56,7 @@ pub fn text0_invert_round_trips_test() -> Nil {
   let document = VObject([#("t", VString("hello"))])
   let operation = text_edit(t0([ins(5, " world"), del(0, "he")]))
   let assert Ok(edited) = json_ot.apply(document, operation)
-  let inverse = json_ot.invert(operation)
+  let inverse = json_ot.invert(operation) |> expect.to_be_ok()
   let assert Ok(back) = json_ot.apply(edited, inverse)
   back |> expect.to_equal(document)
 }
@@ -127,4 +128,64 @@ pub fn text0_insert_tie_resolves_by_side_test() -> Nil {
   // a is transformed with side Lft (stays put), b with Rgt (pushed after) when
   // applied second, so "A" precedes "B".
   left |> expect.to_equal(VObject([#("t", VString("AB"))]))
+}
+
+pub fn issue32_text0_insert_uses_utf16_offsets_test() -> Nil {
+  apply0("\u{1f600}b", t0([ins(2, "a")]))
+  |> expect.to_equal(VString("\u{1f600}ab"))
+}
+
+pub fn issue32_text0_delete_uses_utf16_width_test() -> Nil {
+  apply0("\u{1f600}b", t0([del(0, "\u{1f600}")]))
+  |> expect.to_equal(VString("b"))
+}
+
+pub fn issue32_text0_combining_mark_is_a_code_unit_test() -> Nil {
+  apply0("a\u{301}b", t0([ins(1, "x"), del(2, "\u{301}")]))
+  |> expect.to_equal(VString("axb"))
+}
+
+pub fn issue32_text0_astral_concurrent_edits_converge_test() -> Nil {
+  let document = VObject([#("t", VString("\u{1f600}b"))])
+  let a = text_edit(t0([ins(0, "\u{1f680}")]))
+  let b = text_edit(t0([del(2, "b")]))
+  let #(left, right) = tp1(document, a, b)
+  left |> expect.to_equal(VObject([#("t", VString("\u{1f680}\u{1f600}"))]))
+  right |> expect.to_equal(left)
+}
+
+pub fn issue32_text0_rejects_mid_surrogate_edits_test() -> Nil {
+  let _ =
+    json_ot.apply_subtype("text0", VString("\u{1f600}b"), t0([ins(1, "x")]))
+    |> expect.to_be_error()
+  let _ =
+    json_ot.apply_subtype("text0", VString("\u{1f600}b"), t0([del(1, "b")]))
+    |> expect.to_be_error()
+  Nil
+}
+
+pub fn issue32_text0_overlapping_astral_deletes_converge_test() -> Nil {
+  let document = VObject([#("t", VString("a\u{1f600}bc"))])
+  let a = text_edit(t0([del(0, "a\u{1f600}")]))
+  let b = text_edit(t0([del(1, "\u{1f600}b")]))
+  let #(left, right) = tp1(document, a, b)
+  left |> expect.to_equal(VObject([#("t", VString("c"))]))
+  right |> expect.to_equal(left)
+}
+
+pub fn issue32_text0_astral_inverse_round_trips_test() -> Nil {
+  let document = VObject([#("t", VString("\u{1f600}b"))])
+  let operation = text_edit(t0([ins(2, "\u{1f680}"), del(0, "\u{1f600}")]))
+  let edited = json_ot.apply(document, operation) |> expect.to_be_ok()
+  let inverse = json_ot.invert(operation) |> expect.to_be_ok()
+  json_ot.apply(edited, inverse) |> expect.to_equal(Ok(document))
+}
+
+@target(javascript)
+pub fn issue32_text0_rejects_lone_surrogate_payload_before_invert_test() -> Nil {
+  let payload =
+    json.parse("[{\"p\":0,\"i\":\"\\ud800\"}]", json_ot.decoder())
+    |> expect.to_be_ok()
+  let _ = json_ot.invert(text_edit(payload)) |> expect.to_be_error()
+  Nil
 }

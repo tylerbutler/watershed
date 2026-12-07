@@ -9,6 +9,8 @@ import gleam/io
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
 import signet/types as token
 import simplifile
 import spillway/message
@@ -17,6 +19,8 @@ import test_support/expect
 import watershed/channel
 import watershed/fluid_ids
 import watershed/id
+import watershed/json_ot
+import watershed/json_ot_kernel
 import watershed/recovery
 import watershed/runtime_core
 import watershed/sluice/frame
@@ -30,6 +34,7 @@ import watershed/wire
 import watershed/wire/fluid_container
 import watershed/wire/fluid_document
 import watershed/wire/fluid_inbound
+import watershed/wire/op as wire_op
 import watershed/wire/socket
 
 @target(erlang)
@@ -1674,6 +1679,200 @@ pub fn document_recovery_js_invalid_checkpoint_does_not_connect_test() {
   )
   |> expect.to_be_error()
   Nil
+}
+
+fn json_core() -> runtime_core.Core {
+  let contents =
+    wire_op.encode_attach(
+      "A/J",
+      channel.JsonOtSnapshot(
+        json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(7)))]),
+      ),
+    )
+    |> expect.to_be_ok()
+  let #(core, _) =
+    runtime_core.handle_sequenced(
+      core(),
+      sequenced(wire.OutboundOperation(0, 1, "op", contents, None), "peer", 2),
+    )
+    |> expect.to_be_ok()
+  core
+}
+
+fn unsupported_json_outbound() -> wire.OutboundOperation {
+  let component =
+    json_ot.Component(
+      ..json_ot.object_insert([json_ot.Key("n")], json_ot.VNull),
+      object_insert: None,
+      na: Some(json_ot.NInt(0)),
+    )
+  wire_op.outbound_channel_operation(
+    address: "A/J",
+    client_sequence_number: 1,
+    reference_sequence_number: 2,
+    operation: channel.JsonOtOperation(
+      json_ot_kernel.JsonOtWireOperation(2, [component]),
+    ),
+  )
+  |> expect.to_be_ok()
+}
+
+fn unsupported_json_checkpoint() -> json.Json {
+  json_checkpoint_with(unsupported_json_outbound())
+}
+
+fn json_checkpoint_with(outbound: wire.OutboundOperation) -> json.Json {
+  let base = json_core()
+  let checkpoint =
+    recovery.capture(base, tenant: "default", document: "tree")
+    |> expect.to_be_ok()
+  let submission =
+    json.object([
+      #("clientId", json.string(base.client_id)),
+      #("clientSequenceNumber", json.int(1)),
+      #("referenceSequenceNumber", json.int(2)),
+      #("grouped", json.bool(False)),
+      #("batchId", json.null()),
+      #("items", json.array([outbound.contents], fn(value) { value })),
+      #("pending", json.array([], fn(value) { value })),
+    ])
+  checkpoint
+  |> replace_field("nextClientSequenceNumber", json.int(2))
+  |> replace_field("submissions", json.array([submission], fn(value) { value }))
+}
+
+pub fn issue32_json_history_rejects_na_before_mutation_test() -> Nil {
+  let base = json_core()
+  runtime_core.handle_sequenced(
+    base,
+    sequenced(unsupported_json_outbound(), "peer", 3),
+  )
+  |> expect.to_equal(
+    Error(runtime_core.UnsupportedJsonOtHistory("A/J", 3, "na")),
+  )
+  runtime_core.json_ot_view(base, "A/J")
+  |> expect.to_equal(
+    Ok(json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(7)))])),
+  )
+}
+
+pub fn issue32_json_own_echo_reports_unsupported_history_test() -> Nil {
+  let #(pending, _, outbound) =
+    runtime_core.submit_json_ot(json_core(), "A/J", [
+      json_ot.object_replace(
+        [json_ot.Key("n")],
+        json_ot.VNumber(json_ot.NInt(7)),
+        json_ot.VNumber(json_ot.NInt(8)),
+      ),
+    ])
+    |> expect.to_be_ok()
+  let assert [sent] = outbound
+  let received =
+    wire.OutboundOperation(
+      ..sent,
+      contents: unsupported_json_outbound().contents,
+    )
+  let error =
+    runtime_core.handle_sequenced(
+      pending,
+      sequenced(received, pending.client_id, 3),
+    )
+    |> expect.to_be_error()
+  case error {
+    runtime_core.UnsupportedJsonOtSubmission("A/J", "na") -> Nil
+    _ -> panic as "own echo discarded its unsupported-history error"
+  }
+  runtime_core.json_ot_view(pending, "A/J")
+  |> expect.to_equal(
+    Ok(json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(8)))])),
+  )
+}
+
+pub fn issue32_pending_ordinary_json_checkpoint_remains_unsupported_test() -> Nil {
+  let outbound =
+    wire_op.outbound_channel_operation(
+      address: "A/J",
+      client_sequence_number: 1,
+      reference_sequence_number: 2,
+      operation: channel.JsonOtOperation(
+        json_ot_kernel.JsonOtWireOperation(2, [
+          json_ot.object_replace(
+            [json_ot.Key("n")],
+            json_ot.VNumber(json_ot.NInt(7)),
+            json_ot.VNumber(json_ot.NInt(8)),
+          ),
+        ]),
+      ),
+    )
+    |> expect.to_be_ok()
+  let error =
+    recovery.restore(
+      json_checkpoint_with(outbound),
+      tenant: "default",
+      document: "tree",
+      view_id: view_id(),
+    )
+    |> expect.to_be_error()
+  string.contains(error, "pending ordinary DDS") |> expect.to_be_true()
+}
+
+pub fn issue32_checkpoint_preserves_readable_numeric_values_test() -> Nil {
+  let checkpoint =
+    recovery.capture(json_core(), tenant: "default", document: "tree")
+    |> expect.to_be_ok()
+  let restored =
+    recovery.restore(
+      checkpoint,
+      tenant: "default",
+      document: "tree",
+      view_id: view_id(),
+    )
+    |> expect.to_be_ok()
+  runtime_core.json_ot_view(restored, "A/J")
+  |> expect.to_equal(
+    Ok(json_ot.VObject([#("n", json_ot.VNumber(json_ot.NInt(7)))])),
+  )
+}
+
+@target(erlang)
+fn start_unsupported_checkpoint(checkpoint: json.Json) -> Result(Nil, String) {
+  runtime_beam.start_with_transport_and_checkpoint(
+    host: "unused.invalid",
+    port: 0,
+    connect_message: connect_message(),
+    checkpoint: checkpoint,
+    transport: runtime_beam.Transport(connect: fn(_) {
+      panic as "unsupported checkpoint opened a transport"
+    }),
+  )
+  |> result.map(fn(_) { Nil })
+}
+
+@target(javascript)
+fn start_unsupported_checkpoint(checkpoint: json.Json) -> Result(Nil, String) {
+  runtime.start_with_transport_and_checkpoint(
+    http_base_url: "https://unused.invalid",
+    connect_message: connect_message(),
+    checkpoint: checkpoint,
+    transport: runtime.Transport(connect: fn(_) {
+      panic as "unsupported checkpoint opened a transport"
+    }),
+    on_ready: fn(_) { panic as "unsupported checkpoint reached on_ready" },
+  )
+  |> result.map(fn(_) { Nil })
+}
+
+pub fn issue32_saved_na_checkpoint_stops_before_transport_test() -> Nil {
+  let checkpoint = unsupported_json_checkpoint()
+  let path = "build/issue32-saved-checkpoint.json"
+  let saved = json.to_string(checkpoint)
+  simplifile.write(path, saved) |> expect.to_be_ok()
+  let error = start_unsupported_checkpoint(checkpoint) |> expect.to_be_error()
+  let after = simplifile.read(path) |> expect.to_be_ok()
+  simplifile.delete(path) |> expect.to_be_ok()
+  string.contains(error, "unsupported JSON OT history: na")
+  |> expect.to_be_true()
+  after |> expect.to_equal(saved)
 }
 
 pub fn main() {

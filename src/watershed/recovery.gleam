@@ -15,6 +15,7 @@ import gleam/string
 import watershed/channel
 import watershed/fluid_ids
 import watershed/handle
+import watershed/json_ot
 import watershed/runtime_core
 import watershed/tree/branch
 import watershed/tree/codec as tree_codec
@@ -26,6 +27,7 @@ import watershed/wire
 import watershed/wire/fluid_container
 import watershed/wire/fluid_document
 import watershed/wire/fluid_summary
+import watershed/wire/op as wire_op
 
 const max_safe_integer = 9_007_199_254_740_991
 
@@ -480,11 +482,27 @@ fn validate_submissions(core: runtime_core.Core) -> Result(Nil, String) {
             list.try_map(items, fn(item) {
               case item {
                 fluid_container.IdAllocation(_) -> Ok(Nil)
-                fluid_container.ChannelOperation(route, _) -> {
+                fluid_container.ChannelOperation(route, contents) -> {
                   use address <- result.try(
                     fluid_container.route_key(route)
                     |> result.map_error(string.inspect),
                   )
+                  use _ <- result.try(case dict.get(core.channels, address) {
+                    Ok(channel.JsonOtState(_)) ->
+                      case
+                        wire_op.parse_json_ot_operation(json.to_string(contents))
+                      {
+                        Error(json_ot.UnsupportedInstruction(name)) ->
+                          Error(
+                            "unsupported JSON OT history: "
+                            <> name
+                            <> "; preserve the checkpoint and history; request owner-approved recovery and a coordinated client update",
+                          )
+                        Error(error) -> Error(string.inspect(error))
+                        Ok(_) -> Ok(Nil)
+                      }
+                    _ -> Ok(Nil)
+                  })
                   require(
                     case dict.get(core.channels, address) {
                       Ok(channel.TreeState(_)) -> True

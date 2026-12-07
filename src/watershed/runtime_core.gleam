@@ -302,6 +302,12 @@ pub type CoreError {
   BadBootstrapSeed(detail: String)
   AckMismatch(detail: String)
   BadOperationContents(sequence_number: Int)
+  UnsupportedJsonOtHistory(
+    address: String,
+    sequence_number: Int,
+    instruction: String,
+  )
+  UnsupportedJsonOtSubmission(address: String, instruction: String)
   HistoryGap(detail: String)
   UnknownChannel(address: String, sequence_number: Int)
   DuplicateAttach(address: String, sequence_number: Int)
@@ -4042,6 +4048,21 @@ fn same_batch_items(
               }
             }
             Ok(state), _ -> {
+              use _ <- result.try(case state {
+                channel.JsonOtState(_) ->
+                  list.try_map([received, sent], fn(contents) {
+                    wire_op.parse_json_ot_operation(json.to_string(contents))
+                    |> result.map_error(fn(error) {
+                      case error {
+                        json_ot.UnsupportedInstruction(name) ->
+                          UnsupportedJsonOtSubmission(address, name)
+                        _ -> AckMismatch("invalid JSON OT submission contents")
+                      }
+                    })
+                  })
+                  |> result.map(fn(_) { Nil })
+                _ -> Ok(Nil)
+              })
               use decoder <- result.try(
                 wire_op.channel_operation_decoder(channel.channel_type(state))
                 |> result.map_error(ChannelBoundaryFailed),
@@ -4153,8 +4174,23 @@ fn handle_channel_operation(
             wire_op.channel_operation_decoder(channel.channel_type(state))
             |> result.map_error(ChannelBoundaryFailed),
           )
-          case json.parse(json.to_string(bound), decoder) {
-            Error(_) -> Error(BadOperationContents(msg.sequence_number))
+          let decoded = case state {
+            channel.JsonOtState(_) ->
+              wire_op.parse_json_ot_operation(json.to_string(bound))
+              |> result.map(channel.JsonOtOperation)
+              |> result.map_error(fn(error) {
+                case error {
+                  json_ot.UnsupportedInstruction(name) ->
+                    UnsupportedJsonOtHistory(address, msg.sequence_number, name)
+                  _ -> BadOperationContents(msg.sequence_number)
+                }
+              })
+            _ ->
+              json.parse(json.to_string(bound), decoder)
+              |> result.replace_error(BadOperationContents(msg.sequence_number))
+          }
+          case decoded {
+            Error(error) -> Error(error)
             Ok(operation) ->
               case is_own_operation(core, msg.client_id) {
                 True ->
@@ -5569,6 +5605,8 @@ pub fn live_core_error(error: CoreError) -> tree_error.Error {
     | BadBootstrapSeed(_)
     | AckMismatch(_)
     | BadOperationContents(_)
+    | UnsupportedJsonOtHistory(_, _, _)
+    | UnsupportedJsonOtSubmission(_, _)
     | HistoryGap(_)
     | DuplicateAttach(_, _)
     | OrMapModeMismatch(_, _)
@@ -9890,11 +9928,19 @@ pub fn rich_text_ot_view(
 fn json_ot_kernel_error_detail(error: json_ot_kernel.KernelError) -> String {
   case error {
     json_ot_kernel.UnexpectedAck(detail) -> detail
+    json_ot_kernel.UnsupportedHistory(name) ->
+      "unsupported JSON OT history: "
+      <> name
+      <> "; preserve the history and request owner-approved recovery"
     json_ot_kernel.OtFailure(ot) ->
       case ot {
         json_ot.BadPath(detail) -> "json0 bad path: " <> detail
         json_ot.BadValue(detail) -> "json0 bad value: " <> detail
         json_ot.UnknownSubtype(name) -> "json0 unknown subtype: " <> name
+        json_ot.UnsupportedInstruction(name) ->
+          "json0 unsupported instruction: " <> name
+        json_ot.MalformedComponent(detail) ->
+          "json0 malformed component: " <> detail
       }
   }
 }

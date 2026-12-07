@@ -141,17 +141,21 @@ export function initJsonOtDemo() {
   function localStage(clientId: string, delta: number) {
     if (!rig) return;
     const client = rig.clients[clientId];
-    const sign = delta > 0 ? "+" : "";
+    const document = optimistic(client);
+    if (!document) return;
+    const current = document.gauge.stage;
+    const next = current + delta;
     submit(
       client,
       "field:gauge.stage",
       op(
-        jsonOt.number_add(
+        jsonOt.object_replace(
           path(K("gauge"), K("stage")),
-          websiteRuntime.json_ot_integer(delta),
+          websiteRuntime.json_ot_integer(current),
+          websiteRuntime.json_ot_integer(next),
         ),
       ),
-      `add .gauge.stage ${sign}${delta}`,
+      `set .gauge.stage ${next}`,
     );
   }
   function localTrend(clientId: string) {

@@ -1036,6 +1036,12 @@ pub fn apply_remote(
           Error(UnexpectedAck(detail))
         Error(json_ot_kernel.OtFailure(error)) ->
           Error(CorruptRemoteOperation(json_ot_error_detail(error)))
+        Error(json_ot_kernel.UnsupportedHistory(name)) ->
+          Error(CorruptRemoteOperation(
+            "unsupported JSON OT history: "
+            <> name
+            <> "; preserve the history and request owner-approved recovery",
+          ))
       }
     DirectoryState(kernel), DirectoryOperation(operation, message_id) -> {
       let #(kernel, events) =
@@ -1723,6 +1729,12 @@ pub fn ack_local(
           Error(UnexpectedAck(detail))
         Error(json_ot_kernel.OtFailure(error)) ->
           Error(CorruptRemoteOperation(json_ot_error_detail(error)))
+        Error(json_ot_kernel.UnsupportedHistory(name)) ->
+          Error(CorruptRemoteOperation(
+            "unsupported JSON OT history: "
+            <> name
+            <> "; preserve the history and request owner-approved recovery",
+          ))
       }
     DirectoryState(kernel), DirectoryOperation(operation, message_id) ->
       case local {
@@ -1929,6 +1941,10 @@ fn json_ot_error_detail(error: json_ot.OtError) -> String {
     json_ot.BadPath(detail) -> "json0 bad path: " <> detail
     json_ot.BadValue(detail) -> "json0 bad value: " <> detail
     json_ot.UnknownSubtype(name) -> "json0 unknown subtype: " <> name
+    json_ot.UnsupportedInstruction(name) ->
+      "json0 unsupported instruction: " <> name
+    json_ot.MalformedComponent(detail) ->
+      "json0 malformed component: " <> detail
   }
 }
 
