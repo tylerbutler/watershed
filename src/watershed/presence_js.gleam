@@ -1,9 +1,9 @@
 //// The JavaScript presence driver: one handle over the two implementations.
 ////
 //// `start` subscribes to the presence lane and to the ripples, then it waits.
-//// It cannot select the mode yet. The capability of the server is known only
-//// after the handshake settles, and every application starts presence before
-//// that point. The first `PresenceSession` frame thus resolves the mode. After
+//// The capability of the server is known only after the handshake settles.
+//// If the connection is ready, the runtime replays its current session.
+//// The first `PresenceSession` frame resolves the mode. After
 //// that, the handle behaves as one implementation or as the other:
 ////
 //// - **Server mode** sends `joinPresence` and folds `presence_state` and
@@ -21,6 +21,8 @@
 ////
 //// JavaScript target only. The pure model is in `watershed/presence`.
 
+@target(javascript)
+import gleam/bool
 @target(javascript)
 import gleam/json.{type Json}
 @target(javascript)
@@ -68,6 +70,8 @@ type Driver(a) {
     /// this client.
     key: String,
     implementation: Implementation(a),
+    presence_subscription: Option(runtime.SubscriptionToken),
+    ripple_subscription: Option(watershed.SubscriptionToken),
     stopped: Bool,
   )
 }
@@ -130,14 +134,34 @@ pub fn start_with_scheduler(
       session: None,
       key: runtime.user_id(runtime),
       implementation: Unresolved,
+      presence_subscription: None,
+      ripple_subscription: None,
       stopped: False,
     ))
 
-  // Both subscriptions are registered up front and unconditionally. Neither can
-  // be detached, so registering lazily would buy nothing; each is inert until
-  // the matching implementation is chosen.
-  runtime.subscribe_presence(runtime, fn(frame) { on_frame(cell, frame) })
-  watershed.subscribe_ripples(document, fn(ripple) { on_ripple(cell, ripple) })
+  // Session replay can provoke synchronous inbound ripples.
+  let ripple_subscription =
+    watershed.subscribe_ripples(document, fn(ripple) { on_ripple(cell, ripple) })
+  let driver = transport_js.get_cell(cell)
+  transport_js.set_cell(
+    cell,
+    Driver(..driver, ripple_subscription: Some(ripple_subscription)),
+  )
+  let presence_subscription =
+    runtime.subscribe_presence(runtime, fn(frame) { on_frame(cell, frame) })
+  let driver = transport_js.get_cell(cell)
+  let phase = runtime.connection_observation(runtime).phase
+  case driver.stopped || phase == "failed" || phase == "suspended" {
+    True -> {
+      stop(Handle(cell))
+      runtime.unsubscribe(presence_subscription)
+    }
+    False ->
+      transport_js.set_cell(
+        cell,
+        Driver(..driver, presence_subscription: Some(presence_subscription)),
+      )
+  }
   Handle(cell)
 }
 
@@ -175,6 +199,23 @@ pub fn stop(handle: Handle(a)) -> Nil {
   case driver.stopped {
     True -> Nil
     False -> {
+      transport_js.set_cell(
+        handle.cell,
+        Driver(
+          ..driver,
+          stopped: True,
+          presence_subscription: None,
+          ripple_subscription: None,
+        ),
+      )
+      case driver.presence_subscription {
+        Some(token) -> runtime.unsubscribe(token)
+        None -> Nil
+      }
+      case driver.ripple_subscription {
+        Some(token) -> watershed.unsubscribe(token)
+        None -> Nil
+      }
       case driver.implementation {
         ServerPresence(_) ->
           runtime.send_presence(
@@ -189,9 +230,6 @@ pub fn stop(handle: Handle(a)) -> Nil {
           }
         Unresolved -> Nil
       }
-      // The ripple subscription cannot be detached (ripples are
-      // fire-and-forget), so a `stopped` guard is what drops later traffic.
-      transport_js.set_cell(handle.cell, Driver(..driver, stopped: True))
     }
   }
 }
@@ -299,10 +337,8 @@ fn on_session(
       // Forced server mode against a server without the lane. Report and stop
       // rather than degrade: the caller asked for connection-backed presence
       // and would otherwise get heartbeat presence without being told.
-      transport_js.set_cell(
-        cell,
-        Driver(..driver, mode: Some(resolved), stopped: True),
-      )
+      transport_js.set_cell(cell, Driver(..driver, mode: Some(resolved)))
+      stop(Handle(cell))
       driver.on_event(presence.Failed(presence.UnsupportedPresence))
     }
     presence.Server, True -> {
@@ -488,10 +524,23 @@ fn tick(cell: Cell(Driver(a))) -> Nil {
       // peer this same tick just removed.
       commit_ripple(cell, sessions, cancel)
       report(cell, sessions, joined)
+      let current = transport_js.get_cell(cell)
+      use <- bool.guard(
+        current.stopped || current.session != driver.session,
+        Nil,
+      )
       report(cell, sessions, expired)
-
-      broadcast_ripple(cell, driver.meta)
-      schedule(cell)
+      let current = transport_js.get_cell(cell)
+      use <- bool.guard(
+        current.stopped || current.session != driver.session,
+        Nil,
+      )
+      broadcast_ripple(cell, current.meta)
+      let current = transport_js.get_cell(cell)
+      case !current.stopped && current.session == driver.session {
+        True -> schedule(cell)
+        False -> Nil
+      }
     }
     True, _ | False, Unresolved | False, ServerPresence(_) -> Nil
   }
@@ -500,8 +549,8 @@ fn tick(cell: Cell(Driver(a))) -> Nil {
 @target(javascript)
 fn schedule(cell: Cell(Driver(a))) -> Nil {
   let driver = transport_js.get_cell(cell)
-  case driver.implementation {
-    RipplePresence(sessions, previous) -> {
+  case driver.stopped, driver.implementation {
+    False, RipplePresence(_, previous) -> {
       case previous {
         Some(cancel) -> cancel()
         None -> Nil
@@ -512,12 +561,22 @@ fn schedule(cell: Cell(Driver(a))) -> Nil {
           fn() { tick(cell) },
           presence.config_heartbeat_milliseconds(driver.config),
         )
-      transport_js.set_cell(
-        cell,
-        Driver(..driver, implementation: RipplePresence(sessions, Some(cancel))),
-      )
+      let current = transport_js.get_cell(cell)
+      case current.stopped, current.implementation {
+        False, RipplePresence(sessions, _)
+          if current.session == driver.session
+        ->
+          transport_js.set_cell(
+            cell,
+            Driver(
+              ..current,
+              implementation: RipplePresence(sessions, Some(cancel)),
+            ),
+          )
+        _, _ -> cancel()
+      }
     }
-    Unresolved | ServerPresence(_) -> Nil
+    _, _ -> Nil
   }
 }
 
@@ -552,7 +611,7 @@ fn report(
   sessions: presence.Sessions(a),
   diff: presence.Diff(a),
 ) -> Nil {
-  case presence.diff_is_empty(diff) {
+  case presence.diff_is_empty(diff) || transport_js.get_cell(cell).stopped {
     True -> Nil
     False ->
       transport_js.get_cell(cell).on_event(presence.Changed(

@@ -566,14 +566,16 @@ fn cancel_inputs(model: Model) -> Dict(String, input.Input) {
 fn observe_presence(document: watershed.Document(Nil)) -> Effect(Msg) {
   // Unchanged heartbeats emit no driver event. Observe freshness only.
   use dispatch <- effect.from
-  watershed.subscribe_ripples(document, fn(ripple) {
-    let diagnostics = watershed.diagnostics(document)
-    let session = case diagnostics.phase {
-      "ready" -> diagnostics.client_id
-      _ -> None
-    }
-    queue_microtask(fn() { dispatch(PresenceObserved(session, ripple)) })
-  })
+  let _ =
+    watershed.subscribe_ripples(document, fn(ripple) {
+      let diagnostics = watershed.diagnostics(document)
+      let session = case diagnostics.phase {
+        "ready" -> diagnostics.client_id
+        _ -> None
+      }
+      queue_microtask(fn() { dispatch(PresenceObserved(session, ripple)) })
+    })
+  Nil
 }
 
 fn capture(model: Model) -> #(Model, Effect(Msg)) {

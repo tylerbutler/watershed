@@ -23,6 +23,10 @@ import watershed/presence
 @target(javascript)
 import watershed/presence_js
 @target(javascript)
+import watershed/runtime
+@target(javascript)
+import watershed/sluice/frame
+@target(javascript)
 import watershed/sluice_js
 @target(javascript)
 import watershed/transport_js
@@ -124,9 +128,310 @@ fn unwrap(value: Option(a), default: a) -> a {
   }
 }
 
+@target(javascript)
+@external(javascript, "./callback_test_ffi.mjs", "presenceSubscriptionCount")
+fn subscription_count(runtime: runtime.Runtime) -> Int
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Mode negotiation
 // ─────────────────────────────────────────────────────────────────────────────
+
+@target(javascript)
+pub fn issue44_start_after_ready_selects_mode_without_reconnect_test() -> Nil {
+  let sluice = sluice_js.start(tenant: "default", document: "presence-ready")
+  let document = sluice_js.connect(sluice, user_id: "alice")
+  sluice_js.settle(sluice)
+  let #(handle, log) = track(sluice, document, config(), Panel("sudoku"))
+  presence_js.mode(handle) |> expect.to_equal(Some(presence.Server))
+  sluice_js.settle(sluice)
+  let assert [presence.State(_), ..] = events(log)
+  presence_js.stop(handle)
+  watershed.close(document)
+}
+
+@target(javascript)
+pub fn issue44_start_after_ready_ripple_has_local_roster_test() -> Nil {
+  let sluice =
+    sluice_js.start(tenant: "default", document: "presence-ready-ripple")
+  sluice_js.disable_presence(sluice)
+  let document = sluice_js.connect(sluice, user_id: "alice")
+  sluice_js.settle(sluice)
+  let #(handle, log) = track(sluice, document, config(), Panel("sudoku"))
+  presence_js.mode(handle) |> expect.to_equal(Some(presence.Ripple))
+  keys_and_panels(roster(log)) |> expect.to_equal([#("alice", "sudoku")])
+  presence_js.stop(handle)
+  watershed.close(document)
+}
+
+@target(javascript)
+pub fn issue44_stop_releases_only_its_own_callbacks_test() -> Nil {
+  let sluice =
+    sluice_js.start(tenant: "default", document: "presence-stop-tokens")
+  let document = sluice_js.connect(sluice, user_id: "alice")
+  let owner = watershed.runtime_of(document)
+  let #(live, _) = track(sluice, document, config(), Panel("live"))
+  let baseline = subscription_count(owner)
+  list.each(list.repeat(Nil, 10), fn(_) {
+    let #(retired, _) = track(sluice, document, config(), Panel("retired"))
+    presence_js.stop(retired)
+    presence_js.stop(retired)
+  })
+  subscription_count(owner) |> expect.to_equal(baseline)
+  sluice_js.settle(sluice)
+  presence_js.mode(live) |> expect.to_equal(Some(presence.Server))
+  presence_js.stop(live)
+  subscription_count(owner) |> expect.to_equal(0)
+  watershed.close(document)
+}
+
+@target(javascript)
+pub fn issue44_stop_during_first_ripple_event_does_not_arm_heartbeat_test() -> Nil {
+  let sluice =
+    sluice_js.start(tenant: "default", document: "presence-reentrant-stop")
+  sluice_js.disable_presence(sluice)
+  let document = sluice_js.connect(sluice, user_id: "alice")
+  let reference = transport_js.new_cell(None)
+  let armed = transport_js.new_cell(0)
+  let handle =
+    presence_js.start_with_scheduler(
+      document: document,
+      config: config(),
+      initial: Panel("local"),
+      on_event: fn(_) {
+        let assert Some(handle) = transport_js.get_cell(reference)
+        presence_js.stop(handle)
+      },
+      scheduler: transport_js.Scheduler(
+        now_milliseconds: fn() { 0 },
+        schedule: fn(_, _) {
+          transport_js.set_cell(armed, transport_js.get_cell(armed) + 1)
+          fn() { Nil }
+        },
+      ),
+    )
+  transport_js.set_cell(reference, Some(handle))
+  sluice_js.settle(sluice)
+  transport_js.get_cell(armed) |> expect.to_equal(0)
+  subscription_count(watershed.runtime_of(document)) |> expect.to_equal(0)
+  watershed.close(document)
+}
+
+@target(javascript)
+pub fn issue44_ready_start_failure_releases_both_subscriptions_test() -> Nil {
+  let sluice =
+    sluice_js.start(tenant: "default", document: "presence-ready-failure")
+  sluice_js.disable_presence(sluice)
+  let document = sluice_js.connect(sluice, user_id: "alice")
+  sluice_js.settle(sluice)
+  let #(handle, log) =
+    track(
+      sluice,
+      document,
+      presence.with_mode(config(), presence.Server),
+      Panel("local"),
+    )
+  failures(log) |> expect.to_equal([presence.UnsupportedPresence])
+  subscription_count(watershed.runtime_of(document)) |> expect.to_equal(0)
+  presence_js.stop(handle)
+  watershed.close(document)
+}
+
+@target(javascript)
+pub fn issue44_close_during_ready_replay_releases_startup_resources_test() -> Nil {
+  let sluice =
+    sluice_js.start(tenant: "default", document: "presence-startup-close")
+  sluice_js.disable_presence(sluice)
+  let document = sluice_js.connect(sluice, user_id: "alice")
+  sluice_js.settle(sluice)
+  let armed = transport_js.new_cell(0)
+  let handle =
+    presence_js.start_with_scheduler(
+      document: document,
+      config: config(),
+      initial: Panel("local"),
+      on_event: fn(_) { watershed.close(document) },
+      scheduler: transport_js.Scheduler(
+        now_milliseconds: fn() { 0 },
+        schedule: fn(_, _) {
+          transport_js.set_cell(armed, transport_js.get_cell(armed) + 1)
+          fn() { Nil }
+        },
+      ),
+    )
+  transport_js.get_cell(armed) |> expect.to_equal(0)
+  subscription_count(watershed.runtime_of(document)) |> expect.to_equal(0)
+  presence_js.stop(handle)
+}
+
+@target(javascript)
+pub fn issue44_disconnect_between_heartbeat_reports_retires_old_roster_test() -> Nil {
+  let sluice =
+    sluice_js.start(tenant: "default", document: "presence-two-reports")
+  sluice_js.disable_presence(sluice)
+  let alice = sluice_js.connect(sluice, user_id: "alice")
+  let bob = sluice_js.connect(sluice, user_id: "bob")
+  let clock = transport_js.new_cell(0)
+  let disconnect_on_report = transport_js.new_cell(False)
+  let log = transport_js.new_cell([])
+  let a =
+    presence_js.start_with_scheduler(
+      document: alice,
+      config: config(),
+      initial: Panel("local"),
+      on_event: fn(event) {
+        transport_js.set_cell(log, [event, ..transport_js.get_cell(log)])
+        case transport_js.get_cell(disconnect_on_report) {
+          True -> {
+            transport_js.set_cell(disconnect_on_report, False)
+            runtime.go_offline(watershed.runtime_of(alice))
+          }
+          False -> Nil
+        }
+      },
+      scheduler: transport_js.Scheduler(
+        now_milliseconds: fn() { transport_js.get_cell(clock) },
+        schedule: fn(_, _) { fn() { Nil } },
+      ),
+    )
+  let #(b, _) = track(sluice, bob, config(), Panel("remote"))
+  sluice_js.settle(sluice)
+  keys_and_panels(roster(log))
+  |> expect.to_equal([#("alice", "local"), #("bob", "remote")])
+  runtime.go_offline(watershed.runtime_of(alice))
+  transport_js.set_cell(clock, 100_000)
+  transport_js.set_cell(log, [])
+  transport_js.set_cell(disconnect_on_report, True)
+  runtime.go_online(watershed.runtime_of(alice))
+  sluice_js.settle(sluice)
+  events(log) |> list.length |> expect.to_equal(1)
+  presence_js.local_session(a) |> expect.to_equal(None)
+  presence_js.stop(a)
+  presence_js.stop(b)
+  watershed.close(alice)
+  watershed.close(bob)
+}
+
+@target(javascript)
+pub fn issue44_ripple_facade_unsubscribe_does_not_cancel_another_document_test() -> Nil {
+  let sluice =
+    sluice_js.start(tenant: "default", document: "presence-facade-token")
+  let alice = sluice_js.connect(sluice, user_id: "alice")
+  let bob = sluice_js.connect(sluice, user_id: "bob")
+  let alice_events = transport_js.new_cell(0)
+  let bob_events = transport_js.new_cell(0)
+  let retired =
+    watershed.subscribe_ripples(alice, fn(_) {
+      transport_js.set_cell(
+        alice_events,
+        transport_js.get_cell(alice_events) + 1,
+      )
+    })
+  let live =
+    watershed.subscribe_ripples(bob, fn(_) {
+      transport_js.set_cell(bob_events, transport_js.get_cell(bob_events) + 1)
+    })
+  sluice_js.settle(sluice)
+  watershed.unsubscribe(retired)
+  watershed.unsubscribe(retired)
+  watershed.submit_ripple(alice, ripple_type: "test", content: json.null())
+  watershed.submit_ripple(bob, ripple_type: "test", content: json.null())
+  sluice_js.settle(sluice)
+  transport_js.get_cell(alice_events) |> expect.to_equal(0)
+  transport_js.get_cell(bob_events) |> expect.to_equal(1)
+  watershed.unsubscribe(live)
+  watershed.close(alice)
+  watershed.close(bob)
+}
+
+@target(javascript)
+pub fn issue44_ready_start_installs_ripple_callback_before_synchronous_inbound_data_test() -> Nil {
+  let reference = transport_js.new_cell(None)
+  let broadcasts = transport_js.new_cell(0)
+  let document =
+    watershed.connect_via(
+      tenant: "default",
+      document: "presence-inline",
+      user_id: "alice",
+      transport: runtime.Transport(connect: fn(callbacks) {
+        transport_js.set_cell(reference, Some(callbacks))
+        runtime.TransportHandle(
+          push: fn(event, _) {
+            case event {
+              "submitSignal" -> {
+                transport_js.set_cell(
+                  broadcasts,
+                  transport_js.get_cell(broadcasts) + 1,
+                )
+                callbacks.on_event(
+                  "signal",
+                  frame.encode_signal(
+                    "peer-session",
+                    presence.encode_ripple("bob", encode_panel, Panel("remote")),
+                  )
+                    |> json.to_string,
+                )
+              }
+              _ -> Nil
+            }
+          },
+          close: fn() { Nil },
+          drop: fn() { Nil },
+          hold: fn() { Nil },
+          resume: fn() { Nil },
+        )
+      }),
+      on_ready: fn(_) { Nil },
+    )
+  let assert Some(callbacks) = transport_js.get_cell(reference)
+  callbacks.on_event(
+    "connect_document_success",
+    frame.encode_connected(
+      client_id: "local-session",
+      tenant_id: "default",
+      document_id: "presence-inline",
+      scopes: ["doc:read", "doc:write"],
+      checkpoint_sequence_number: 0,
+      initial_clients: ["local-session"],
+      initial_messages: [],
+      timestamp: 0,
+      presence_v1: False,
+    )
+      |> json.to_string,
+  )
+  let log = transport_js.new_cell([])
+  let timer = transport_js.new_cell(None)
+  let cancelled = transport_js.new_cell(0)
+  let handle =
+    presence_js.start_with_scheduler(
+      document: document,
+      config: config(),
+      initial: Panel("local"),
+      on_event: fn(event) {
+        transport_js.set_cell(log, [event, ..transport_js.get_cell(log)])
+      },
+      scheduler: transport_js.Scheduler(
+        now_milliseconds: fn() { 0 },
+        schedule: fn(action, _) {
+          transport_js.set_cell(timer, Some(action))
+          fn() {
+            transport_js.set_cell(
+              cancelled,
+              transport_js.get_cell(cancelled) + 1,
+            )
+          }
+        },
+      ),
+    )
+  keys_and_panels(roster(log))
+  |> expect.to_equal([#("alice", "local"), #("bob", "remote")])
+  presence_js.stop(handle)
+  subscription_count(watershed.runtime_of(document)) |> expect.to_equal(0)
+  transport_js.get_cell(cancelled) |> expect.to_equal(1)
+  let assert Some(stale_tick) = transport_js.get_cell(timer)
+  stale_tick()
+  transport_js.get_cell(broadcasts) |> expect.to_equal(1)
+  watershed.close(document)
+}
 
 @target(javascript)
 pub fn auto_selects_server_mode_when_advertised_test() -> Nil {

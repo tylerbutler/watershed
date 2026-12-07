@@ -610,6 +610,197 @@ pub fn throwing_ready_presence_and_ripple_observers_do_not_stop_the_session_test
 }
 
 @target(javascript)
+pub fn issue44_presence_replay_reports_errors_without_overwriting_reentrant_state_test() -> Nil {
+  use count, _ <- with_reporter(False)
+  let #(owner, callbacks, _) = manual_runtime(fn(_) { Nil })
+  callbacks.on_event("connect_document_success", connected(0))
+  let token =
+    runtime.subscribe_presence(owner, fn(_) {
+      runtime.close(owner)
+      panic as "replay fault"
+    })
+  runtime.diagnostics(owner).phase |> expect.to_equal("failed: runtime closed")
+  count() |> expect.to_equal(2)
+  runtime.unsubscribe(token)
+  runtime.unsubscribe(token)
+}
+
+@target(javascript)
+pub fn issue44_presence_replays_only_ready_sessions_test() -> Nil {
+  let #(owner, callbacks, _) = manual_runtime(fn(_) { Nil })
+  let seen = transport_js.new_cell([])
+  let before =
+    runtime.subscribe_presence(owner, fn(event) {
+      transport_js.set_cell(seen, [event, ..transport_js.get_cell(seen)])
+    })
+  transport_js.get_cell(seen) |> expect.to_equal([])
+  callbacks.on_event("connect_document_success", connected(0))
+  runtime.unsubscribe(before)
+  transport_js.set_cell(seen, [])
+  callbacks.on_close()
+  let token =
+    runtime.subscribe_presence(owner, fn(event) {
+      transport_js.set_cell(seen, [event, ..transport_js.get_cell(seen)])
+    })
+  transport_js.get_cell(seen) |> expect.to_equal([])
+  callbacks.on_event("presence_state", "{}")
+  transport_js.get_cell(seen) |> expect.to_equal([])
+  callbacks.on_join()
+  callbacks.on_event("connect_document_success", connected(0))
+  transport_js.get_cell(seen)
+  |> expect.to_equal([runtime.PresenceSession("a", True)])
+  runtime.unsubscribe(token)
+  runtime.close(owner)
+}
+
+@target(javascript)
+pub fn issue44_presence_cancellation_during_dispatch_and_reconnect_test() -> Nil {
+  let #(owner, callbacks, _) = manual_runtime(fn(_) { Nil })
+  let seen = transport_js.new_cell([])
+  let victim =
+    runtime.subscribe_presence(owner, fn(event) {
+      transport_js.set_cell(seen, [event, ..transport_js.get_cell(seen)])
+    })
+  let canceller =
+    runtime.subscribe_presence(owner, fn(_) {
+      runtime.unsubscribe(victim)
+      runtime.unsubscribe(victim)
+    })
+  callbacks.on_event("connect_document_success", connected(0))
+  callbacks.on_close()
+  callbacks.on_join()
+  callbacks.on_event("connect_document_success", connected(0))
+  transport_js.get_cell(seen) |> expect.to_equal([])
+  runtime.unsubscribe(canceller)
+  runtime.close(owner)
+}
+
+@target(javascript)
+pub fn issue44_presence_dispatch_retires_an_old_session_after_reentrant_reconnect_test() -> Nil {
+  let #(owner, callbacks, _) = manual_runtime(fn(_) { Nil })
+  let seen = transport_js.new_cell([])
+  let observer =
+    runtime.subscribe_presence(owner, fn(event) {
+      transport_js.set_cell(seen, [event, ..transport_js.get_cell(seen)])
+    })
+  let reconnecting =
+    runtime.subscribe_presence(owner, fn(event) {
+      case event {
+        runtime.PresenceSession("a", _) -> {
+          callbacks.on_close()
+          callbacks.on_join()
+          callbacks.on_event(
+            "connect_document_success",
+            summary_connected("new", 0) |> json.to_string,
+          )
+        }
+        _ -> Nil
+      }
+    })
+  callbacks.on_event("connect_document_success", connected(0))
+  transport_js.get_cell(seen)
+  |> expect.to_equal([
+    runtime.PresenceSession("new", False),
+    runtime.PresenceSessionLost,
+  ])
+  runtime.unsubscribe(reconnecting)
+  runtime.unsubscribe(observer)
+  runtime.close(owner)
+}
+
+@target(javascript)
+pub fn issue44_ripple_cancellation_during_dispatch_keeps_independent_subscribers_test() -> Nil {
+  let #(owner, callbacks, _) = manual_runtime(fn(_) { Nil })
+  callbacks.on_event("connect_document_success", connected(0))
+  let seen = transport_js.new_cell([])
+  let victim =
+    runtime.subscribe_ripples(owner, fn(_) {
+      transport_js.set_cell(seen, ["victim", ..transport_js.get_cell(seen)])
+    })
+  let survivor =
+    runtime.subscribe_ripples(owner, fn(_) {
+      transport_js.set_cell(seen, ["survivor", ..transport_js.get_cell(seen)])
+    })
+  let canceller =
+    runtime.subscribe_ripples(owner, fn(_) { runtime.unsubscribe(victim) })
+  let payload =
+    frame.encode_signal("peer", json.string("hello")) |> json.to_string
+  callbacks.on_event("signal", payload)
+  runtime.unsubscribe(canceller)
+  callbacks.on_close()
+  callbacks.on_join()
+  callbacks.on_event("connect_document_success", connected(0))
+  callbacks.on_event("signal", payload)
+  transport_js.get_cell(seen) |> expect.to_equal(["survivor", "survivor"])
+  runtime.unsubscribe(survivor)
+  runtime.close(owner)
+}
+
+@target(javascript)
+pub fn issue44_ripple_dispatch_retires_an_old_session_after_reentrant_reconnect_test() -> Nil {
+  let #(owner, callbacks, _) = manual_runtime(fn(_) { Nil })
+  callbacks.on_event("connect_document_success", connected(0))
+  let seen = transport_js.new_cell(0)
+  let observer =
+    runtime.subscribe_ripples(owner, fn(_) {
+      transport_js.set_cell(seen, transport_js.get_cell(seen) + 1)
+    })
+  let reconnecting =
+    runtime.subscribe_ripples(owner, fn(_) {
+      callbacks.on_close()
+      callbacks.on_join()
+      callbacks.on_event(
+        "connect_document_success",
+        summary_connected("new", 0) |> json.to_string,
+      )
+    })
+  let payload = frame.encode_signal("peer", json.null()) |> json.to_string
+  callbacks.on_event("signal", payload)
+  transport_js.get_cell(seen) |> expect.to_equal(0)
+  runtime.unsubscribe(reconnecting)
+  callbacks.on_event("signal", payload)
+  transport_js.get_cell(seen) |> expect.to_equal(1)
+  runtime.unsubscribe(observer)
+  runtime.close(owner)
+}
+
+@target(javascript)
+@external(javascript, "./callback_test_ffi.mjs", "ephemeralTraversalSteps")
+fn ephemeral_traversal_steps(runtime: runtime.Runtime, work: fn() -> Nil) -> Int
+
+@target(javascript)
+pub fn issue44_active_subscription_dispatch_visits_lists_linearly_test() -> Nil {
+  let #(owner, callbacks, _) = manual_runtime(fn(_) { Nil })
+  callbacks.on_event("connect_document_success", connected(0))
+  let seen = transport_js.new_cell(0)
+  let count = 32
+  let subscriptions =
+    list.flat_map(list.repeat(Nil, count), fn(_) {
+      [
+        runtime.subscribe_presence(owner, fn(_) {
+          transport_js.set_cell(seen, transport_js.get_cell(seen) + 1)
+        }),
+        runtime.subscribe_ripples(owner, fn(_) {
+          transport_js.set_cell(seen, transport_js.get_cell(seen) + 1)
+        }),
+      ]
+    })
+  transport_js.set_cell(seen, 0)
+  let steps =
+    ephemeral_traversal_steps(owner, fn() {
+      callbacks.on_event("presence_state", "{}")
+      callbacks.on_event(
+        "signal",
+        frame.encode_signal("peer", json.null()) |> json.to_string,
+      )
+    })
+  transport_js.get_cell(seen) |> expect.to_equal(64)
+  { steps <= count * 4 } |> expect.to_be_true()
+  list.each(subscriptions, runtime.unsubscribe)
+  runtime.close(owner)
+}
+
+@target(javascript)
 pub fn throwing_pact_observer_cannot_skip_outbound_signoffs_test() -> Nil {
   use count, _ <- with_reporter(False)
   let sluice = sluice_js.start(tenant: "default", document: "throw-pact")

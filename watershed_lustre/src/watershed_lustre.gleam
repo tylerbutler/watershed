@@ -609,9 +609,11 @@ pub fn subscribe_ripples(
   to_msg to_msg: fn(Ripple) -> msg,
 ) -> Effect(msg) {
   use dispatch <- effect.from
-  watershed.subscribe_ripples(document, fn(ripple) {
-    queue_microtask(fn() { dispatch(to_msg(ripple)) })
-  })
+  let _ =
+    watershed.subscribe_ripples(document, fn(ripple) {
+      queue_microtask(fn() { dispatch(to_msg(ripple)) })
+    })
+  Nil
 }
 
 // ── Typed subscriptions ──────────────────────────────────────────────────────
