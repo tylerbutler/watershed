@@ -45,8 +45,17 @@ pub fn map_subscription_stop_keeps_queued_messages_and_rebind_is_independent_tes
   let assert Ok(#(active, active_token)) =
     watershed_beam.subscribe_cancellable(map)
   watershed_beam.set(map, "queued", json.int(1))
+  // The last legacy callback confirms that the earlier messages are queued.
+  process.receive(legacy, 1000)
+  |> expect.to_equal(
+    Ok(map_kernel.ValueChanged("queued", None, Some(json.int(1)), True)),
+  )
   watershed_beam.unsubscribe(stop)
   process.receive(stopped, 1000)
+  |> expect.to_equal(
+    Ok(map_kernel.ValueChanged("queued", None, Some(json.int(1)), True)),
+  )
+  process.receive(active, 1000)
   |> expect.to_equal(
     Ok(map_kernel.ValueChanged("queued", None, Some(json.int(1)), True)),
   )
@@ -61,8 +70,10 @@ pub fn map_subscription_stop_keeps_queued_messages_and_rebind_is_independent_tes
     Ok(map_kernel.ValueChanged("after", None, Some(json.int(2)), True)),
   )
   list.each([active, legacy], fn(events) {
-    process.receive(events, 1000) |> expect.to_be_ok()
-    process.receive(events, 1000) |> expect.to_be_ok()
+    process.receive(events, 1000)
+    |> expect.to_equal(
+      Ok(map_kernel.ValueChanged("after", None, Some(json.int(2)), True)),
+    )
     process.receive(events, 0) |> expect.to_equal(Error(Nil))
   })
   watershed_beam.unsubscribe(active_token)
@@ -80,6 +91,7 @@ pub fn typed_map_and_field_subscriptions_cancel_independently_test() -> Nil {
   let assert Ok(document) = sluice.connect(server, "writer")
   sluice.settle(server)
   let map = watershed_beam.root(document)
+  let queued = watershed_beam.subscribe(map)
   let typed: watershed_beam.TypedMap(Fields) = watershed_beam.typed(map)
   let field = schema.field("score", json.int, decode.int)
   let assert Ok(#(whole_map, map_token)) =
@@ -88,12 +100,29 @@ pub fn typed_map_and_field_subscriptions_cancel_independently_test() -> Nil {
     watershed_beam.subscribe_field_cancellable(typed, field)
   watershed_beam.set(map, "unrelated", json.int(99))
   watershed_beam.set_field(typed, field, 7)
+  process.receive(queued, 1000)
+  |> expect.to_equal(
+    Ok(map_kernel.ValueChanged("unrelated", None, Some(json.int(99)), True)),
+  )
+  process.receive(queued, 1000)
+  |> expect.to_equal(
+    Ok(map_kernel.ValueChanged("score", None, Some(json.int(7)), True)),
+  )
   watershed_beam.unsubscribe(map_token)
   process.receive(whole_map, 1000) |> expect.to_be_ok()
   process.receive(whole_map, 1000) |> expect.to_be_ok()
   process.receive(changes, 1000)
   |> expect.to_equal(Ok(schema.FieldChange(Ok(Some(7)), Ok(None), True)))
   watershed_beam.set_field(typed, field, 8)
+  process.receive(queued, 1000)
+  |> expect.to_equal(
+    Ok(map_kernel.ValueChanged(
+      "score",
+      Some(json.int(7)),
+      Some(json.int(8)),
+      True,
+    )),
+  )
   watershed_beam.unsubscribe(field_token)
   process.receive(changes, 1000)
   |> expect.to_equal(Ok(schema.FieldChange(Ok(Some(8)), Ok(Some(7)), True)))
@@ -119,13 +148,13 @@ pub fn dds_subscriptions_keep_narrow_events_and_other_channels_active_test() -> 
   watershed_beam.increment(counter, 3)
   watershed_beam.lww_map_set(map, "status", "ready")
   |> expect.to_equal(Ok(Nil))
-  watershed_beam.unsubscribe(counter_token)
-  process.receive(counts, 1000)
-  |> expect.to_equal(Ok(counter_kernel.Incremented(3, 3)))
   process.receive(changes, 1000)
   |> expect.to_equal(
     Ok(lww_map_kernel.ValueChanged("status", None, Some("ready"))),
   )
+  watershed_beam.unsubscribe(counter_token)
+  process.receive(counts, 1000)
+  |> expect.to_equal(Ok(counter_kernel.Incremented(3, 3)))
   watershed_beam.increment(counter, 2)
   watershed_beam.lww_map_set(map, "status", "done")
   |> expect.to_equal(Ok(Nil))
