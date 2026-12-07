@@ -1,0 +1,233 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T21:42:47Z",
+  "title": "Design System: Watershed",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "role": "neutral",
+        "displayName": "White sheet",
+        "canonical": "oklch(100% 0 0)",
+        "tonalRamp": ["oklch(15% 0 0)", "oklch(25% 0 0)", "oklch(35% 0 0)", "oklch(45% 0 0)", "oklch(55% 0 0)", "oklch(68% 0 0)", "oklch(82% 0 0)", "oklch(95% 0 0)"]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Alternate sheet band",
+        "canonical": "oklch(96.2% 0.005 340)",
+        "tonalRamp": ["oklch(15% 0.002 340)", "oklch(25% 0.004 340)", "oklch(35% 0.005 340)", "oklch(45% 0.005 340)", "oklch(55% 0.005 340)", "oklch(68% 0.005 340)", "oklch(82% 0.004 340)", "oklch(95% 0.002 340)"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Map ink",
+        "canonical": "oklch(23% 0.004 260)",
+        "tonalRamp": ["oklch(15% 0.002 260)", "oklch(25% 0.004 260)", "oklch(35% 0.004 260)", "oklch(45% 0.004 260)", "oklch(55% 0.004 260)", "oklch(68% 0.004 260)", "oklch(82% 0.003 260)", "oklch(95% 0.001 260)"]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Margin gray",
+        "canonical": "oklch(45% 0.004 260)",
+        "tonalRamp": ["oklch(15% 0.002 260)", "oklch(25% 0.004 260)", "oklch(35% 0.004 260)", "oklch(45% 0.004 260)", "oklch(55% 0.004 260)", "oklch(68% 0.004 260)", "oklch(82% 0.003 260)", "oklch(95% 0.001 260)"]
+      },
+      "overprint": {
+        "role": "primary",
+        "displayName": "Magenta overprint",
+        "canonical": "oklch(55% 0.21 340)",
+        "tonalRamp": ["oklch(15% 0.04 340)", "oklch(25% 0.09 340)", "oklch(35% 0.14 340)", "oklch(45% 0.18 340)", "oklch(55% 0.21 340)", "oklch(68% 0.17 340)", "oklch(82% 0.09 340)", "oklch(95% 0.025 340)"]
+      },
+      "overprint-deep": {
+        "role": "primary",
+        "displayName": "Deep magenta overprint",
+        "canonical": "oklch(44% 0.185 340)",
+        "tonalRamp": ["oklch(15% 0.04 340)", "oklch(25% 0.08 340)", "oklch(35% 0.13 340)", "oklch(45% 0.185 340)", "oklch(55% 0.185 340)", "oklch(68% 0.15 340)", "oklch(82% 0.08 340)", "oklch(95% 0.02 340)"]
+      },
+      "overprint-faint": {
+        "role": "primary",
+        "displayName": "Faint magenta overprint",
+        "canonical": "oklch(55% 0.21 340 / 0.13)",
+        "tonalRamp": ["oklch(15% 0.04 340)", "oklch(25% 0.09 340)", "oklch(35% 0.14 340)", "oklch(45% 0.18 340)", "oklch(55% 0.21 340)", "oklch(68% 0.17 340)", "oklch(82% 0.09 340)", "oklch(95% 0.025 340)"]
+      },
+      "waterline": {
+        "role": "secondary",
+        "displayName": "Water blue",
+        "canonical": "oklch(50% 0.12 245)",
+        "tonalRamp": ["oklch(15% 0.025 245)", "oklch(25% 0.05 245)", "oklch(35% 0.08 245)", "oklch(45% 0.11 245)", "oklch(55% 0.12 245)", "oklch(68% 0.1 245)", "oklch(82% 0.06 245)", "oklch(95% 0.015 245)"]
+      },
+      "waterline-faint": {
+        "role": "secondary",
+        "displayName": "Faint water blue",
+        "canonical": "oklch(50% 0.12 245 / 0.35)",
+        "tonalRamp": ["oklch(15% 0.025 245)", "oklch(25% 0.05 245)", "oklch(35% 0.08 245)", "oklch(45% 0.11 245)", "oklch(55% 0.12 245)", "oklch(68% 0.1 245)", "oklch(82% 0.06 245)", "oklch(95% 0.015 245)"]
+      },
+      "contour": {
+        "role": "tertiary",
+        "displayName": "Survey brown",
+        "canonical": "oklch(58% 0.095 58)",
+        "tonalRamp": ["oklch(15% 0.02 58)", "oklch(25% 0.04 58)", "oklch(35% 0.06 58)", "oklch(45% 0.08 58)", "oklch(55% 0.095 58)", "oklch(68% 0.08 58)", "oklch(82% 0.045 58)", "oklch(95% 0.012 58)"]
+      },
+      "contour-faint": {
+        "role": "tertiary",
+        "displayName": "Faint survey brown",
+        "canonical": "oklch(58% 0.095 58 / 0.4)",
+        "tonalRamp": ["oklch(15% 0.02 58)", "oklch(25% 0.04 58)", "oklch(35% 0.06 58)", "oklch(45% 0.08 58)", "oklch(55% 0.095 58)", "oklch(68% 0.08 58)", "oklch(82% 0.045 58)", "oklch(95% 0.012 58)"]
+      },
+      "contour-deep": {
+        "role": "tertiary",
+        "displayName": "Deep survey brown",
+        "canonical": "oklch(48% 0.095 55)",
+        "tonalRamp": ["oklch(15% 0.02 55)", "oklch(25% 0.04 55)", "oklch(35% 0.06 55)", "oklch(45% 0.09 55)", "oklch(55% 0.095 55)", "oklch(68% 0.08 55)", "oklch(82% 0.045 55)", "oklch(95% 0.012 55)"]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Ink rule",
+        "canonical": "oklch(23% 0.004 260 / 0.22)",
+        "tonalRamp": ["oklch(15% 0.002 260)", "oklch(25% 0.004 260)", "oklch(35% 0.004 260)", "oklch(45% 0.004 260)", "oklch(55% 0.004 260)", "oklch(68% 0.004 260)", "oklch(82% 0.003 260)", "oklch(95% 0.001 260)"]
+      },
+      "hairline-faint": {
+        "role": "neutral",
+        "displayName": "Faint ink rule",
+        "canonical": "oklch(23% 0.004 260 / 0.11)",
+        "tonalRamp": ["oklch(15% 0.002 260)", "oklch(25% 0.004 260)", "oklch(35% 0.004 260)", "oklch(45% 0.004 260)", "oklch(55% 0.004 260)", "oklch(68% 0.004 260)", "oklch(82% 0.003 260)", "oklch(95% 0.001 260)"]
+      },
+      "syntax-punctuation": {
+        "role": "neutral",
+        "displayName": "Punctuation ink",
+        "canonical": "oklch(40% 0.004 260)",
+        "tonalRamp": ["oklch(15% 0.002 260)", "oklch(25% 0.004 260)", "oklch(35% 0.004 260)", "oklch(45% 0.004 260)", "oklch(55% 0.004 260)", "oklch(68% 0.004 260)", "oklch(82% 0.003 260)", "oklch(95% 0.001 260)"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Expanded display", "purpose": "Archivo at width 122%; the homepage narrows to 110% at 30rem and below." },
+      "headline": { "displayName": "Document heading", "purpose": "Reading-column H2 baseline, width 118%; plate headings use their own observed variant." },
+      "title": { "displayName": "Document subheading", "purpose": "Reading-column H3 baseline, width 110%." },
+      "body": { "displayName": "Reading text", "purpose": "Normal-width Archivo; 62ch paragraphs, up to 66ch in document prose." },
+      "label": { "displayName": "Margin annotation", "purpose": "Uppercase mono for sheet navigation and annotations; preserve case for identifiers." },
+      "code": { "displayName": "Source figure", "purpose": "JetBrains Mono with contextual alternates and the shared light syntax theme." }
+    },
+    "shadows": [
+      { "name": "picker-grid-rules", "value": "1px 0 0 var(--ink), 0 1px 0 var(--ink)", "purpose": "Hard strokes close picker cells; this is grid linework, not elevation." }
+    ],
+    "motion": [
+      { "name": "ease-out-quart", "value": "cubic-bezier(0.25, 1, 0.5, 1)", "purpose": "Feedback, state changes, and contour drawing." },
+      { "name": "ease-out-expo", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Headline entrance and opening family panels." },
+      { "name": "dur-feedback", "value": "130ms", "purpose": "Control hover and press feedback." },
+      { "name": "dur-state", "value": "240ms", "purpose": "State and label changes." },
+      { "name": "dur-entrance", "value": "700ms", "purpose": "Entrance and contour-state transitions." },
+      { "name": "scroll-reveal", "value": "560ms", "purpose": "Visible-by-default WAAPI reveals in website/src/scripts/motion.js." },
+      { "name": "plate-panel-open", "value": "320ms", "purpose": "Downward-opening live panel; reduced motion skips the transition." },
+      { "name": "plate-panel-close", "value": "220ms", "purpose": "Closing live panel." }
+    ],
+    "breakpoints": [
+      { "name": "hero-narrow-heading", "value": "30rem" },
+      { "name": "picker-legend", "value": "640px" },
+      { "name": "hero-lower-contours", "value": "720px" },
+      { "name": "sheet-index-disclosure", "value": "760px" },
+      { "name": "demo-stacked", "value": "1080px" },
+      { "name": "hero-hide-labels", "value": "73rem" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Homepage demo action in magenta overprint.",
+      "html": "<a class=\"ds-primary\" href=\"#demo\">Watch three clients converge ↓</a>",
+      "css": ".ds-primary{display:inline-block;padding:.8rem 1.6rem;background:var(--overprint);color:var(--bg);text-decoration:none;font:600 var(--text-body)/1.65 var(--font-sans);font-stretch:110%;letter-spacing:.01em;transition:background var(--dur-feedback) var(--ease-out-quart),transform var(--dur-feedback) var(--ease-out-quart)}.ds-primary:hover{background:var(--overprint-deep);color:var(--bg)}.ds-primary:focus-visible{outline:2px solid var(--overprint);outline-offset:2px}.ds-primary:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){.ds-primary{transition:none}}"
+    },
+    {
+      "name": "Quiet action",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Blue text link beside the homepage primary action.",
+      "html": "<a class=\"ds-quiet\" href=\"https://github.com/tylerbutler/watershed\">View on GitHub ↗</a>",
+      "css": ".ds-quiet{font:500 var(--text-body)/1.65 var(--font-sans);color:var(--waterline);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}.ds-quiet:hover{color:var(--ink)}.ds-quiet:focus-visible{outline:2px solid var(--overprint);outline-offset:2px}"
+    },
+    {
+      "name": "Race action",
+      "kind": "button",
+      "refersTo": "button-race",
+      "description": "Ink-bordered demo action with a faint-ink hover.",
+      "html": "<button class=\"ds-race\" type=\"button\">Race concurrent edits</button>",
+      "css": ".ds-race{padding:.65rem 1.2rem;border:1px solid var(--ink);border-radius:0;background:var(--bg);color:var(--ink);font:600 var(--text-body)/1.65 var(--font-sans);cursor:pointer;transition:background var(--dur-feedback) var(--ease-out-quart),transform var(--dur-feedback) var(--ease-out-quart)}.ds-race:hover:enabled{background:var(--hairline-faint)}.ds-race:focus-visible{outline:2px solid var(--overprint);outline-offset:2px}.ds-race:active:enabled{transform:scale(.97)}.ds-race:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){.ds-race{transition:none}}"
+    },
+    {
+      "name": "Reset action",
+      "kind": "button",
+      "refersTo": "button-reset",
+      "description": "Quieter demo action with a hairline border.",
+      "html": "<button class=\"ds-reset\" type=\"button\">Reset</button>",
+      "css": ".ds-reset{padding:.65rem 1.2rem;border:1px solid var(--hairline);border-radius:0;background:var(--bg);color:var(--muted);font:400 var(--text-body)/1.65 var(--font-sans);cursor:pointer;transition:background var(--dur-feedback) var(--ease-out-quart),color var(--dur-feedback) var(--ease-out-quart),transform var(--dur-feedback) var(--ease-out-quart)}.ds-reset:hover:enabled{background:var(--surface);color:var(--ink)}.ds-reset:focus-visible{outline:2px solid var(--overprint);outline-offset:2px}.ds-reset:active:enabled{transform:scale(.97)}.ds-reset:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){.ds-reset{transition:none}}"
+    },
+    {
+      "name": "Revision field",
+      "kind": "input",
+      "refersTo": "input-revision",
+      "description": "Labelled revision input from the multi-value register panel.",
+      "html": "<label class=\"ds-field-label\" for=\"ds-revision\">Revision</label><input class=\"ds-field\" id=\"ds-revision\" value=\"raise crest\">",
+      "css": ".ds-field-label{display:block;color:var(--ink);font:400 var(--text-body)/1.65 var(--font-sans)}.ds-field{min-width:0;width:100%;font:400 var(--text-body)/1.65 var(--font-sans);padding:.5rem;border:1px solid var(--hairline);border-radius:0;background:transparent;color:var(--ink)}.ds-field:focus-visible{outline:2px solid var(--overprint);outline-offset:2px}"
+    },
+    {
+      "name": "Sheet navigation",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Tracked mono links with blue hover and an ink current-page rule.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Sheet index\"><a class=\"ds-nav-link\" href=\"/guide\" aria-current=\"page\">Guide</a><a class=\"ds-nav-link\" href=\"/structures\">Field atlas</a><a class=\"ds-nav-link\" href=\"/search\">Search</a></nav>",
+      "css": ".ds-nav{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-xs) var(--space-lg)}.ds-nav-link{position:relative;padding-bottom:.15rem;color:var(--muted);font:400 var(--text-annot)/1.65 var(--font-mono);letter-spacing:.07em;text-transform:uppercase;text-decoration:none;transition:color var(--dur-feedback) var(--ease-out-quart)}.ds-nav-link:hover{color:var(--waterline)}.ds-nav-link[aria-current=page]{color:var(--ink)}.ds-nav-link[aria-current=page]::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:1.5px;background:var(--ink)}.ds-nav-link:focus-visible{outline:2px solid var(--overprint);outline-offset:2px}@media(pointer:coarse){.ds-nav-link{padding-block:.8rem}.ds-nav-link[aria-current=page]::after{bottom:.55rem}}@media(prefers-reduced-motion:reduce){.ds-nav-link{transition:none}}"
+    },
+    {
+      "name": "Inspection stamp",
+      "kind": "chip",
+      "refersTo": "tag",
+      "description": "Rotated family stamp; text identifies the family alongside its color.",
+      "html": "<span class=\"ds-stamp\" data-kind=\"DDS\">DDS</span> <span class=\"ds-stamp\" data-kind=\"CRDT\">CRDT</span> <span class=\"ds-stamp\" data-kind=\"OT\">OT</span>",
+      "css": ".ds-stamp{display:inline-block;font:400 .72rem/1.65 var(--font-mono);letter-spacing:.08em;text-transform:uppercase;padding:.18rem .5rem;border:1.5px solid currentColor;border-radius:0;color:var(--muted);transform:rotate(-2deg)}.ds-stamp[data-kind=DDS]{color:var(--ink)}.ds-stamp[data-kind=CRDT]{color:var(--waterline)}"
+    },
+    {
+      "name": "Client panel",
+      "kind": "card",
+      "refersTo": "client-card",
+      "description": "Flat white client panel with a ruled header and reserved status note.",
+      "html": "<section class=\"ds-client\"><header class=\"ds-client-head\"><h3 class=\"ds-client-title\">Client A</h3></header><p class=\"ds-client-note\">Edits print in ink once sequenced.</p></section>",
+      "css": ".ds-client{border:1px solid var(--ink);border-radius:0;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;min-width:0;font:400 var(--text-body)/1.65 var(--font-sans)}.ds-client-head{display:flex;align-items:baseline;justify-content:space-between;padding:var(--space-sm) var(--space-md);border-bottom:1px solid var(--hairline)}.ds-client-title{margin:0;font-size:1rem;font-weight:650;font-stretch:115%;letter-spacing:.01em;text-transform:uppercase}.ds-client-note{margin:0;min-height:calc(2lh + 2 * var(--space-2xs));padding:var(--space-2xs) var(--space-md);border-bottom:1px solid var(--hairline-faint);font:400 var(--text-annot)/1.65 var(--font-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}.ds-client.ds-client-cut{border-style:dashed;border-color:var(--overprint-deep)}.ds-client-cut .ds-client-note{color:var(--overprint-deep);font-style:italic;border-bottom:1px dashed var(--overprint-faint)}"
+    },
+    {
+      "name": "Structure picker",
+      "kind": "custom",
+      "refersTo": "picker-cell",
+      "description": "Native radios in ruled cells; selected state reverses to white on ink.",
+      "html": "<fieldset class=\"ds-picker\" aria-label=\"Data structure\"><label class=\"ds-picker-cell\"><input class=\"ds-picker-radio\" type=\"radio\" name=\"ds-structure\" value=\"map\" checked>Shared map</label><label class=\"ds-picker-cell\"><input class=\"ds-picker-radio\" type=\"radio\" name=\"ds-structure\" value=\"counter\">Shared counter</label></fieldset>",
+      "css": ".ds-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9.5rem,100%),1fr));border:1px solid var(--ink);padding:0;margin:0;width:100%;max-width:68rem;color:var(--ink);font:400 var(--text-body)/1.65 var(--font-sans)}.ds-picker-cell{position:relative;padding:.55rem 1.15rem;box-shadow:1px 0 0 var(--ink),0 1px 0 var(--ink);font-size:var(--text-sm);font-weight:600;text-align:center;cursor:pointer;transition:background var(--dur-feedback) var(--ease-out-quart),color var(--dur-feedback) var(--ease-out-quart)}.ds-picker-radio{position:absolute;inset:0;margin:0;opacity:0;pointer-events:none}.ds-picker-cell:has(input:checked){background:var(--ink);color:var(--bg)}.ds-picker-cell:hover:not(:has(input:checked)):not(:has(input:disabled)){background:var(--surface)}.ds-picker-cell:has(input:focus-visible){outline:2px solid var(--overprint);outline-offset:2px}.ds-picker-cell:has(input:disabled){opacity:.45;cursor:default}@media(max-width:640px){.ds-picker{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){.ds-picker-cell{transition:none}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Photorevised survey quadrangle",
+    "overview": "Use a photorevised survey quadrangle as the visual reference for `website/`. On white paper, neutral ink defines the sheet, water blue marks links, and survey brown draws terrain. Magenta overprint connects the map's unverified revisions to pending edits in the live demonstrations. Make those relationships visible through labels, linework, and state changes.\n\nKeep the treatment precise, fluid, and grounded. Use a flat printed sheet, with ink rules and tonal bands rather than lifted cards. Controls should feel printed and precise: square buttons, ruled panels, inspection stamps. Preserve the exclusions confirmed in `PRODUCT.md`: generic SaaS styling, dark-terminal styling, editorial-magazine styling, and cream or beige presentation.",
+    "keyCharacteristics": [
+      "White survey paper, a neatline border, and registration crosses.",
+      "Expanded Archivo headings beside readable, normal-width body text.",
+      "Magenta pending annotations that resolve into confirmed state.",
+      "Mono labels for data, code, and sheet navigation."
+    ],
+    "rules": [
+      { "name": "The Semantic Inks Rule", "body": "Use magenta for brand emphasis and unconfirmed state, ink for confirmed data, blue for links and convergence cues, and brown for terrain. Pair state colors with text, dashes, or other visible marks.", "section": "colors" },
+      { "name": "The Width Is Voice Rule", "body": "Use Archivo's width axis for heading character, not monospace body copy. On narrow screens, reduce display width and size before allowing long headings to overflow. The homepage switches at 30rem to `clamp(1.9rem, 8vw, 2.7rem)` and width 110%; family sheets have their own observed narrow-heading treatment.", "section": "typography" },
+      { "name": "The Flat Sheet Rule", "body": "Keep depth in borders, bands, and linework. The picker's hard one-pixel `box-shadow` strokes close its cell grid; they are rules, not elevation. Do not remove them under a blanket ban on shadows.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do preserve the white sheet, neutral ink, and source OKLCH tokens.",
+      "Do pair pending color with readable state labels or line patterns.",
+      "Do use Archivo width for headings and mono for code, data, and annotations.",
+      "Do preserve keyboard focus, native control semantics, and visible fallbacks.",
+      "Do keep reduced-motion outcomes and pause controls for continuous motion.",
+      "Do render quoted source through the generated snippet manifest."
+    ],
+    "donts": [
+      "Don't introduce generic SaaS, dark-terminal, editorial-magazine, or beige styling.",
+      "Don't turn the sheet's flat panels into rounded, lifted cards.",
+      "Don't use magenta as an unrelated decorative accent.",
+      "Don't hide readable content until an animation script succeeds.",
+      "Don't add per-section kickers or uppercase real code identifiers.",
+      "Don't let mobile evidence overlays cover the controls they explain."
+    ]
+  }
+}
