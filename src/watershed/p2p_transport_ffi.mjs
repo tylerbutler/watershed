@@ -285,6 +285,12 @@ export function diagnostics(rtc, peerId) {
     signalingState: entry.connection.signalingState,
     connectionState: entry.connection.connectionState,
     iceConnectionState: entry.connection.iceConnectionState,
+    maxMessageBytes: entry.connection.sctp == null
+      ? 0
+      : entry.connection.sctp.maxMessageSize === 0
+        ? 262144
+        : Math.min(262144, entry.connection.sctp.maxMessageSize),
+    bufferedBytes: channel === null ? 0 : channel.bufferedAmount,
     channel:
       channel === null
         ? null

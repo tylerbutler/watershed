@@ -30,6 +30,114 @@ const room = "trip-planning"
 
 const compatibility = "watershed-crdt-1"
 
+fn issue36_bounded_set(
+  replica: String,
+  snapshot_bytes: Int,
+) -> crdt_core.Document {
+  let config =
+    crdt_core.config(
+      room,
+      compatibility,
+      replica,
+      replica <> "-session",
+      channel.InitGSet,
+    )
+  checked.value(crdt_core.new(
+    crdt_core.Config(
+      ..config,
+      limits: crdt_wire.Limits(..config.limits, snapshot_bytes: snapshot_bytes),
+    ),
+  ))
+}
+
+pub fn issue36_local_edit_checks_final_channel_snapshot_before_commit_test() -> Nil {
+  let document = issue36_bounded_set("a", 256)
+  let before = checked.value(crdt_core.canonical_json(document))
+  crdt_core.edit(document, "root", channel.GSetAddEdit(string.repeat("x", 512)))
+  |> expect.to_be_error()
+  checked.value(crdt_core.canonical_json(document)) |> expect.to_equal(before)
+}
+
+pub fn issue36_remote_union_checks_final_channel_snapshot_atomically_test() -> Nil {
+  let assert Ok(#(a, _)) =
+    crdt_core.edit(
+      issue36_bounded_set("a", 256),
+      "root",
+      channel.GSetAddEdit(string.repeat("a", 160)),
+    )
+  let assert Ok(#(b, _)) =
+    crdt_core.edit(
+      issue36_bounded_set("b", 256),
+      "root",
+      channel.GSetAddEdit(string.repeat("b", 160)),
+    )
+  let before = checked.value(crdt_core.canonical_json(a))
+  crdt_core.receive(
+    a,
+    crdt_core.envelope(b, checked.value(crdt_core.state_message(b))),
+  )
+  |> expect.to_be_error()
+  checked.value(crdt_core.canonical_json(a)) |> expect.to_equal(before)
+}
+
+pub fn issue36_canonical_import_does_not_use_the_per_channel_byte_limit_test() -> Nil {
+  let source = issue36_bounded_set("a", 256)
+  let assert Ok(#(source, _)) =
+    crdt_core.create_channel(source, channel.InitGSet)
+  let assert Ok(#(source, _)) =
+    crdt_core.create_channel(source, channel.InitGSet)
+  let snapshot = checked.value(crdt_core.canonical_json(source))
+  let assert Ok(#(loaded, _)) =
+    crdt_core.import_snapshot(issue36_bounded_set("b", 256), snapshot)
+  checked.value(crdt_core.digest(loaded))
+  |> expect.to_equal(checked.value(crdt_core.digest(source)))
+}
+
+pub fn issue36_document_union_preserves_independently_valid_exported_branches_test() -> Nil {
+  let limits =
+    crdt_wire.Limits(..crdt_wire.default_limits(), document_bytes: 320)
+  let make = fn(replica) {
+    let config =
+      crdt_core.config(
+        room,
+        compatibility,
+        replica,
+        replica <> "-session",
+        channel.InitGSet,
+      )
+    checked.value(crdt_core.new(crdt_core.Config(..config, limits: limits)))
+  }
+  let assert Ok(#(a, _)) =
+    crdt_core.edit(
+      make("a"),
+      "root",
+      channel.GSetAddEdit(string.repeat("a", 120)),
+    )
+  let assert Ok(#(b, _)) =
+    crdt_core.edit(
+      make("b"),
+      "root",
+      channel.GSetAddEdit(string.repeat("b", 120)),
+    )
+  let saved_a = checked.value(crdt_core.canonical_json(a))
+  let saved_b = checked.value(crdt_core.canonical_json(b))
+  let assert Error(p2p.DocumentTooLarge(_, 320)) =
+    crdt_core.receive(
+      a,
+      crdt_core.envelope(b, checked.value(crdt_core.state_message(b))),
+    )
+  checked.value(crdt_core.canonical_json(a)) |> expect.to_equal(saved_a)
+  checked.value(crdt_core.canonical_json(b)) |> expect.to_equal(saved_b)
+  let assert Ok(#(restored_a, _)) =
+    crdt_core.import_snapshot(make("a"), saved_a)
+  let assert Ok(#(restored_b, _)) =
+    crdt_core.import_snapshot(make("b"), saved_b)
+  checked.value(crdt_core.digest(restored_a))
+  |> expect.to_equal(checked.value(crdt_core.digest(a)))
+  checked.value(crdt_core.digest(restored_b))
+  |> expect.to_equal(checked.value(crdt_core.digest(b)))
+}
+
 fn set_map_document(replica: String) -> crdt_core.Document {
   let assert Ok(document) =
     crdt_core.new(crdt_core.config(
@@ -2157,27 +2265,28 @@ const fixture_forwardings =
 
 /// An oversize snapshot is refused on its byte length, before the parser
 /// ever sees it, and leaves the document untouched.
-pub fn the_snapshot_limit_rejects_an_oversize_import_test() -> Nil {
+pub fn the_document_limit_rejects_an_oversize_import_test() -> Nil {
   let mesh = full_mesh(["peer-a"])
   let #(mesh, address) = crdt_sim.create(mesh, "peer-a", channel.InitOrSet)
   let mesh = crdt_sim.edit(mesh, "peer-a", address, channel.OrSetAddEdit("fig"))
   let exported =
     checked.value(crdt_core.canonical_json(crdt_sim.document(mesh, "peer-a")))
 
-  let limits = crdt_wire.Limits(..crdt_wire.default_limits(), snapshot_bytes: 8)
+  let limits =
+    crdt_wire.Limits(..crdt_wire.default_limits(), document_bytes: 256)
   let local = limited("peer-z", limits)
   let before = checked.value(crdt_core.digest(local))
-  let assert Error(p2p.SnapshotTooLarge(bytes, 8)) =
+  let assert Error(p2p.DocumentTooLarge(bytes, _)) =
     crdt_core.import_snapshot(local, exported)
-  { bytes > 8 } |> expect.to_be_true
+  { bytes > 256 } |> expect.to_be_true
   checked.value(crdt_core.digest(local)) |> expect.to_equal(before)
   crdt_core.channel_count(local) |> expect.to_equal(1)
   let assert Error(_) = crdt_core.channel_state(local, address)
 
   // Malformed input over the limit is refused on size, not on shape: the
   // guard runs before the parse.
-  let assert Error(p2p.SnapshotTooLarge(_, 8)) =
-    crdt_core.import_snapshot(local, "{\"v\":1,\"room\":\"not json enough")
+  let assert Error(p2p.DocumentTooLarge(_, _)) =
+    crdt_core.import_snapshot(local, string.repeat("{", 1024))
   Nil
 }
 

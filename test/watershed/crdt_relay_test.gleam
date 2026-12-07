@@ -18,7 +18,9 @@
 
 import watershed/tree/checked_test as checked
 
+import gleam/bit_array
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/string
 import test_support/expect
@@ -30,6 +32,7 @@ import watershed/crdt_relay.{
 }
 import watershed/crdt_wire
 import watershed/p2p
+import watershed/sha256
 
 const room = "trip-planning"
 
@@ -93,6 +96,84 @@ fn state_request(document: crdt_core.Document) -> String {
   checked.value(crdt_core.encode(document, crdt_core.state_request_message()))
 }
 
+fn issue36_padded_envelope(bytes: Int) -> String {
+  let raw = state_request(document("alpha"))
+  let padding = bytes - bit_array.byte_size(bit_array.from_string(raw))
+  string.repeat("\t", padding) <> raw
+}
+
+pub fn issue36_escaped_wrapper_preserves_maximum_inner_envelope_test() -> Nil {
+  let envelope = issue36_padded_envelope(262_144)
+  let raw =
+    crdt_relay.server_to_string(crdt_relay.Frame(
+      9_007_199_254_740_991,
+      envelope,
+    ))
+  { bit_array.byte_size(bit_array.from_string(raw)) > 262_144 }
+  |> expect.to_be_true()
+  crdt_relay.decode_client(envelope) |> expect.to_be_ok()
+  crdt_relay.decode_server(raw)
+  |> expect.to_equal(Ok(crdt_relay.Frame(9_007_199_254_740_991, envelope)))
+}
+
+pub fn issue36_wrapper_does_not_expand_inner_envelope_limit_test() -> Nil {
+  let envelope = issue36_padded_envelope(262_145)
+  let raw = crdt_relay.server_to_string(crdt_relay.Frame(1, envelope))
+  crdt_relay.decode_server(raw) |> expect.to_be_error()
+  Nil
+}
+
+pub fn issue36_bare_envelope_keeps_its_original_byte_limit_test() -> Nil {
+  crdt_relay.decode_server(issue36_padded_envelope(262_144))
+  |> expect.to_equal(Ok(crdt_relay.Frame(0, issue36_padded_envelope(262_144))))
+  crdt_relay.decode_server(issue36_padded_envelope(262_145))
+  |> expect.to_be_error()
+  Nil
+}
+
+pub fn issue36_outer_wrapper_is_bounded_before_optional_field_decoding_test() -> Nil {
+  let raw =
+    "{\"type\":\"synced\",\"order\":1,\"padding\":\""
+    <> string.repeat("x", 1_572_920)
+    <> "\"}"
+  crdt_relay.decode_server(raw) |> expect.to_be_error()
+  Nil
+}
+
+pub fn issue36_wrapper_order_has_target_independent_bounded_metadata_test() -> Nil {
+  let envelope = state_request(document("alpha"))
+  list.each([-1, 9_007_199_254_740_992], fn(order) {
+    crdt_relay.decode_server(
+      crdt_relay.server_to_string(crdt_relay.Frame(order, envelope)),
+    )
+    |> expect.to_be_error()
+    Nil
+  })
+}
+
+pub fn issue36_order_exhaustion_refuses_before_storage_or_order_advance_test() -> Nil {
+  let alpha = document("alpha")
+  let beta = document("beta")
+  let relay = admitted(1, alpha)
+  let line =
+    crdt_relay.record_to_string(crdt_relay.TrafficRecord(
+      9_007_199_254_740_991,
+      "beta-session",
+      hello(beta),
+    ))
+  let relay = crdt_relay.replay(relay, room, [line])
+  let #(_alpha, deltas) = clapped(alpha, 1)
+  let assert [delta] = deltas
+  let #(next, actions, tag) = crdt_relay.serve(relay, 1, delta)
+  tag |> expect.to_equal("rejected:orderExhausted")
+  appends(actions) |> expect.to_equal([])
+  compactions(actions) |> expect.to_equal([])
+  crdt_relay.replayable(next, room)
+  |> expect.to_equal(crdt_relay.replayable(relay, room))
+  crdt_relay.next_order(next, room)
+  |> expect.to_equal(crdt_relay.next_order(relay, room))
+}
+
 fn digest(document: crdt_core.Document) -> String {
   checked.value(crdt_core.encode(
     document,
@@ -125,6 +206,83 @@ fn frame(relay: Relay, connection: Int, raw: String) -> Run {
   Run(relay, actions)
 }
 
+fn pending_candidate(
+  relay: Relay,
+  connection: Int,
+  document: crdt_core.Document,
+) -> Run {
+  candidate(relay, connection, document, frozen_proof(relay, document, 0))
+}
+
+fn frozen_proof(
+  relay: Relay,
+  document: crdt_core.Document,
+  up_to: Int,
+) -> crdt_relay.FrozenProof {
+  let message = checked.value(crdt_core.state_message(document))
+  let payload =
+    checked.value(crdt_wire.encode_message(message)) |> json.to_string
+  let epoch = crdt_relay.next_order(relay, room)
+  crdt_relay.FrozenProof(
+    crdt_core.session(document) <> ":" <> int.to_string(epoch),
+    epoch,
+    checked.value(crdt_core.digest(document)),
+    up_to,
+    bit_array.byte_size(bit_array.from_string(payload)),
+    sha256.hex(payload),
+  )
+}
+
+fn candidate(
+  relay: Relay,
+  connection: Int,
+  document: crdt_core.Document,
+  proof: crdt_relay.FrozenProof,
+) -> Run {
+  let run =
+    frame(
+      relay,
+      connection,
+      crdt_relay.control_to_string(crdt_relay.SupportsCapabilities(
+        True,
+        True,
+        True,
+      )),
+    )
+  let run =
+    frame(
+      run.relay,
+      connection,
+      crdt_relay.control_to_string(crdt_relay.CheckpointProof(proof)),
+    )
+  closes(run.actions) |> expect.to_equal([])
+  let run = frame(run.relay, connection, state(document))
+  closes(run.actions) |> expect.to_equal([])
+  run
+}
+
+fn commit(relay: Relay, connection: Int, proof: crdt_relay.FrozenProof) -> Run {
+  frame(
+    relay,
+    connection,
+    crdt_relay.control_to_string(crdt_relay.CheckpointCommit(
+      proof.publication_id,
+      proof.epoch,
+    )),
+  )
+}
+
+fn checkpoint(
+  relay: Relay,
+  connection: Int,
+  document: crdt_core.Document,
+  up_to: Int,
+) -> Run {
+  let proof = frozen_proof(relay, document, up_to)
+  let run = candidate(relay, connection, document, proof)
+  commit(run.relay, connection, proof)
+}
+
 fn tag(relay: Relay, connection: Int, raw: String) -> String {
   let #(_relay, _actions, tag) = crdt_relay.serve(relay, connection, raw)
   tag
@@ -136,7 +294,8 @@ fn writes(actions: List(Action)) -> List(#(Int, String)) {
     case action {
       Send(connection, encoded) ->
         Ok(#(connection, crdt_relay.server_to_string(encoded)))
-      Close(..) | Append(..) | Compact(..) -> Error(Nil)
+      crdt_relay.SendState(..) | Close(..) | Append(..) | Compact(..) ->
+        Error(Nil)
     }
   })
 }
@@ -145,7 +304,8 @@ fn closes(actions: List(Action)) -> List(#(Int, String)) {
   list.filter_map(actions, fn(action) {
     case action {
       Close(connection, reason) -> Ok(#(connection, reason))
-      Send(..) | Append(..) | Compact(..) -> Error(Nil)
+      crdt_relay.SendState(..) | Send(..) | Append(..) | Compact(..) ->
+        Error(Nil)
     }
   })
 }
@@ -154,7 +314,8 @@ fn appends(actions: List(Action)) -> List(String) {
   list.filter_map(actions, fn(action) {
     case action {
       Append(_room, line) -> Ok(line)
-      Send(..) | Close(..) | Compact(..) -> Error(Nil)
+      crdt_relay.SendState(..) | Send(..) | Close(..) | Compact(..) ->
+        Error(Nil)
     }
   })
 }
@@ -163,7 +324,7 @@ fn compactions(actions: List(Action)) -> List(List(String)) {
   list.filter_map(actions, fn(action) {
     case action {
       Compact(_room, lines) -> Ok(lines)
-      Send(..) | Close(..) | Append(..) -> Error(Nil)
+      crdt_relay.SendState(..) | Send(..) | Close(..) | Append(..) -> Error(Nil)
     }
   })
 }
@@ -177,9 +338,12 @@ fn relayed(actions: List(Action)) -> List(#(Int, String)) {
       | Send(_, crdt_relay.Synced(_))
       | Send(_, crdt_relay.Attested(..))
       | Send(_, crdt_relay.CheckpointRequest)
+      | Send(_, crdt_relay.PrefixResult(..))
+      | Send(_, crdt_relay.Accepted(_))
       | Send(_, crdt_relay.Refused(..))
       | Close(..)
       | Append(..)
+      | crdt_relay.SendState(..)
       | Compact(..) -> Error(Nil)
     }
   })
@@ -193,26 +357,29 @@ fn orders(actions: List(Action)) -> List(Int) {
       Send(_connection, crdt_relay.Synced(order)) -> Ok(order)
       Send(_, crdt_relay.Connected(..))
       | Send(_, crdt_relay.CheckpointRequest)
+      | Send(_, crdt_relay.PrefixResult(..))
+      | Send(_, crdt_relay.Accepted(_))
       | Send(_, crdt_relay.Refused(..))
       | Close(..)
       | Append(..)
+      | crdt_relay.SendState(..)
       | Compact(..) -> Error(Nil)
     }
   })
 }
 
-fn attestations(actions: List(Action)) -> List(String) {
+fn resolutions(actions: List(Action)) -> List(String) {
   list.filter_map(actions, fn(action) {
     case action {
-      Send(_connection, crdt_relay.Attested(_order, digest)) -> Ok(digest)
-      Send(_, crdt_relay.Connected(..))
-      | Send(_, crdt_relay.Frame(..))
-      | Send(_, crdt_relay.Synced(_))
-      | Send(_, crdt_relay.CheckpointRequest)
-      | Send(_, crdt_relay.Refused(..))
-      | Close(..)
-      | Append(..)
-      | Compact(..) -> Error(Nil)
+      Send(
+        _,
+        crdt_relay.PrefixResult(
+          digest: digest,
+          status: crdt_relay.PrefixResolved,
+          ..,
+        ),
+      ) -> Ok(digest)
+      _ -> Error(Nil)
     }
   })
 }
@@ -421,7 +588,7 @@ pub fn accepted_traffic_is_broadcast_to_everyone_but_its_sender_test() -> Nil {
   let run = frame(run.relay, 1, delta)
   relayed(run.actions) |> expect.to_equal([#(2, delta)])
 
-  let run = frame(run.relay, 1, state(alpha))
+  let run = pending_candidate(run.relay, 1, alpha)
   relayed(run.actions) |> expect.to_equal([#(2, state(alpha))])
 }
 
@@ -506,11 +673,12 @@ pub fn a_covering_publication_is_attested_and_checkpointed_test() -> Nil {
   let relay = admitted(1, alpha)
   let #(alpha, _deltas) = clapped(alpha, 2)
 
-  let run = frame(relay, 1, state(alpha))
+  let proof = frozen_proof(relay, alpha, 0)
+  let run = candidate(relay, 1, alpha, proof)
   list.length(appends(run.actions)) |> expect.to_equal(1)
 
-  let run = frame(run.relay, 1, attest(alpha, 1))
-  attestations(run.actions)
+  let run = commit(run.relay, 1, proof)
+  resolutions(run.actions)
   |> expect.to_equal([checked.value(crdt_core.digest(alpha))])
   crdt_relay.attested_digest(run.relay, room)
   |> expect.to_equal(checked.value(crdt_core.digest(alpha)))
@@ -531,16 +699,16 @@ pub fn two_concurrent_states_are_both_kept_and_neither_wins_test() -> Nil {
   let #(alpha, _) = clapped(alpha, 1)
   let #(beta, _) = clapped(beta, 5)
 
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 2, state(beta))
+  let run = checkpoint(run.relay, 1, alpha, 0)
+  let run = checkpoint(run.relay, 2, beta, 0)
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(2)
 
-  // Neither replica can attest: each has published something the other has
-  // not been shown to contain, and the relay cannot merge to find out.
+  // A legacy live attestation cannot replace either frozen publication.
   let run = frame(run.relay, 1, attest(alpha, 2))
-  attestations(run.actions) |> expect.to_equal([""])
+  closes(run.actions) |> expect.to_equal([#(1, "checkpointUnsupported")])
   let run = frame(run.relay, 2, attest(beta, 2))
-  attestations(run.actions) |> expect.to_equal([""])
+  closes(run.actions) |> expect.to_equal([#(2, "checkpointUnsupported")])
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(2)
   crdt_relay.attested_digest(run.relay, room) |> expect.to_equal("")
   crdt_relay.replayable(run.relay, room)
@@ -555,18 +723,16 @@ pub fn a_publication_that_covers_what_it_was_sent_collapses_the_log_test() -> Ni
   let #(alpha, _) = clapped(alpha, 1)
   let #(beta, _) = clapped(beta, 5)
 
-  // alpha publishes at order 3, beta at order 4.
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 2, state(beta))
+  // Each candidate resolves before the next publisher reserves the slot.
+  let run = checkpoint(run.relay, 1, alpha, 0)
+  let run = checkpoint(run.relay, 2, beta, 0)
 
-  // beta then merges alpha's state — it was relayed to it at order 3 — and
-  // republishes the join, quoting the order it had processed.
+  // Beta merges the retained state and covers both resolved candidates.
   let assert Ok(#(merged, _outcome)) =
     crdt_core.receive_encoded(beta, state(alpha))
-  let run = frame(run.relay, 2, state(merged))
-  let run = frame(run.relay, 2, attest(merged, 3))
+  let run = checkpoint(run.relay, 2, merged, 6)
 
-  attestations(run.actions)
+  resolutions(run.actions)
   |> expect.to_equal([checked.value(crdt_core.digest(merged))])
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(1)
   crdt_relay.replayable(run.relay, room) |> expect.to_equal([state(merged)])
@@ -579,13 +745,14 @@ pub fn a_delta_after_a_publication_retires_the_attestation_test() -> Nil {
   let run = frame(relay, 2, hello(beta))
   let #(alpha, _) = clapped(alpha, 1)
 
-  let run = frame(run.relay, 1, state(alpha))
+  let proof = frozen_proof(run.relay, alpha, 0)
+  let run = candidate(run.relay, 1, alpha, proof)
   let #(_beta, deltas) = clapped(beta, 1)
   let assert [delta] = deltas
   let run = frame(run.relay, 2, delta)
 
-  let run = frame(run.relay, 1, attest(alpha, 3))
-  attestations(run.actions) |> expect.to_equal([""])
+  let run = commit(run.relay, 1, proof)
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(2)
 }
 
@@ -594,14 +761,14 @@ pub fn an_attestation_from_a_client_that_published_nothing_is_empty_test() -> Ni
   let relay = admitted(1, alpha)
   let run = frame(relay, 1, attest(alpha, 0))
 
-  attestations(run.actions) |> expect.to_equal([""])
+  closes(run.actions) |> expect.to_equal([#(1, "checkpointUnsupported")])
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(0)
 }
 
 pub fn an_attestation_before_admission_is_refused_test() -> Nil {
   let alpha = document("alpha")
   let run = frame(crdt_relay.new_relay(), 1, attest(alpha, 0))
-  closes(run.actions) |> expect.to_equal([#(1, "notAdmitted")])
+  closes(run.actions) |> expect.to_equal([#(1, "checkpointUnsupported")])
 }
 
 pub fn a_digest_is_broadcast_and_answered_test() -> Nil {
@@ -651,7 +818,7 @@ pub fn a_room_replays_from_its_lines_test() -> Nil {
       let run = frame(relay, 1, delta)
       #(run.relay, list.append(lines, appends(run.actions)))
     })
-  let run = frame(relay, 1, state(alpha))
+  let run = pending_candidate(relay, 1, alpha)
   let lines = list.append(lines, appends(run.actions))
 
   let restarted = crdt_relay.replay(crdt_relay.new_relay(), room, lines)
@@ -669,8 +836,7 @@ pub fn a_compacted_log_replays_to_the_checkpoint_test() -> Nil {
   let relay = admitted(1, alpha)
   let #(alpha, _) = clapped(alpha, 3)
 
-  let run = frame(relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 1))
+  let run = checkpoint(relay, 1, alpha, 0)
   let assert [kept] = compactions(run.actions)
 
   let restarted = crdt_relay.replay(crdt_relay.new_relay(), room, kept)
@@ -718,10 +884,8 @@ pub fn a_replay_never_rewinds_a_rooms_order_test() -> Nil {
   crdt_relay.next_order(further, room) |> expect.to_equal(10)
 }
 
-/// Records appended *behind* a checkpoint marker leave the checkpoint
-/// alone. The marker is current while it is the newest record in the
-/// file, and an older order landing back in the log is not news about
-/// the checkpoint.
+/// A resolved prefix still covers an older restored record.
+/// Replay keeps the checkpoint and does not restore the covered traffic.
 pub fn a_replay_keeps_a_checkpoint_older_records_are_restored_behind_test() -> Nil {
   let alpha = document("alpha")
   let beta = document("beta")
@@ -731,8 +895,8 @@ pub fn a_replay_keeps_a_checkpoint_older_records_are_restored_behind_test() -> N
   let assert [delta] = deltas
   let run = frame(run.relay, 2, delta)
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 4))
+  let assert Ok(#(alpha, _)) = crdt_core.receive_encoded(alpha, delta)
+  let run = checkpoint(run.relay, 1, alpha, 3)
   let assert [kept] = compactions(run.actions)
 
   // The room, and then the room with an older record restored into it.
@@ -751,7 +915,7 @@ pub fn a_replay_keeps_a_checkpoint_older_records_are_restored_behind_test() -> N
   crdt_relay.attested_digest(restored, room)
   |> expect.to_equal(checked.value(crdt_core.digest(alpha)))
   crdt_relay.checkpoint_order(restored, room) |> expect.to_equal(4)
-  crdt_relay.replayable(restored, room) |> list.length |> expect.to_equal(2)
+  crdt_relay.replayable(restored, room) |> expect.to_equal([state(alpha)])
   // Orders still only move forward from the highest the file holds.
   crdt_relay.next_order(restored, room) |> expect.to_equal(6)
 }
@@ -765,8 +929,7 @@ pub fn a_replay_forgets_a_digest_something_was_logged_after_test() -> Nil {
   let relay = admitted(1, alpha)
   let run = frame(relay, 2, hello(beta))
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 3))
+  let run = checkpoint(run.relay, 1, alpha, 0)
   let assert [kept] = compactions(run.actions)
   let #(_beta, deltas) = clapped(beta, 1)
   let assert [delta] = deltas
@@ -805,7 +968,7 @@ pub fn a_torn_line_costs_only_itself_test() -> Nil {
   let alpha = document("alpha")
   let relay = admitted(1, alpha)
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(relay, 1, state(alpha))
+  let run = pending_candidate(relay, 1, alpha)
   let assert [line] = appends(run.actions)
 
   let torn = string.slice(line, 0, string.length(line) - 4)
@@ -817,7 +980,7 @@ pub fn a_disconnect_leaves_the_log_alone_test() -> Nil {
   let alpha = document("alpha")
   let relay = admitted(1, alpha)
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(relay, 1, state(alpha))
+  let run = pending_candidate(relay, 1, alpha)
 
   let #(relay, actions) = crdt_relay.disconnect(run.relay, 1)
   actions |> expect.to_equal([])
@@ -846,10 +1009,19 @@ pub fn an_attestation_cannot_claim_more_than_it_was_sent_test() -> Nil {
   // connection has been sent nothing at all.
   let run = frame(run.relay, 1, hello(alpha))
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 1_000_000))
-
-  attestations(run.actions) |> expect.to_equal([""])
+  let proof = frozen_proof(run.relay, alpha, 1_000_000)
+  let declared = frame(run.relay, 1, supports())
+  let refused =
+    frame(
+      declared.relay,
+      1,
+      crdt_relay.control_to_string(crdt_relay.CheckpointProof(proof)),
+    )
+  appends(refused.actions) |> expect.to_equal([])
+  compactions(refused.actions) |> expect.to_equal([])
+  closes(refused.actions) |> expect.to_equal([#(1, "malformed")])
+  let run = checkpoint(run.relay, 1, alpha, 0)
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.replayable(run.relay, room)
   |> expect.to_equal([delta, state(alpha)])
 }
@@ -873,10 +1045,18 @@ pub fn a_restarted_relay_does_not_honour_a_stale_high_water_mark_test() -> Nil {
   let restarted = crdt_relay.replay(crdt_relay.new_relay(), room, [line])
   let run = frame(restarted, 7, hello(alpha))
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 7, state(alpha))
-  let run = frame(run.relay, 7, attest(alpha, 99))
-
-  attestations(run.actions) |> expect.to_equal([""])
+  let proof = frozen_proof(run.relay, alpha, 99)
+  let declared = frame(run.relay, 7, supports())
+  let refused =
+    frame(
+      declared.relay,
+      7,
+      crdt_relay.control_to_string(crdt_relay.CheckpointProof(proof)),
+    )
+  closes(refused.actions) |> expect.to_equal([#(7, "malformed")])
+  compactions(refused.actions) |> expect.to_equal([])
+  let run = checkpoint(run.relay, 7, alpha, 0)
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.replayable(run.relay, room)
   |> list.any(fn(envelope) { envelope == delta })
   |> expect.to_be_true()
@@ -939,13 +1119,11 @@ pub fn a_skipped_entry_is_carried_past_the_next_checkpoint_test() -> Nil {
   let run = frame(run.relay, 1, skip(3))
   crdt_relay.skipped_orders(run.relay, 1) |> expect.to_equal([3])
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 3))
+  let run = checkpoint(run.relay, 1, alpha, 3)
 
   // The checkpoint is honoured — and the entry alpha could not read is
   // still there, in order, on the wire and on disk.
-  attestations(run.actions)
-  |> expect.to_equal([checked.value(crdt_core.digest(alpha))])
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(2)
   crdt_relay.replayable(run.relay, room)
   |> expect.to_equal([poisoned, state(alpha)])
@@ -959,10 +1137,8 @@ pub fn a_skipped_entry_is_carried_past_the_next_checkpoint_test() -> Nil {
   // And it stays live across the next checkpoint from the same client,
   // rather than being quietly covered by a wider `upTo`.
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 1_000_000))
-  attestations(run.actions)
-  |> expect.to_equal([checked.value(crdt_core.digest(alpha))])
+  let run = checkpoint(run.relay, 1, alpha, 5)
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.replayable(run.relay, room)
   |> expect.to_equal([poisoned, state(alpha)])
 }
@@ -988,10 +1164,8 @@ pub fn a_skip_cannot_delete_an_entry_anyone_else_can_merge_test() -> Nil {
   // not contain it, and attests.
   let run = frame(run.relay, 1, skip(3))
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 3))
-  attestations(run.actions)
-  |> expect.to_equal([checked.value(crdt_core.digest(alpha))])
+  let run = checkpoint(run.relay, 1, alpha, 3)
+  resolutions(run.actions) |> expect.to_equal([""])
 
   // Beta's delta is still in the log, still on disk, and still replayed
   // to a client that arrives afterwards.
@@ -1019,9 +1193,8 @@ pub fn a_skip_cannot_delete_an_earlier_checkpoint_test() -> Nil {
   // Alpha checkpoints an ordinary room: one state, attested.
   let relay = admitted(1, alpha)
   let #(alpha, _) = clapped(alpha, 2)
-  let run = frame(relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 1))
-  attestations(run.actions)
+  let run = checkpoint(relay, 1, alpha, 0)
+  resolutions(run.actions)
   |> expect.to_equal([checked.value(crdt_core.digest(alpha))])
   crdt_relay.replayable(run.relay, room) |> expect.to_equal([state(alpha)])
 
@@ -1033,11 +1206,8 @@ pub fn a_skip_cannot_delete_an_earlier_checkpoint_test() -> Nil {
   let run = frame(run.relay, 2, skip(2))
   crdt_relay.skipped_orders(run.relay, 2) |> expect.to_equal([2])
   let #(beta, _) = clapped(beta, 1)
-  let run = frame(run.relay, 2, state(beta))
-  let run = frame(run.relay, 2, attest(beta, 1_000_000))
-
-  attestations(run.actions)
-  |> expect.to_equal([checked.value(crdt_core.digest(beta))])
+  let run = checkpoint(run.relay, 2, beta, 2)
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.replayable(run.relay, room)
   |> expect.to_equal([state(alpha), state(beta)])
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(2)
@@ -1071,10 +1241,9 @@ pub fn concurrent_clients_keep_their_own_skips_test() -> Nil {
   // Alpha merged the delta and refused the poison, so its checkpoint
   // covers the one and carries the other.
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 5))
-  attestations(run.actions)
-  |> expect.to_equal([checked.value(crdt_core.digest(alpha))])
+  let assert Ok(#(alpha, _)) = crdt_core.receive_encoded(alpha, delta)
+  let run = checkpoint(run.relay, 1, alpha, 5)
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.replayable(run.relay, room)
   |> expect.to_equal([poisoned, state(alpha)])
   // Beta's claim named an entry that is gone — merged into the
@@ -1099,17 +1268,16 @@ pub fn a_client_that_merges_a_carried_entry_retires_it_test() -> Nil {
   // Alpha refuses it and checkpoints around it.
   let run = frame(run.relay, 1, skip(3))
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 3))
+  let run = checkpoint(run.relay, 1, alpha, 3)
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(2)
 
   // Beta reads everything, publishes the join, and reports no skip.
   let run = frame(run.relay, 2, state_request(beta))
-  let #(beta, _) = clapped(beta, 1)
-  let run = frame(run.relay, 2, state(beta))
-  let run = frame(run.relay, 2, attest(beta, 1_000_000))
+  let assert Ok(#(beta, _)) = crdt_core.receive_encoded(beta, delta)
+  let assert Ok(#(beta, _)) = crdt_core.receive_encoded(beta, state(alpha))
+  let run = checkpoint(run.relay, 2, beta, 4)
 
-  attestations(run.actions)
+  resolutions(run.actions)
   |> expect.to_equal([checked.value(crdt_core.digest(beta))])
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(1)
   crdt_relay.replayable(run.relay, room) |> expect.to_equal([state(beta)])
@@ -1128,15 +1296,13 @@ pub fn a_compacted_log_replays_what_it_carried_test() -> Nil {
   let run = frame(run.relay, 2, poisoned)
   let run = frame(run.relay, 1, skip(3))
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 3))
+  let run = checkpoint(run.relay, 1, alpha, 3)
   let assert [lines] = compactions(run.actions)
 
   let restarted = crdt_relay.replay(crdt_relay.new_relay(), room, lines)
   crdt_relay.replayable(restarted, room)
   |> expect.to_equal([poisoned, state(alpha)])
-  crdt_relay.attested_digest(restarted, room)
-  |> expect.to_equal(checked.value(crdt_core.digest(alpha)))
+  crdt_relay.attested_digest(restarted, room) |> expect.to_equal("")
   // Diagnostic orders stay monotonic for whatever is written next.
   crdt_relay.next_order(restarted, room)
   |> expect.to_equal(crdt_relay.next_order(run.relay, room))
@@ -1160,10 +1326,9 @@ pub fn a_repeated_skip_is_one_claim_test() -> Nil {
   crdt_relay.skipped_orders(run.relay, 1) |> expect.to_equal([3])
 
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 4))
-  attestations(run.actions)
-  |> expect.to_equal([checked.value(crdt_core.digest(alpha))])
+  let assert Ok(#(alpha, _)) = crdt_core.receive_encoded(alpha, second)
+  let run = checkpoint(run.relay, 1, alpha, 4)
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.replayable(run.relay, room)
   |> expect.to_equal([first, state(alpha)])
 }
@@ -1178,21 +1343,19 @@ pub fn a_skip_covers_an_entry_no_later_frame_follows_test() -> Nil {
   let relay = admitted(1, alpha)
   let run = frame(relay, 2, hello(beta))
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
+  let run = checkpoint(run.relay, 1, alpha, 0)
   let poisoned = poison("beta")
   let run = frame(run.relay, 2, poisoned)
 
-  // Without the skip, the publication cannot cover the entry that landed
-  // after it.
-  let held = frame(run.relay, 1, state(alpha))
-  let held = frame(held.relay, 1, attest(alpha, 2))
-  attestations(held.actions) |> expect.to_equal([""])
+  // A frozen prefix before the poisoned entry retains the unproven tail.
+  let held = checkpoint(run.relay, 1, alpha, 4)
+  resolutions(held.actions) |> expect.to_equal([""])
+  crdt_relay.replayable(held.relay, room)
+  |> expect.to_equal([poisoned, state(alpha)])
 
-  let run = frame(run.relay, 1, skip(4))
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 2))
-  attestations(run.actions)
-  |> expect.to_equal([checked.value(crdt_core.digest(alpha))])
+  let run = frame(run.relay, 1, skip(5))
+  let run = checkpoint(run.relay, 1, alpha, 5)
+  resolutions(run.actions) |> expect.to_equal([""])
   // The checkpoint lands, and the entry it could not read is carried
   // beside it — in log order, whichever order the two were stamped in.
   crdt_relay.replayable(run.relay, room)
@@ -1221,10 +1384,9 @@ pub fn a_skip_for_something_never_delivered_is_ignored_test() -> Nil {
   crdt_relay.skipped_orders(run.relay, 1) |> expect.to_equal([])
 
   let #(alpha, _) = clapped(alpha, 1)
-  let run = frame(run.relay, 1, state(alpha))
-  let run = frame(run.relay, 1, attest(alpha, 1_000_000))
+  let run = checkpoint(run.relay, 1, alpha, 0)
 
-  attestations(run.actions) |> expect.to_equal([""])
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.replayable(run.relay, room)
   |> expect.to_equal([delta, state(alpha)])
 }
@@ -1263,9 +1425,8 @@ pub fn a_skip_belongs_to_the_connection_that_reported_it_test() -> Nil {
   // Beta was sent the same entry and refused nothing, so its own
   // publication does not cover it.
   let #(beta, _) = clapped(beta, 1)
-  let run = frame(run.relay, 2, state(beta))
-  let run = frame(run.relay, 2, attest(beta, 3))
-  attestations(run.actions) |> expect.to_equal([""])
+  let run = checkpoint(run.relay, 2, beta, 3)
+  resolutions(run.actions) |> expect.to_equal([""])
   crdt_relay.log_size(run.relay, room) |> expect.to_equal(2)
 }
 
@@ -1398,7 +1559,7 @@ pub fn a_state_at_the_bound_needs_a_support_declaration_test() -> Nil {
 
   let over = frame(run.relay, 1, poison_state_at("mallory", 9000))
   appends(over.actions) |> expect.to_equal([])
-  closes(over.actions) |> expect.to_equal([#(1, "roomAtCapacity")])
+  closes(over.actions) |> expect.to_equal([#(1, "checkpointUnsupported")])
   crdt_relay.log_size(over.relay, room)
   |> expect.to_equal(crdt_relay.max_room_records)
 }
@@ -1484,7 +1645,8 @@ pub fn a_supports_declaring_client_may_always_publish_test() -> Nil {
   let relay = admitted(1, alpha)
   let run = frame(relay, 1, supports())
   let run = frame(run.relay, 2, hello(mallory))
-  let run = flooded(crdt_relay.max_room_records, 2, "mallory", 3, run)
+  let #(_mallory, deltas) = clapped(mallory, crdt_relay.max_room_records)
+  let run = list.fold(deltas, run, fn(run, raw) { frame(run.relay, 2, raw) })
   crdt_relay.checkpoints_pending(run.relay, room) |> expect.to_equal([1])
 
   // The flooding connection is refused at the bound.
@@ -1493,7 +1655,14 @@ pub fn a_supports_declaring_client_may_always_publish_test() -> Nil {
 
   // The supports-declaring client's publication is not.
   let #(alpha, _) = clapped(alpha, 1)
-  let published = frame(run.relay, 1, state(alpha))
+  let alpha =
+    list.fold(deltas, alpha, fn(document, raw) {
+      let assert Ok(#(merged, _)) = crdt_core.receive_encoded(document, raw)
+      merged
+    })
+  let proof =
+    frozen_proof(run.relay, alpha, crdt_relay.next_order(run.relay, room) - 1)
+  let published = candidate(run.relay, 1, alpha, proof)
   closes(published.actions) |> expect.to_equal([])
   list.length(appends(published.actions)) |> expect.to_equal(1)
   crdt_relay.checkpoints_pending(published.relay, room) |> expect.to_equal([])
@@ -1501,9 +1670,8 @@ pub fn a_supports_declaring_client_may_always_publish_test() -> Nil {
   // And the attestation that follows collapses the room back under the
   // mark it was asked at, with the checkpoint named and the pressure
   // spent.
-  let attested =
-    frame(published.relay, 1, attest(alpha, crdt_relay.max_room_records + 3))
-  attestations(attested.actions)
+  let attested = commit(published.relay, 1, proof)
+  resolutions(attested.actions)
   |> expect.to_equal([checked.value(crdt_core.digest(alpha))])
   crdt_relay.log_size(attested.relay, room) |> expect.to_equal(1)
   { crdt_relay.checkpoint_order(attested.relay, room) > 0 }
@@ -1564,12 +1732,12 @@ pub fn a_support_declaration_needs_an_admitted_connection_test() -> Nil {
 /// have written them to disk: the log a fresh process reads back when it
 /// restarts onto a room that was already at its hard bound.
 fn traffic_lines(count: Int) -> List(String) {
-  counting(1, count)
-  |> list.map(fn(order) {
+  let #(_resident, deltas) = clapped(document("resident"), count)
+  list.index_map(deltas, fn(raw, index) {
     crdt_relay.record_to_string(crdt_relay.TrafficRecord(
-      order,
+      index + 1,
       "resident-session",
-      poison_at("resident", order),
+      raw,
     ))
   })
 }
@@ -1582,12 +1750,8 @@ fn traffic_lines(count: Int) -> List(String) {
 /// admitted at the bound *because* it declared support — and attests,
 /// which compacts the room back under the bound.
 pub fn a_supports_declaring_client_drains_a_recovered_full_room_test() -> Nil {
-  let restarted =
-    crdt_relay.replay(
-      crdt_relay.new_relay(),
-      room,
-      traffic_lines(crdt_relay.max_room_records),
-    )
+  let lines = traffic_lines(crdt_relay.max_room_records)
+  let restarted = crdt_relay.replay(crdt_relay.new_relay(), room, lines)
   crdt_relay.log_size(restarted, room)
   |> expect.to_equal(crdt_relay.max_room_records)
 
@@ -1608,16 +1772,23 @@ pub fn a_supports_declaring_client_drains_a_recovered_full_room_test() -> Nil {
   list.length(relayed(replayed.actions))
   |> expect.to_equal(crdt_relay.max_room_records)
   let #(honest, _) = clapped(honest, 1)
-  let published = frame(replayed.relay, 2, state(honest))
+  let honest =
+    list.fold(lines, honest, fn(document, line) {
+      let assert Ok(crdt_relay.TrafficRecord(_, _, raw)) =
+        crdt_relay.string_to_record(line)
+      let assert Ok(#(merged, _)) = crdt_core.receive_encoded(document, raw)
+      merged
+    })
+  let proof = frozen_proof(replayed.relay, honest, crdt_relay.max_room_records)
+  let published = candidate(replayed.relay, 2, honest, proof)
   closes(published.actions) |> expect.to_equal([])
   list.length(appends(published.actions)) |> expect.to_equal(1)
 
   // The attestation that follows collapses the room back under the
   // bound: the honest client merged the whole room and refused nothing,
   // so its checkpoint subsumes every record.
-  let attested =
-    frame(published.relay, 2, attest(honest, crdt_relay.max_room_records + 3))
-  attestations(attested.actions)
+  let attested = commit(published.relay, 2, proof)
+  resolutions(attested.actions)
   |> expect.to_equal([checked.value(crdt_core.digest(honest))])
   crdt_relay.log_size(attested.relay, room) |> expect.to_equal(1)
   { crdt_relay.checkpoint_order(attested.relay, room) > 0 }
@@ -1654,7 +1825,7 @@ pub fn a_publication_without_an_attestation_earns_no_capacity_test() -> Nil {
   let declared = frame(joined.relay, 2, supports())
   let replayed = frame(declared.relay, 2, state_request(honest))
   let #(honest, _) = clapped(honest, 1)
-  let published = frame(replayed.relay, 2, state(honest))
+  let published = pending_candidate(replayed.relay, 2, honest)
   closes(published.actions) |> expect.to_equal([])
   crdt_relay.log_size(published.relay, room)
   |> expect.to_equal(crdt_relay.max_room_records + 1)
@@ -1685,7 +1856,7 @@ fn refuse_everything(count: Int, connection: Int, relay: Relay) -> Relay {
 }
 
 fn supports() -> String {
-  crdt_relay.control_to_string(crdt_relay.Supports(checkpoint_requests: True))
+  crdt_relay.control_to_string(crdt_relay.SupportsCapabilities(True, True, True))
 }
 
 /// The connection of every checkpoint request an action list holds.
@@ -1697,9 +1868,12 @@ fn requests(actions: List(Action)) -> List(Int) {
       | Send(_, crdt_relay.Frame(..))
       | Send(_, crdt_relay.Synced(_))
       | Send(_, crdt_relay.Attested(..))
+      | Send(_, crdt_relay.PrefixResult(..))
+      | Send(_, crdt_relay.Accepted(_))
       | Send(_, crdt_relay.Refused(..))
       | Close(..)
       | Append(..)
+      | crdt_relay.SendState(..)
       | Compact(..) -> Error(Nil)
     }
   })

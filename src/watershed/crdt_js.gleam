@@ -87,7 +87,11 @@
 pub const compilation_target = "javascript"
 
 @target(javascript)
+import gleam/bit_array
+@target(javascript)
 import gleam/dict.{type Dict}
+@target(javascript)
+import gleam/dynamic/decode
 @target(javascript)
 import gleam/int
 @target(javascript)
@@ -108,7 +112,11 @@ import watershed/channel.{type ChannelEvent, type ChannelInit, type ChannelType}
 @target(javascript)
 import watershed/crdt_core
 @target(javascript)
+import watershed/crdt_relay
+@target(javascript)
 import watershed/crdt_sequencer_js
+@target(javascript)
+import watershed/crdt_state_transfer as state_transfer
 @target(javascript)
 import watershed/crdt_wire.{type Message}
 @target(javascript)
@@ -181,6 +189,7 @@ pub opaque type Config(root) {
     /// while that path is primary. The value is
     /// `default_anti_entropy_milliseconds` unless a caller replaces it.
     anti_entropy_interval_milliseconds: Int,
+    limits: crdt_wire.Limits,
   )
 }
 
@@ -339,6 +348,7 @@ pub fn config(
     sequencer: None,
     scheduler: transport_js.real_scheduler(),
     anti_entropy_interval_milliseconds: default_anti_entropy_milliseconds,
+    limits: crdt_wire.default_limits(),
   )
 }
 
@@ -349,6 +359,15 @@ pub fn with_transport_policy(
   policy: TransportPolicy,
 ) -> Config(root) {
   Config(..config, policy: policy)
+}
+
+@target(javascript)
+/// Set local trust-boundary limits. Peers cannot change these limits.
+pub fn with_limits(
+  config: Config(root),
+  limits: crdt_wire.Limits,
+) -> Config(root) {
+  Config(..config, limits: limits)
 }
 
 @target(javascript)
@@ -473,6 +492,11 @@ pub const bias_after: Bias = After
 @target(javascript)
 type State {
   State(
+    transfers: state_transfer.Pool,
+    transfer_timer: Option(fn() -> Nil),
+    transfer_serial: Int,
+    peer_generation: Int,
+    outbound_transfers: Dict(String, StateWriter),
     label: String,
     signaling: Signaling,
     ice_servers: List(IceServer),
@@ -651,7 +675,24 @@ type RelayPhase {
 /// compatibility check sets `greeted`. Before that, the peer can send nothing
 /// else.
 type Peer {
-  Peer(id: String, greeted: Bool)
+  Peer(
+    id: String,
+    greeted: Bool,
+    session: String,
+    chunks: Bool,
+    generation: Int,
+  )
+}
+
+@target(javascript)
+type StateWriter {
+  StateWriter(
+    pending: List(String),
+    payload_bytes: Int,
+    generation: Int,
+    started: Int,
+    timer: Option(fn() -> Nil),
+  )
 }
 
 @target(javascript)
@@ -875,10 +916,17 @@ pub fn new_document(
       session: session,
       root: config.root,
     )
-  use document <- result.try(crdt_core.new(core))
+  use document <- result.try(crdt_core.new(
+    crdt_core.Config(..core, limits: config.limits),
+  ))
   Ok(
     CrdtDocument(
       cell: transport_js.new_cell(State(
+        transfers: state_transfer.new(state_transfer.DocumentTransfers),
+        transfer_timer: None,
+        transfer_serial: 0,
+        peer_generation: 0,
+        outbound_transfers: dict.new(),
         label: config.label,
         signaling: config.signaling,
         ice_servers: config.ice_servers,
@@ -1122,6 +1170,10 @@ pub fn close(connection: CrdtConnection) -> Nil {
 @target(javascript)
 fn mark_closed(cell: Cell(State)) -> Nil {
   let state = transport_js.get_cell(cell)
+  cancel(state.transfer_timer)
+  list.each(dict.values(state.outbound_transfers), fn(writer) {
+    cancel(writer.timer)
+  })
   cancel(state.resync_timer)
   cancel(state.nudge_timer)
   cancel(state.sync_timer)
@@ -1134,6 +1186,9 @@ fn mark_closed(cell: Cell(State)) -> Nil {
       subscriptions: [],
       transport: None,
       peers: dict.new(),
+      transfers: state_transfer.new(state_transfer.DocumentTransfers),
+      transfer_timer: None,
+      outbound_transfers: dict.new(),
       phase: RelayOff,
       path: PeerToPeer,
       resync_timer: None,
@@ -1156,6 +1211,10 @@ fn mark_closed(cell: Cell(State)) -> Nil {
 /// can thus continue to edit offline, and it can call `attach` again later.
 fn mark_detached(cell: Cell(State)) -> Nil {
   let state = transport_js.get_cell(cell)
+  cancel(state.transfer_timer)
+  list.each(dict.values(state.outbound_transfers), fn(writer) {
+    cancel(writer.timer)
+  })
   cancel(state.resync_timer)
   cancel(state.nudge_timer)
   cancel(state.sync_timer)
@@ -1166,6 +1225,9 @@ fn mark_detached(cell: Cell(State)) -> Nil {
       ..state,
       transport: None,
       peers: dict.new(),
+      transfers: state_transfer.new(state_transfer.DocumentTransfers),
+      transfer_timer: None,
+      outbound_transfers: dict.new(),
       on_status: fn(_) { Nil },
       on_ready: fn(_) { Nil },
       readiness: None,
@@ -1349,8 +1411,12 @@ fn relay_events(cell: Cell(State)) -> crdt_sequencer_js.Events {
     on_connecting: fn() { relay_connecting(cell) },
     on_ready: fn() { relay_attached(cell) },
     on_envelope: fn(raw) { relay_document(cell, raw) },
+    on_state: fn(envelope) { relay_state(cell, envelope) },
     on_synced: fn() { publish_state(cell) },
     on_attested: fn(digest) { relay_attested(cell, digest) },
+    on_prefix_resolved: fn(proof, digest) {
+      relay_prefix_resolved(cell, proof, digest)
+    },
     on_checkpoint_requested: fn() { relay_checkpoint_requested(cell) },
     on_unsupported: fn(detail) { relay_unsupported(cell, detail) },
     on_dropped: fn(detail) { relay_dropped(cell, detail) },
@@ -1434,14 +1500,24 @@ fn publish_state(cell: Cell(State)) -> Nil {
     _, None, _ -> Nil
     True, _, _ -> Nil
     _, Some(relay), RelaySyncing -> {
-      cancel(state.resync_timer)
-      with_digest(cell, fn(digest) {
-        transport_js.set_cell(
-          cell,
-          State(..state, published: digest, resync_timer: None),
-        )
-        publish(cell, relay, digest, state.document)
-      })
+      case crdt_sequencer_js.checkpoint_pending(relay) {
+        True -> Nil
+        False -> {
+          cancel(state.resync_timer)
+          with_digest(cell, fn(digest) {
+            transport_js.set_cell(
+              cell,
+              State(
+                ..state,
+                published: digest,
+                resync_timer: None,
+                publish_owed: False,
+              ),
+            )
+            publish(cell, relay, digest, state.document)
+          })
+        }
+      }
     }
     _, Some(_), RelayOff
     | _, Some(_), RelayOpening
@@ -1469,13 +1545,32 @@ fn publish(
   case crdt_core.state_message(document) {
     Error(error) -> emit(cell, TransportError(error))
     Ok(message) ->
-      case relay_write(cell, message) {
-        False -> Nil
-        True ->
-          case crdt_sequencer_js.attest(relay, digest) {
-            Ok(Nil) -> Nil
-            Error(_) -> relay_unwritable(cell)
-          }
+      case
+        crdt_sequencer_js.publish_state_checkpoint(
+          relay,
+          crdt_core.envelope(document, message),
+          digest,
+        )
+      {
+        Ok(Nil) -> Nil
+        Error(crdt_sequencer_js.CheckpointNotSupported) -> Nil
+        Error(crdt_sequencer_js.CheckpointBusy) ->
+          emit(
+            cell,
+            TransportError(p2p.InvalidEnvelope(
+              "sequencer",
+              "checkpoint publication is already pending",
+            )),
+          )
+        Error(crdt_sequencer_js.InvalidCheckpoint) ->
+          emit(
+            cell,
+            TransportError(p2p.InvalidEnvelope(
+              "sequencer",
+              "checkpoint exceeds the supported transfer domain",
+            )),
+          )
+        Error(_) -> relay_unwritable(cell)
       }
   }
 }
@@ -1502,8 +1597,17 @@ fn publish_while_primary(cell: Cell(State)) -> Nil {
     let state = transport_js.get_cell(cell)
     case state.closed, state.relay, state.phase {
       False, Some(relay), RelayPrimaryPhase -> {
-        transport_js.set_cell(cell, State(..state, published: digest))
-        publish(cell, relay, digest, state.document)
+        case crdt_sequencer_js.checkpoint_pending(relay) {
+          True ->
+            transport_js.set_cell(cell, State(..state, publish_owed: True))
+          False -> {
+            transport_js.set_cell(
+              cell,
+              State(..state, published: digest, publish_owed: False),
+            )
+            publish(cell, relay, digest, state.document)
+          }
+        }
       }
       True, _, _
       | _, None, _
@@ -1550,9 +1654,6 @@ fn relay_checkpoint_requested(cell: Cell(State)) -> Nil {
       // A handler that closed the document, or that dropped the lane, is
       // owed no frames — `publish_while_primary` re-reads both.
       publish_while_primary(cell)
-      // A publication the room asked for is a publication: whatever the
-      // coalescer owed the relay has just been written.
-      clear_publication(cell)
     }
     _, Some(_), RelayOff
     | _, Some(_), RelayOpening
@@ -1596,6 +1697,47 @@ fn relay_attested(cell: Cell(State), attested: String) -> Nil {
         False -> Nil
       }
     _, RelayOff | _, RelayOpening | _, RelayUnsupportedPhase -> Nil
+  }
+}
+
+@target(javascript)
+fn relay_prefix_resolved(
+  cell: Cell(State),
+  proof: crdt_relay.FrozenProof,
+  digest: String,
+) -> Nil {
+  let state = transport_js.get_cell(cell)
+  case state.closed, state.phase {
+    True, _ -> Nil
+    False, RelaySyncing ->
+      with_digest(cell, fn(local) {
+        let state = transport_js.get_cell(cell)
+        case state.relay {
+          Some(relay) ->
+            case crdt_sequencer_js.checkpoint_pending(relay) {
+              True -> Nil
+              False ->
+                case local == proof.digest {
+                  True -> {
+                    relay_primary(cell, digest)
+                    case digest == "" {
+                      True -> emit(cell, RelayCheckpointed(proof.digest))
+                      False -> Nil
+                    }
+                  }
+                  False -> publish_state(cell)
+                }
+            }
+          None -> Nil
+        }
+      })
+    False, RelayPrimaryPhase -> emit(cell, RelayCheckpointed(proof.digest))
+    False, _ -> Nil
+  }
+  let state = transport_js.get_cell(cell)
+  case state.closed, state.publish_owed {
+    False, True -> publish_while_primary(cell)
+    _, _ -> Nil
   }
 }
 
@@ -1849,49 +1991,56 @@ fn relay_document(cell: Cell(State), raw: String) -> Bool {
           emit(cell, RelayRejected("", error))
           False
         }
-        Ok(envelope) ->
-          case receive_envelope(cell, envelope) {
-            Error(error) -> {
-              emit(cell, RelayRejected(envelope.from, error))
-              False
-            }
-            Ok(#(document, outcome)) -> {
-              // Only after something has been published: during the
-              // initial replay burst there is nothing to be behind, and
-              // publishing once per replayed entry would write the
-              // document to the relay N times to say the same thing.
-              let syncing = state.phase == RelaySyncing && state.published != ""
-              let previous = state.published
-              transport_js.set_cell(cell, State(..state, document: document))
-              list.each(outcome.reply, fn(message) {
-                let _ = relay_write(cell, message)
-                Nil
-              })
-              list.each(outcome.broadcast, fn(message) {
-                broadcast(cell, message)
-              })
-              dispatch(cell, outcome.events)
-              // Something the relay carried changed this document, so
-              // the peers that are *not* on this relay are now behind.
-              // A digest is how they find out; the delta itself is not
-              // repeated onto the mesh.
-              case outcome.events != [] || outcome.created != [] {
-                True -> nudge_peers(cell)
-                False -> Nil
-              }
-              // Still syncing, and the merge moved us: publish again now
-              // rather than waiting out the backoff. This is what makes
-              // two concurrent attachments converge in a round trip
-              // instead of a timer.
-              with_digest(cell, fn(current) {
-                case syncing, current != previous {
-                  True, True -> publish_state(cell)
-                  _, _ -> Nil
-                }
-              })
-              True
-            }
+        Ok(envelope) -> relay_state(cell, envelope)
+      }
+  }
+}
+
+@target(javascript)
+fn relay_state(cell: Cell(State), envelope: crdt_wire.Envelope) -> Bool {
+  let state = transport_js.get_cell(cell)
+  case state.closed {
+    True -> False
+    False ->
+      case receive_envelope(cell, envelope) {
+        Error(error) -> {
+          emit(cell, RelayRejected(envelope.from, error))
+          False
+        }
+        Ok(#(document, outcome)) -> {
+          // Only after something has been published: during the
+          // initial replay burst there is nothing to be behind, and
+          // publishing once per replayed entry would write the
+          // document to the relay N times to say the same thing.
+          let syncing = state.phase == RelaySyncing && state.published != ""
+          let previous = state.published
+          transport_js.set_cell(cell, State(..state, document: document))
+          list.each(outcome.reply, fn(message) {
+            let _ = relay_write(cell, message)
+            Nil
+          })
+          list.each(outcome.broadcast, fn(message) { broadcast(cell, message) })
+          dispatch(cell, outcome.events)
+          // Something the relay carried changed this document, so
+          // the peers that are *not* on this relay are now behind.
+          // A digest is how they find out; the delta itself is not
+          // repeated onto the mesh.
+          case outcome.events != [] || outcome.created != [] {
+            True -> nudge_peers(cell)
+            False -> Nil
           }
+          // Still syncing, and the merge moved us: publish again now
+          // rather than waiting out the backoff. This is what makes
+          // two concurrent attachments converge in a round trip
+          // instead of a timer.
+          with_digest(cell, fn(current) {
+            case syncing, current != previous {
+              True, True -> publish_state(cell)
+              _, _ -> Nil
+            }
+          })
+          True
+        }
       }
   }
 }
@@ -2072,6 +2221,7 @@ fn callbacks(cell: Cell(State)) -> p2p_transport_js.Callbacks {
         | p2p.PeerConnectionFailed(..)
         | p2p.InvalidEnvelope(..)
         | p2p.SnapshotTooLarge(..)
+        | p2p.DocumentTooLarge(..)
         | p2p.ReplicaCollision(_) -> Nil
       }
     },
@@ -2121,11 +2271,21 @@ fn handle_peer_open(cell: Cell(State), peer_id: String) -> Nil {
           peers: dict.insert(
             state.peers,
             peer_id,
-            Peer(peer_id, greeted: False),
+            Peer(peer_id, False, "", False, state.peer_generation + 1),
           ),
+          peer_generation: state.peer_generation + 1,
         ),
       )
-      send(cell, peer_id, crdt_core.hello_message(state.document))
+      let hello = case crdt_core.hello_message(state.document) {
+        crdt_wire.Hello(compatibility, root) ->
+          crdt_wire.HelloWithCapabilities(
+            compatibility,
+            root,
+            crdt_wire.Capabilities(True, True),
+          )
+        other -> other
+      }
+      send(cell, peer_id, hello)
     }
   }
 }
@@ -2142,12 +2302,24 @@ fn handle_peer_close(cell: Cell(State), peer_id: String) -> Nil {
   case state.closed {
     True -> Nil
     False -> {
-      case dict.has_key(state.peers, peer_id) {
-        False -> Nil
-        True -> {
+      case dict.get(state.peers, peer_id) {
+        Error(_) -> Nil
+        Ok(peer) -> {
+          case dict.get(state.outbound_transfers, peer_id) {
+            Ok(writer) -> cancel(writer.timer)
+            Error(_) -> Nil
+          }
           transport_js.set_cell(
             cell,
-            State(..state, peers: dict.delete(state.peers, peer_id)),
+            State(
+              ..state,
+              peers: dict.delete(state.peers, peer_id),
+              transfers: state_transfer.release(
+                state.transfers,
+                peer_scope(state, peer),
+              ),
+              outbound_transfers: dict.delete(state.outbound_transfers, peer_id),
+            ),
           )
           emit(cell, PeerGone(peer_id))
         }
@@ -2213,7 +2385,11 @@ fn handle_document(cell: Cell(State), peer_id: String, raw: String) -> Nil {
         Ok(envelope) ->
           // In a full mesh every message arrives directly from its
           // author, so a peer speaking for someone else is forging.
-          case envelope.from == peer_id {
+          case
+            envelope.from == peer_id
+            && envelope.room == crdt_core.room(state.document)
+            && { !peer.greeted || envelope.session == peer.session }
+          {
             False ->
               reject_peer(
                 cell,
@@ -2232,14 +2408,14 @@ fn handle_document(cell: Cell(State), peer_id: String, raw: String) -> Nil {
 @target(javascript)
 fn route(cell: Cell(State), peer: Peer, envelope: crdt_wire.Envelope) -> Nil {
   case envelope.message, peer.greeted {
-    crdt_wire.Hello(..), False ->
-      merge(cell, peer.id, envelope, fn(_) { greet(cell, peer.id) })
+    crdt_wire.Hello(..), False | crdt_wire.HelloWithCapabilities(..), False ->
+      merge(cell, peer.id, envelope, fn(_) { greet(cell, peer.id, envelope) })
     // A second hello from a peer that already passed the handshake is
     // ignored, not merged and not answered. Re-running the greeting would
     // send it another full `state` transfer, so a peer that repeated its
     // hello could make this replica serialize and upload its whole
     // document as often as it liked.
-    crdt_wire.Hello(..), True -> Nil
+    crdt_wire.Hello(..), True | crdt_wire.HelloWithCapabilities(..), True -> Nil
     _, False ->
       reject_peer(
         cell,
@@ -2269,6 +2445,8 @@ fn route(cell: Cell(State), peer: Peer, envelope: crdt_wire.Envelope) -> Nil {
         })
       })
     }
+    crdt_wire.StateChunk(chunk), True ->
+      receive_state_chunk(cell, peer, envelope, chunk)
     // A peer's digest is the anti-entropy comparison this replica answers
     // on `crdt_core`'s existing mismatch path: an empty outcome means the
     // two agree — recorded as the last successful match — and a
@@ -2308,10 +2486,12 @@ fn receive_envelope(
       crdt_core.receive_with_digest(document, envelope, digest)
     }
     crdt_wire.Hello(..)
+    | crdt_wire.HelloWithCapabilities(..)
     | crdt_wire.ChannelAnnounce(_)
     | crdt_wire.Delta(..)
     | crdt_wire.StateRequest
     | crdt_wire.State(_)
+    | crdt_wire.StateChunk(_)
     | crdt_wire.Rejected(..) -> crdt_core.receive(document, envelope)
   }
 }
@@ -2402,16 +2582,6 @@ fn owe_publication(cell: Cell(State)) -> Nil {
 }
 
 @target(javascript)
-/// Remove an owed publication, because the module just wrote one, or because
-/// there is no longer a lane to write it on. A lane that comes back publishes
-/// the whole merged state during its handshake, so a fallback that drops this
-/// value loses nothing.
-fn clear_publication(cell: Cell(State)) -> Nil {
-  let state = transport_js.get_cell(cell)
-  transport_js.set_cell(cell, State(..state, publish_owed: False))
-}
-
-@target(javascript)
 /// Record what the digest of a peer told this replica. An empty outcome is a
 /// match, which means that the two already agree, so the module keeps that
 /// digest as the last successful comparison. A `stateRequest` reply means that
@@ -2444,7 +2614,11 @@ fn note_repair(cell: Cell(State)) -> Nil {
 }
 
 @target(javascript)
-fn greet(cell: Cell(State), peer_id: String) -> Nil {
+fn greet(
+  cell: Cell(State),
+  peer_id: String,
+  envelope: crdt_wire.Envelope,
+) -> Nil {
   let state = transport_js.get_cell(cell)
   case dict.get(state.peers, peer_id) {
     Error(Nil) -> Nil
@@ -2453,7 +2627,20 @@ fn greet(cell: Cell(State), peer_id: String) -> Nil {
         cell,
         State(
           ..state,
-          peers: dict.insert(state.peers, peer_id, Peer(..peer, greeted: True)),
+          peers: dict.insert(
+            state.peers,
+            peer_id,
+            Peer(
+              ..peer,
+              greeted: True,
+              session: envelope.session,
+              chunks: case envelope.message {
+                crdt_wire.HelloWithCapabilities(_, _, capabilities) ->
+                  capabilities.state_chunks_v1
+                _ -> False
+              },
+            ),
+          ),
         ),
       )
       emit(cell, PeerReady(peer_id))
@@ -2547,13 +2734,392 @@ fn send(cell: Cell(State), peer_id: String, message: Message) -> Nil {
     None -> Nil
     Some(transport) -> {
       case crdt_core.encode(state.document, message) {
-        Ok(payload) -> {
-          let _ = p2p_transport_js.send(transport, peer_id, payload)
-          Nil
-        }
+        Ok(payload) ->
+          case message {
+            crdt_wire.State(_) ->
+              send_state(cell, peer_id, transport, message, payload)
+            _ -> {
+              case
+                bit_array.byte_size(bit_array.from_string(payload))
+                > crdt_core.limits(state.document).envelope_bytes
+              {
+                True ->
+                  emit(
+                    cell,
+                    TransportError(p2p.InvalidEnvelope(
+                      peer_id,
+                      "outbound envelope exceeds the byte limit",
+                    )),
+                  )
+                False -> {
+                  let _ = p2p_transport_js.send(transport, peer_id, payload)
+                  Nil
+                }
+              }
+            }
+          }
         Error(error) -> emit(cell, TransportError(error))
       }
     }
+  }
+}
+
+@target(javascript)
+fn peer_scope(state: State, peer: Peer) -> state_transfer.Scope {
+  state_transfer.Scope(
+    crdt_core.room(state.document),
+    peer.id,
+    peer.session,
+    peer.generation,
+  )
+}
+
+@target(javascript)
+fn receive_state_chunk(
+  cell: Cell(State),
+  peer: Peer,
+  envelope: crdt_wire.Envelope,
+  chunk: crdt_wire.Chunk,
+) -> Nil {
+  let state = transport_js.get_cell(cell)
+  case peer.chunks {
+    False ->
+      reject_peer(
+        cell,
+        peer.id,
+        p2p.InvalidEnvelope(peer.id, "state chunks were not negotiated"),
+      )
+    True -> {
+      let #(pool, outcome) =
+        state_transfer.accept(
+          state.transfers,
+          peer_scope(state, peer),
+          chunk,
+          state.scheduler.now_milliseconds(),
+        )
+      transport_js.set_cell(cell, State(..state, transfers: pool))
+      schedule_transfer_expiry(cell)
+      case outcome {
+        Error(error) -> reject_peer(cell, peer.id, error)
+        Ok(state_transfer.Incomplete) | Ok(state_transfer.Duplicate) -> Nil
+        Ok(state_transfer.Complete(payload)) ->
+          case
+            crdt_wire.decode_state_payload(
+              payload,
+              peer.id,
+              crdt_core.limits(state.document),
+            )
+          {
+            Error(error) -> reject_peer(cell, peer.id, error)
+            Ok(message) ->
+              route(
+                cell,
+                peer,
+                crdt_wire.Envelope(..envelope, message: message),
+              )
+          }
+      }
+    }
+  }
+}
+
+@target(javascript)
+fn schedule_transfer_expiry(cell: Cell(State)) -> Nil {
+  let state = transport_js.get_cell(cell)
+  cancel(state.transfer_timer)
+  transport_js.set_cell(cell, State(..state, transfer_timer: None))
+  case state_transfer.next_expiry(state.transfers) {
+    None -> Nil
+    Some(deadline) -> {
+      let timer =
+        state.scheduler.schedule(
+          fn() {
+            let state = transport_js.get_cell(cell)
+            let #(pool, expired) =
+              state_transfer.expire(
+                state.transfers,
+                state.scheduler.now_milliseconds(),
+              )
+            transport_js.set_cell(
+              cell,
+              State(..state, transfers: pool, transfer_timer: None),
+            )
+            list.each(expired, fn(scope) {
+              emit(
+                cell,
+                TransportError(p2p.InvalidEnvelope(
+                  scope.from,
+                  "state transfer expired",
+                )),
+              )
+            })
+            schedule_transfer_expiry(cell)
+          },
+          int.max(0, deadline - state.scheduler.now_milliseconds()),
+        )
+      let current = transport_js.get_cell(cell)
+      transport_js.set_cell(cell, State(..current, transfer_timer: Some(timer)))
+    }
+  }
+}
+
+@target(javascript)
+fn connection_capacity(
+  transport: Transport,
+  peer_id: String,
+) -> Result(#(Int, Int), P2pError) {
+  let decoder = {
+    use maximum <- decode.field("maxMessageBytes", decode.int)
+    use buffered <- decode.field("bufferedBytes", decode.int)
+    decode.success(#(maximum, buffered))
+  }
+  use capacity <- result.try(
+    json.parse(p2p_transport_js.peer_diagnostics(transport, peer_id), decoder)
+    |> result.replace_error(p2p.InvalidEnvelope(
+      peer_id,
+      "connection message capacity is unavailable",
+    )),
+  )
+  case capacity.0 > 0 && capacity.1 >= 0 {
+    True -> Ok(capacity)
+    False ->
+      Error(p2p.InvalidEnvelope(
+        peer_id,
+        "connection message capacity is invalid",
+      ))
+  }
+}
+
+@target(javascript)
+fn send_state(
+  cell: Cell(State),
+  peer_id: String,
+  transport: Transport,
+  message: Message,
+  envelope: String,
+) -> Nil {
+  let state = transport_js.get_cell(cell)
+  let wire_limit = crdt_core.limits(state.document).envelope_bytes
+  let bytes = bit_array.byte_size(bit_array.from_string(envelope))
+  let capacity = connection_capacity(transport, peer_id)
+  case bytes <= wire_limit, capacity {
+    True, Error(_) -> {
+      // Legacy small-state traffic does not require the chunk writer seam.
+      let _ = p2p_transport_js.send(transport, peer_id, envelope)
+      Nil
+    }
+    True, Ok(#(maximum, _)) if bytes <= maximum -> {
+      let _ = p2p_transport_js.send(transport, peer_id, envelope)
+      Nil
+    }
+    _, Error(error) -> emit(cell, TransportError(error))
+    _, Ok(#(maximum, _)) ->
+      case dict.get(state.peers, peer_id) {
+        Error(_) -> Nil
+        Ok(peer) if !peer.chunks ->
+          emit(
+            cell,
+            TransportError(p2p.InvalidEnvelope(
+              peer_id,
+              "large State requires state_chunks_v1",
+            )),
+          )
+        Ok(peer) -> {
+          let prepared =
+            prepare_state_frames(
+              state.document,
+              message,
+              crdt_core.session(state.document)
+                <> "-"
+                <> int.to_string(state.transfer_serial + 1),
+              int.min(wire_limit, maximum),
+              16_384,
+            )
+          case prepared {
+            Error(error) -> emit(cell, TransportError(error))
+            Ok(frames) -> {
+              let reserved =
+                list.fold(
+                  dict.values(state.outbound_transfers),
+                  0,
+                  fn(total, writer) { total + writer.payload_bytes },
+                )
+              case
+                dict.has_key(state.outbound_transfers, peer_id)
+                || reserved + bytes > 33_554_432
+              {
+                True ->
+                  emit(
+                    cell,
+                    TransportError(p2p.InvalidEnvelope(
+                      peer_id,
+                      "outbound state transfer reservation is occupied",
+                    )),
+                  )
+                False -> {
+                  let writer =
+                    StateWriter(
+                      frames,
+                      bytes,
+                      peer.generation,
+                      state.scheduler.now_milliseconds(),
+                      None,
+                    )
+                  transport_js.set_cell(
+                    cell,
+                    State(
+                      ..state,
+                      transfer_serial: state.transfer_serial + 1,
+                      outbound_transfers: dict.insert(
+                        state.outbound_transfers,
+                        peer_id,
+                        writer,
+                      ),
+                    ),
+                  )
+                  pump_state_writer(cell, peer_id, peer.generation)
+                }
+              }
+            }
+          }
+        }
+      }
+  }
+}
+
+@target(javascript)
+fn prepare_state_frames(
+  document: crdt_core.Document,
+  message: Message,
+  transfer_id: String,
+  maximum: Int,
+  width: Int,
+) -> Result(List(String), P2pError) {
+  use encoded <- result.try(crdt_wire.encode_message(message))
+  state_transfer.framed_chunks(
+    crdt_core.envelope(document, message),
+    json.to_string(encoded),
+    transfer_id,
+    maximum,
+    width,
+  )
+}
+
+@target(javascript)
+fn pump_state_writer(
+  cell: Cell(State),
+  peer_id: String,
+  generation: Int,
+) -> Nil {
+  let state = transport_js.get_cell(cell)
+  case
+    state.closed,
+    state.transport,
+    dict.get(state.peers, peer_id),
+    dict.get(state.outbound_transfers, peer_id)
+  {
+    False, Some(transport), Ok(peer), Ok(writer)
+      if peer.generation == generation && writer.generation == generation
+    -> {
+      let outcome = connection_capacity(transport, peer_id)
+      let expired =
+        state.scheduler.now_milliseconds() - writer.started >= 30_000
+      case outcome {
+        Error(error) -> finish_state_writer(cell, peer_id, Some(error))
+        Ok(_) if expired ->
+          finish_state_writer(
+            cell,
+            peer_id,
+            Some(p2p.InvalidEnvelope(peer_id, "outbound state transfer expired")),
+          )
+        Ok(#(_, buffered)) ->
+          case writer.pending {
+            [] -> finish_state_writer(cell, peer_id, None)
+            [frame, ..rest] if buffered <= 131_072 -> {
+              case p2p_transport_js.send(transport, peer_id, frame) {
+                Error(_) ->
+                  finish_state_writer(
+                    cell,
+                    peer_id,
+                    Some(p2p.InvalidEnvelope(peer_id, "state chunk send failed")),
+                  )
+                Ok(_) -> {
+                  let current = transport_js.get_cell(cell)
+                  transport_js.set_cell(
+                    cell,
+                    State(
+                      ..current,
+                      outbound_transfers: dict.insert(
+                        current.outbound_transfers,
+                        peer_id,
+                        StateWriter(..writer, pending: rest, timer: None),
+                      ),
+                    ),
+                  )
+                  schedule_state_writer(cell, peer_id, generation)
+                }
+              }
+            }
+            _ -> schedule_state_writer(cell, peer_id, generation)
+          }
+      }
+    }
+    _, _, _, _ -> Nil
+  }
+}
+
+@target(javascript)
+fn schedule_state_writer(
+  cell: Cell(State),
+  peer_id: String,
+  generation: Int,
+) -> Nil {
+  let state = transport_js.get_cell(cell)
+  case dict.get(state.outbound_transfers, peer_id) {
+    Error(_) -> Nil
+    Ok(writer) -> {
+      let timer =
+        state.scheduler.schedule(
+          fn() { pump_state_writer(cell, peer_id, generation) },
+          10,
+        )
+      let current = transport_js.get_cell(cell)
+      transport_js.set_cell(
+        cell,
+        State(
+          ..current,
+          outbound_transfers: dict.insert(
+            current.outbound_transfers,
+            peer_id,
+            StateWriter(..writer, timer: Some(timer)),
+          ),
+        ),
+      )
+    }
+  }
+}
+
+@target(javascript)
+fn finish_state_writer(
+  cell: Cell(State),
+  peer_id: String,
+  error: Option(P2pError),
+) -> Nil {
+  let state = transport_js.get_cell(cell)
+  case dict.get(state.outbound_transfers, peer_id) {
+    Ok(writer) -> cancel(writer.timer)
+    Error(_) -> Nil
+  }
+  transport_js.set_cell(
+    cell,
+    State(
+      ..state,
+      outbound_transfers: dict.delete(state.outbound_transfers, peer_id),
+    ),
+  )
+  case error {
+    Some(error) -> emit(cell, TransportError(error))
+    None -> Nil
   }
 }
 
@@ -2687,13 +3253,7 @@ fn flush_nudge(cell: Cell(State)) -> Nil {
   let state = transport_js.get_cell(cell)
   transport_js.set_cell(
     cell,
-    State(
-      ..state,
-      nudge_dirty: False,
-      nudge_armed: False,
-      nudge_timer: None,
-      publish_owed: False,
-    ),
+    State(..state, nudge_dirty: False, nudge_armed: False, nudge_timer: None),
   )
   case state.closed, state.nudge_dirty {
     False, True ->
@@ -4801,6 +5361,10 @@ fn error_parts(error: P2pError) -> #(String, String) {
     )
     p2p.SnapshotTooLarge(bytes, limit) -> #(
       "snapshotTooLarge",
+      int.to_string(bytes) <> " bytes, limit " <> int.to_string(limit),
+    )
+    p2p.DocumentTooLarge(bytes, limit) -> #(
+      "documentTooLarge",
       int.to_string(bytes) <> " bytes, limit " <> int.to_string(limit),
     )
     p2p.ReplicaCollision(replica) -> #("replicaCollision", replica)

@@ -15,6 +15,8 @@
 import watershed/tree/checked_test as checked
 
 @target(javascript)
+import gleam/bit_array
+@target(javascript)
 import gleam/int
 @target(javascript)
 import gleam/json
@@ -28,6 +30,10 @@ import gleam/string
 import test_support/expect
 
 @target(javascript)
+import lattice_sets/g_set
+@target(javascript)
+import watershed/channel
+@target(javascript)
 import watershed/crdt_core
 @target(javascript)
 import watershed/crdt_relay
@@ -35,6 +41,10 @@ import watershed/crdt_relay
 import watershed/crdt_sequencer_js.{
   type Relay, RelayClosed, RelayNotReady, SendFailed,
 }
+@target(javascript)
+import watershed/crdt_state_transfer
+@target(javascript)
+import watershed/crdt_wire
 @target(javascript)
 import watershed/p2p
 @target(javascript)
@@ -44,6 +54,150 @@ import watershed/transport_js.{type Cell}
 
 @target(javascript)
 const room = "trip-planning"
+
+@target(javascript)
+@external(javascript, "./ws_stub_ffi.mjs", "relayBufferDiagnostics")
+fn native_buffer_diagnostics_fixture() -> Bool
+
+@target(javascript)
+pub fn issue36_native_relay_queue_diagnostics_reject_unknown_invalid_or_closed_test() -> Nil {
+  native_buffer_diagnostics_fixture() |> expect.to_be_true()
+}
+
+@target(javascript)
+fn large_checkpoint_envelope() -> crdt_wire.Envelope {
+  let assert Ok(document) =
+    crdt_core.new(crdt_core.config(
+      room: room,
+      compatibility: "relay-test/v1",
+      replica: "alpha",
+      session: "alpha-session",
+      root: p2p.kind_init(p2p.g_set_root()),
+    ))
+  let assert Ok(crdt_wire.State([entry])) = crdt_core.state_message(document)
+  let assert channel.GSetSnapshot(snapshot) = entry.snapshot
+  let #(snapshot, _) =
+    g_set.add_with_delta(snapshot, string.repeat("x", 280_000))
+  crdt_core.envelope(
+    document,
+    crdt_wire.State([
+      crdt_wire.ChannelEntry(..entry, snapshot: channel.GSetSnapshot(snapshot)),
+    ]),
+  )
+}
+
+@target(javascript)
+pub fn issue36_large_checkpoint_without_chunks_is_observably_unsupported_test() -> Nil {
+  let hub = relay_fake.new_hub()
+  relay_fake.set_greeting(
+    hub,
+    Some(
+      "{\"type\":\"connected\",\"capabilities\":{\"crdt_relay_v1\":true,\"checkpoint_prefix_v1\":true,\"state_chunks_v1\":false},\"limits\":{\"envelopeBytes\":262144}}",
+    ),
+  )
+  let client = spawn(hub, relay_fake.new_clock())
+  crdt_sequencer_js.publish_state_checkpoint(
+    client.relay,
+    large_checkpoint_envelope(),
+    string.repeat("a", 64),
+  )
+  |> expect.to_equal(Error(crdt_sequencer_js.CheckpointNotSupported))
+  events(client) |> list.contains("unsupported") |> expect.to_be_true()
+  crdt_sequencer_js.is_ready(client.relay) |> expect.to_be_false()
+  crdt_sequencer_js.checkpoint_pending(client.relay) |> expect.to_be_false()
+  relay_fake.inbound(hub) |> expect.to_equal([])
+  crdt_sequencer_js.close(client.relay)
+}
+
+@target(javascript)
+pub fn issue36_large_checkpoint_rejects_unavailable_or_negative_queue_diagnostics_test() -> Nil {
+  list.each([Error("unobservable queue"), Ok(-1)], fn(diagnostics) {
+    let hub = relay_fake.new_hub()
+    let client = spawn(hub, relay_fake.new_clock())
+    relay_fake.set_queue_diagnostics(hub, Some(diagnostics))
+    crdt_sequencer_js.publish_state_checkpoint(
+      client.relay,
+      large_checkpoint_envelope(),
+      string.repeat("a", 64),
+    )
+    |> expect.to_equal(Error(crdt_sequencer_js.QueueUnavailable))
+    events(client)
+    |> list.contains("error invalidEnvelope")
+    |> expect.to_be_true()
+    relay_fake.inbound(hub) |> expect.to_equal([])
+    crdt_sequencer_js.checkpoint_pending(client.relay) |> expect.to_be_false()
+    crdt_sequencer_js.close(client.relay)
+  })
+}
+
+@target(javascript)
+pub fn issue36_high_queue_upload_expires_without_a_durable_publication_test() -> Nil {
+  let hub = relay_fake.new_hub()
+  let clock = relay_fake.new_clock()
+  let client = spawn(hub, clock)
+  relay_fake.set_queue_diagnostics(hub, Some(Ok(131_072)))
+  crdt_sequencer_js.publish_state_checkpoint(
+    client.relay,
+    large_checkpoint_envelope(),
+    string.repeat("a", 64),
+  )
+  |> expect.to_equal(Ok(Nil))
+  list.each(list.repeat(Nil, 29), fn(_) { relay_fake.advance(clock, 1000) })
+  relay_fake.advance(clock, 999)
+  relay_fake.settle(hub)
+  relay_fake.inbound(hub) |> expect.to_equal([])
+  crdt_sequencer_js.checkpoint_pending(client.relay) |> expect.to_be_true()
+  relay_fake.advance(clock, 1)
+  relay_fake.settle(hub)
+  crdt_sequencer_js.checkpoint_pending(client.relay) |> expect.to_be_false()
+  crdt_sequencer_js.is_ready(client.relay) |> expect.to_be_false()
+  events(client)
+  |> list.contains("error invalidEnvelope")
+  |> expect.to_be_true()
+  relay_fake.lines(hub, room) |> expect.to_equal([])
+  crdt_sequencer_js.close(client.relay)
+  relay_fake.armed(clock) |> expect.to_equal(0)
+}
+
+@target(javascript)
+pub fn issue36_paused_upload_keeps_its_watermark_and_close_cancels_writes_test() -> Nil {
+  let hub = relay_fake.new_hub()
+  let clock = relay_fake.new_clock()
+  let client = spawn(hub, clock)
+  relay_fake.set_queue_diagnostics(hub, Some(Ok(131_072)))
+  crdt_sequencer_js.publish_state_checkpoint(
+    client.relay,
+    large_checkpoint_envelope(),
+    string.repeat("a", 64),
+  )
+  |> expect.to_equal(Ok(Nil))
+  relay_fake.inject(hub, 1, crdt_relay.server_to_string(crdt_relay.Accepted(7)))
+  relay_fake.settle(hub)
+  crdt_sequencer_js.last_order(client.relay) |> expect.to_equal(7)
+  relay_fake.set_queue_diagnostics(hub, None)
+  relay_fake.advance(clock, 10)
+  let written = transport_js.get_cell(hub.cell).queue
+  written
+  |> list.any(fn(effect) {
+    case effect {
+      relay_fake.ToRelay(_, raw) ->
+        case crdt_relay.decode_client(raw) {
+          Ok(crdt_relay.Control(crdt_relay.CheckpointProof(proof))) ->
+            proof.up_to == 0
+          _ -> False
+        }
+      _ -> False
+    }
+  })
+  |> expect.to_be_true()
+  crdt_sequencer_js.close(client.relay)
+  relay_fake.settle(hub)
+  let before = relay_fake.inbound(hub)
+  relay_fake.advance(clock, 30_000)
+  relay_fake.settle(hub)
+  relay_fake.inbound(hub) |> expect.to_equal(before)
+  relay_fake.armed(clock) |> expect.to_equal(0)
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // A recording client
@@ -73,7 +227,14 @@ fn spawn(hub: Hub, clock: Clock) -> Client {
           True
         },
         on_synced: fn() { note(events, "synced") },
+        on_state: fn(_) {
+          note(events, "state")
+          True
+        },
         on_attested: fn(digest) { note(events, "attested " <> short(digest)) },
+        on_prefix_resolved: fn(_proof, digest) {
+          note(events, "prefix " <> short(digest))
+        },
         on_checkpoint_requested: fn() { note(events, "checkpointRequested") },
         on_unsupported: fn(_detail) { note(events, "unsupported") },
         on_dropped: fn(_detail) { note(events, "dropped") },
@@ -146,14 +307,118 @@ fn inline_events(
     on_connecting: fn() { Nil },
     on_ready: on_ready,
     on_envelope: fn(_) { True },
+    on_state: fn(_) { True },
     on_synced: fn() { note(events, "synced") },
     on_attested: fn(digest) { note(events, digest) },
+    on_prefix_resolved: fn(_proof, digest) { note(events, digest) },
     on_checkpoint_requested: fn() { Nil },
     on_unsupported: fn(_) { note(events, "unsupported") },
     on_dropped: fn(_) { note(events, "dropped") },
     on_retry: fn(_) { note(events, "retry") },
     on_error: fn(_) { note(events, "error") },
   )
+}
+
+@target(javascript)
+pub fn issue36_receipts_and_synced_wait_for_complete_state_delivery_test() -> Nil {
+  let callbacks = transport_js.new_cell(None)
+  let events = transport_js.new_cell([])
+  let sends = transport_js.new_cell([])
+  let relay =
+    crdt_sequencer_js.start(
+      url: "ws://frontier.test",
+      scheduler: relay_fake.scheduler(relay_fake.new_clock()),
+      driver: crdt_sequencer_js.Driver(open: fn(_, handlers) {
+        transport_js.set_cell(callbacks, Some(handlers))
+        Ok(
+          crdt_sequencer_js.Connection(
+            send: fn(raw) {
+              note(sends, raw)
+              True
+            },
+            close: fn() { Nil },
+          ),
+        )
+      }),
+      events: crdt_sequencer_js.Events(
+        ..inline_events(events, fn() { Nil }),
+        on_envelope: fn(_) {
+          note(events, "merged")
+          True
+        },
+        on_state: fn(_) {
+          note(events, "merged")
+          True
+        },
+      ),
+    )
+  crdt_sequencer_js.connect(relay)
+  let assert Some(handlers) = transport_js.get_cell(callbacks)
+  handlers.on_message(
+    crdt_relay.server_to_string(crdt_relay.Connected(True, 262_144)),
+  )
+  handlers.on_message(crdt_relay.server_to_string(crdt_relay.Accepted(3)))
+  let source = document("alpha")
+  let message = checked.value(crdt_core.state_message(source))
+  let payload =
+    json.to_string(checked.value(crdt_wire.encode_message(message)))
+    <> string.repeat(" ", 300_000)
+  let assert Ok([first, ..rest]) =
+    crdt_state_transfer.split(payload, "delivery", 16_384)
+  let frame_at = fn(order, chunk) {
+    let envelope =
+      checked.value(
+        crdt_wire.envelope_to_string(crdt_wire.Envelope(
+          room,
+          "alpha",
+          "alpha-session",
+          crdt_wire.StateChunk(chunk),
+        )),
+      )
+    crdt_relay.server_to_string(crdt_relay.Frame(order, envelope))
+  }
+  let frame = fn(chunk) { frame_at(4, chunk) }
+  handlers.on_message(frame(first))
+  handlers.on_message(crdt_relay.server_to_string(crdt_relay.Accepted(5)))
+  handlers.on_message(crdt_relay.server_to_string(crdt_relay.Synced(5)))
+  crdt_sequencer_js.attest(relay, "before") |> expect.to_equal(Ok(Nil))
+  transport_js.get_cell(events) |> expect.to_equal([])
+  let assert [before] = transport_js.get_cell(sends)
+  before
+  |> expect.to_equal(
+    crdt_relay.control_to_string(crdt_relay.Attest("before", 3)),
+  )
+  list.each(rest, fn(chunk) { handlers.on_message(frame(chunk)) })
+  transport_js.get_cell(events)
+  |> list.reverse
+  |> expect.to_equal(["merged", "synced"])
+  crdt_sequencer_js.attest(relay, "after") |> expect.to_equal(Ok(Nil))
+  let assert [after, _] = transport_js.get_cell(sends)
+  after
+  |> expect.to_equal(
+    crdt_relay.control_to_string(crdt_relay.Attest("after", 5)),
+  )
+  let assert Ok([next_first, ..next_rest]) =
+    crdt_state_transfer.split(payload, "next-delivery", 16_384)
+  handlers.on_message(frame_at(6, next_first))
+  handlers.on_message(frame(first))
+  handlers.on_message(crdt_relay.server_to_string(crdt_relay.Accepted(7)))
+  handlers.on_message(crdt_relay.server_to_string(crdt_relay.Synced(7)))
+  transport_js.get_cell(events)
+  |> list.reverse
+  |> expect.to_equal(["merged", "synced"])
+  list.each(next_rest, fn(chunk) { handlers.on_message(frame_at(6, chunk)) })
+  transport_js.get_cell(events)
+  |> list.reverse
+  |> expect.to_equal(["merged", "synced", "merged", "synced"])
+  handlers.on_message(frame_at(8, first))
+  handlers.on_message(crdt_relay.server_to_string(crdt_relay.Synced(8)))
+  transport_js.get_cell(events)
+  |> list.filter(fn(event) { event == "merged" || event == "synced" })
+  |> list.reverse
+  |> expect.to_equal(["merged", "synced", "merged", "synced"])
+  transport_js.get_cell(events) |> list.contains("error") |> expect.to_be_true()
+  crdt_sequencer_js.close(relay)
 }
 
 @target(javascript)
@@ -279,6 +544,7 @@ fn error_tag(error: p2p.P2pError) -> String {
     | p2p.SignalingFailed(_)
     | p2p.PeerConnectionFailed(..)
     | p2p.SnapshotTooLarge(..)
+    | p2p.DocumentTooLarge(..)
     | p2p.ReplicaCollision(_) -> "other"
   }
 }
@@ -370,6 +636,53 @@ pub fn an_oversize_frame_is_refused_before_it_is_parsed_test() -> Nil {
 }
 
 @target(javascript)
+pub fn issue36_escaped_wrapper_delivers_without_disconnect_or_retry_test() -> Nil {
+  let hub = relay_fake.new_hub()
+  let client = spawn(hub, relay_fake.new_clock())
+  let assert [connection] = relay_fake.open_sockets(hub)
+  let alpha = document("alpha")
+  let envelope =
+    checked.value(crdt_core.encode(alpha, crdt_core.state_request_message()))
+  let padding = 262_144 - bit_array.byte_size(bit_array.from_string(envelope))
+  let raw =
+    crdt_relay.server_to_string(crdt_relay.Frame(
+      1,
+      string.repeat("\t", padding) <> envelope,
+    ))
+  relay_fake.inject(hub, connection, raw)
+  relay_fake.settle(hub)
+
+  events(client)
+  |> expect.to_equal(["ready", "envelope stateRequest from alpha"])
+  relay_fake.open_sockets(hub) |> expect.to_equal([connection])
+}
+
+@target(javascript)
+pub fn issue36_oversize_inner_envelope_never_reaches_callback_test() -> Nil {
+  list.each([True, False], fn(wrapped) {
+    let hub = relay_fake.new_hub()
+    let client = spawn(hub, relay_fake.new_clock())
+    let assert [connection] = relay_fake.open_sockets(hub)
+    let alpha = document("alpha")
+    let envelope =
+      checked.value(crdt_core.encode(alpha, crdt_core.state_request_message()))
+    let padding = 262_145 - bit_array.byte_size(bit_array.from_string(envelope))
+    let envelope = string.repeat(" ", padding) <> envelope
+    let raw = case wrapped {
+      True -> crdt_relay.server_to_string(crdt_relay.Frame(1, envelope))
+      False -> envelope
+    }
+    relay_fake.inject(hub, connection, raw)
+    relay_fake.settle(hub)
+
+    events(client)
+    |> expect.to_equal([
+      "ready", "error invalidEnvelope", "dropped", "retry 250",
+    ])
+  })
+}
+
+@target(javascript)
 pub fn a_refusal_from_the_relay_is_reported_and_ends_the_socket_test() -> Nil {
   let hub = relay_fake.new_hub()
   let client = spawn(hub, relay_fake.new_clock())
@@ -453,7 +766,7 @@ pub fn a_state_request_is_answered_and_terminated_test() -> Nil {
 }
 
 @target(javascript)
-pub fn an_attestation_quotes_the_order_actually_processed_test() -> Nil {
+pub fn a_checkpoint_quotes_the_order_actually_processed_test() -> Nil {
   let hub = relay_fake.new_hub()
   let alpha = document("alpha")
   let client = spawn(hub, relay_fake.new_clock())
@@ -463,30 +776,25 @@ pub fn an_attestation_quotes_the_order_actually_processed_test() -> Nil {
       client.relay,
       checked.value(crdt_core.encode(alpha, crdt_core.hello_message(alpha))),
     )
+  let _ = crdt_sequencer_js.declare_support(client.relay)
+  relay_fake.settle(hub)
   let _ =
-    crdt_sequencer_js.send_envelope(
+    crdt_sequencer_js.publish_checkpoint(
       client.relay,
       checked.value(crdt_core.encode(
         alpha,
         checked.value(crdt_core.state_message(alpha)),
       )),
-    )
-  relay_fake.settle(hub)
-  // The relay stamped hello 1 and state 2, and answered nothing, so
-  // nothing has been processed yet.
-  crdt_sequencer_js.last_order(client.relay) |> expect.to_equal(0)
-
-  let _ =
-    crdt_sequencer_js.attest(
-      client.relay,
       checked.value(crdt_core.digest(alpha)),
     )
+  // The outgoing proof cannot quote responses that have not arrived.
+  crdt_sequencer_js.last_order(client.relay) |> expect.to_equal(0)
   relay_fake.settle(hub)
 
   events(client)
   |> expect.to_equal([
     "ready",
-    "attested " <> short(checked.value(crdt_core.digest(alpha))),
+    "prefix " <> short(checked.value(crdt_core.digest(alpha))),
   ])
   crdt_sequencer_js.last_order(client.relay) |> expect.to_equal(3)
   relay_fake.log_size(hub, room) |> expect.to_equal(1)
@@ -920,8 +1228,10 @@ fn refusing_client(
         on_connecting: fn() { Nil },
         on_ready: fn() { note(events, "ready") },
         on_envelope: fn(_raw) { transport_js.get_cell(refuse) == [] },
+        on_state: fn(_) { transport_js.get_cell(refuse) == [] },
         on_synced: fn() { note(events, "synced") },
         on_attested: fn(_digest) { Nil },
+        on_prefix_resolved: fn(_proof, _digest) { Nil },
         on_checkpoint_requested: fn() { note(events, "checkpointRequested") },
         on_unsupported: fn(_detail) { Nil },
         on_dropped: fn(_detail) { note(events, "dropped") },

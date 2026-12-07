@@ -1,3 +1,4 @@
+import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/string
@@ -127,6 +128,171 @@ pub fn hello_round_trips_test() -> Nil {
     root: channel.OrSetChannel,
   ))
   Nil
+}
+
+fn issue36_capability_decoder() -> decode.Decoder(#(Bool, Bool)) {
+  decode.at(["message"], {
+    use capabilities <- decode.optional_field("capabilities", #(False, False), {
+      use chunks <- decode.optional_field("state_chunks_v1", False, decode.bool)
+      use prefix <- decode.optional_field(
+        "checkpoint_prefix_v1",
+        False,
+        decode.bool,
+      )
+      decode.success(#(chunks, prefix))
+    })
+    decode.success(capabilities)
+  })
+}
+
+pub fn issue36_hello_preserves_independent_transfer_and_prefix_capabilities_test() -> Nil {
+  let base =
+    checked.value(
+      crdt_wire.envelope_to_string(
+        wrap(crdt_wire.Hello("watershed-crdt-1", channel.OrSetChannel)),
+      ),
+    )
+  list.each(
+    [
+      #(
+        "\"state_chunks_v1\":true,\"checkpoint_prefix_v1\":false",
+        #(True, False),
+      ),
+      #(
+        "\"state_chunks_v1\":false,\"checkpoint_prefix_v1\":true",
+        #(False, True),
+      ),
+    ],
+    fn(case_) {
+      let #(fields, expected) = case_
+      let raw =
+        tamper(
+          base,
+          "\"type\":\"hello\"",
+          "\"type\":\"hello\",\"capabilities\":{" <> fields <> "}",
+        )
+      let assert Ok(envelope) = crdt_wire.decode_envelope(raw, limits())
+      let encoded = checked.value(crdt_wire.envelope_to_string(envelope))
+      json.parse(encoded, issue36_capability_decoder())
+      |> expect.to_equal(Ok(expected))
+    },
+  )
+}
+
+pub fn issue36_hello_refuses_malformed_known_capabilities_test() -> Nil {
+  let base =
+    checked.value(
+      crdt_wire.envelope_to_string(
+        wrap(crdt_wire.Hello("watershed-crdt-1", channel.OrSetChannel)),
+      ),
+    )
+  list.each(
+    [
+      "\"state_chunks_v1\":\"true\"",
+      "\"checkpoint_prefix_v1\":1",
+    ],
+    fn(fields) {
+      let raw =
+        tamper(
+          base,
+          "\"type\":\"hello\"",
+          "\"type\":\"hello\",\"capabilities\":{" <> fields <> "}",
+        )
+      crdt_wire.decode_envelope(raw, limits()) |> expect.to_be_error()
+      Nil
+    },
+  )
+}
+
+fn issue36_chunk_decoder() -> decode.Decoder(
+  #(String, Int, Int, Int, String, String),
+) {
+  use transfer_id <- decode.subfield(["message", "transferId"], decode.string)
+  use index <- decode.subfield(["message", "index"], decode.int)
+  use total_chunks <- decode.subfield(["message", "totalChunks"], decode.int)
+  use total_bytes <- decode.subfield(["message", "totalBytes"], decode.int)
+  use sha256 <- decode.subfield(["message", "sha256"], decode.string)
+  use data <- decode.subfield(["message", "data"], decode.string)
+  decode.success(#(transfer_id, index, total_chunks, total_bytes, sha256, data))
+}
+
+fn issue36_chunk_raw() -> String {
+  "{\"v\":1,\"room\":\"trip-planning\",\"from\":\"replica-a\","
+  <> "\"session\":\"4e65f2\",\"message\":{\"type\":\"stateChunk\","
+  <> "\"transferId\":\"4e65f2-1\",\"index\":0,\"totalChunks\":1,"
+  <> "\"totalBytes\":1,\"chunkBytes\":1,\"sha256\":"
+  <> "\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\","
+  <> "\"data\":\"eA==\"}}"
+}
+
+pub fn issue36_state_chunk_preserves_transfer_metadata_without_merging_test() -> Nil {
+  let raw = issue36_chunk_raw()
+  let assert Ok(envelope) = crdt_wire.decode_envelope(raw, limits())
+  crdt_wire.message_type(envelope.message) |> expect.to_equal("stateChunk")
+  checked.value(crdt_wire.envelope_to_string(envelope))
+  |> json.parse(issue36_chunk_decoder())
+  |> expect.to_equal(
+    Ok(#(
+      "4e65f2-1",
+      0,
+      1,
+      1,
+      "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+      "eA==",
+    )),
+  )
+}
+
+pub fn issue36_chunk_raw_byte_limit_counts_base64_decoded_bytes_test() -> Nil {
+  list.each(
+    [
+      #("65536", string.repeat("A", 87_382) <> "==", True),
+      #("65537", string.repeat("A", 87_383) <> "=", False),
+    ],
+    fn(case_) {
+      let #(bytes, data, accepted) = case_
+      let raw =
+        issue36_chunk_raw()
+        |> tamper("\"totalBytes\":1", "\"totalBytes\":" <> bytes)
+        |> tamper("\"chunkBytes\":1", "\"chunkBytes\":" <> bytes)
+        |> tamper("eA==", data)
+      case accepted {
+        True -> {
+          let assert Ok(envelope) = crdt_wire.decode_envelope(raw, limits())
+          crdt_wire.message_type(envelope.message)
+          |> expect.to_equal("stateChunk")
+        }
+        False -> {
+          crdt_wire.decode_envelope(raw, limits()) |> expect.to_be_error()
+          Nil
+        }
+      }
+    },
+  )
+}
+
+pub fn issue36_chunk_rejects_invalid_totals_indices_and_encoding_test() -> Nil {
+  list.each(
+    [
+      #("\"totalBytes\":1", "\"totalBytes\":16777217"),
+      #("\"totalBytes\":1", "\"totalBytes\":0"),
+      #("\"totalChunks\":1", "\"totalChunks\":0"),
+      #("\"index\":0", "\"index\":-1"),
+      #("\"index\":0", "\"index\":1"),
+      #("\"chunkBytes\":1", "\"chunkBytes\":0"),
+      #("\"totalBytes\":1", "\"totalBytes\":1025"),
+      #("\"transferId\":\"4e65f2-1\"", "\"transferId\":\"\""),
+      #("\"data\":\"eA==\"", "\"data\":\"%%%=\""),
+    ],
+    fn(case_) {
+      let #(from, to) = case_
+      issue36_chunk_raw()
+      |> tamper(from, to)
+      |> crdt_wire.decode_envelope(limits())
+      |> expect.to_be_error()
+      Nil
+    },
+  )
 }
 
 pub fn channel_announcement_round_trips_test() -> Nil {

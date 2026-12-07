@@ -1254,6 +1254,7 @@ fn retryable_missing_channel(error: P2pError) -> Bool {
     | p2p.SequencerUnsupported
     | p2p.PeerConnectionFailed(_, _)
     | p2p.SnapshotTooLarge(_, _)
+    | p2p.DocumentTooLarge(_, _)
     | p2p.ReplicaCollision(_) -> False
   }
 }

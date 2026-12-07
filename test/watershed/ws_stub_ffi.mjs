@@ -8,6 +8,35 @@
 let sockets = [];
 let previous;
 
+import * as relay from "./ws_ffi.mjs";
+import { Ok as GleamOk, Error as GleamError } from "../gleam.mjs";
+
+export function relayBufferDiagnostics() {
+  install();
+  try {
+    const opened = relay.openRelay("ws://buffer.test", () => {}, () => {});
+    if (!(opened instanceof GleamOk)) return false;
+    const entry = opened[0];
+    if (typeof relay.relayBufferedBytes !== "function") return false;
+    if (!(relay.relayBufferedBytes(entry) instanceof GleamError)) return false;
+    openSocket(0);
+    for (const amount of [0, 12345, Number.MAX_SAFE_INTEGER]) {
+      sockets[0].bufferedAmount = amount;
+      const result = relay.relayBufferedBytes(entry);
+      if (!(result instanceof GleamOk) || result[0] !== amount) return false;
+    }
+    for (const amount of [undefined, NaN, Infinity, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      sockets[0].bufferedAmount = amount;
+      if (!(relay.relayBufferedBytes(entry) instanceof GleamError)) return false;
+    }
+    sockets[0].bufferedAmount = 0;
+    relay.close(entry);
+    return relay.relayBufferedBytes(entry) instanceof GleamError;
+  } finally {
+    restore();
+  }
+}
+
 export function install() {
   previous = globalThis.WebSocket;
   sockets = [];

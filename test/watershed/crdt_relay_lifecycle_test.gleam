@@ -30,6 +30,10 @@ import watershed/tree/checked_test as checked
 pub const compilation_target = "javascript"
 
 @target(javascript)
+import gleam/bit_array
+@target(javascript)
+import gleam/dict
+@target(javascript)
 import gleam/int
 @target(javascript)
 import gleam/json
@@ -53,6 +57,8 @@ import watershed/crdt_js.{
 }
 @target(javascript)
 import watershed/crdt_relay
+@target(javascript)
+import watershed/crdt_state_transfer
 @target(javascript)
 import watershed/crdt_wire
 @target(javascript)
@@ -464,8 +470,10 @@ fn publications(environment: Setup) -> Int {
   relay_fake.inbound(hub_of(environment))
   |> list.filter(fn(raw) {
     case crdt_relay.decode_client(raw) {
-      Ok(crdt_relay.Document(_, _, _, _, crdt_relay.StateMessage)) -> True
-      Ok(crdt_relay.Document(_, _, _, _, crdt_relay.HelloMessage))
+      Ok(crdt_relay.Control(crdt_relay.CheckpointProof(_))) -> True
+      Ok(crdt_relay.Document(_, _, _, _, crdt_relay.StateMessage))
+      | Ok(crdt_relay.Document(_, _, _, _, crdt_relay.StateChunkMessage))
+      | Ok(crdt_relay.Document(_, _, _, _, crdt_relay.HelloMessage))
       | Ok(crdt_relay.Document(_, _, _, _, crdt_relay.ChannelMessage))
       | Ok(crdt_relay.Document(_, _, _, _, crdt_relay.DeltaMessage))
       | Ok(crdt_relay.Document(_, _, _, _, crdt_relay.StateRequestMessage))
@@ -963,9 +971,11 @@ pub fn recovery_merges_both_sides_before_it_is_primary_test() -> Nil {
   crdt_js.effective_path(alpha.document) |> expect.to_equal(Sequenced)
   // Recovery, not a first attachment — and it says so.
   saw(alpha, "relayRecovering") |> expect.to_be_true()
-  // The relay ended up holding exactly what the replicas hold.
+  // Concurrent publications can retain a later proven candidate.
+  // The current-room digest remains empty while that tail exists.
   relay_fake.attested(hub_of(environment), room)
-  |> expect.to_equal(checked.value(crdt_js.digest(alpha.document)))
+  |> expect.to_equal("")
+  { relay_fake.log_size(hub_of(environment), room) > 1 } |> expect.to_be_true()
   checked.value(crdt_js.digest(alpha.document))
   |> expect.to_equal(checked.value(crdt_js.digest(beta.document)))
   value(alpha) |> expect.to_equal(7)
@@ -1196,7 +1206,7 @@ pub fn a_poisoned_log_entry_does_not_wedge_an_auto_document_test() -> Nil {
   // into it: the state, and the record this client never merged.
   relay_fake.log_size(hub, room) |> expect.to_equal(2)
   relay_fake.attested(hub, room)
-  |> expect.to_equal(checked.value(crdt_js.digest(alpha.document)))
+  |> expect.to_equal("")
   relay_fake.lines(hub, room)
   |> list.any(fn(line) { string.contains(line, "nonsense") })
   |> expect.to_be_true()
@@ -1291,7 +1301,7 @@ pub fn a_poisoned_entry_is_skipped_again_after_a_reconnect_test() -> Nil {
   crdt_js.relay_is_primary(alpha.document) |> expect.to_be_true()
   value(alpha) |> expect.to_equal(2)
   relay_fake.attested(hub, room)
-  |> expect.to_equal(checked.value(crdt_js.digest(alpha.document)))
+  |> expect.to_equal("")
   relay_fake.log_size(hub, room) |> expect.to_equal(2)
   relay_fake.lines(hub, room)
   |> list.any(fn(line) { string.contains(line, "nonsense") })
@@ -1327,8 +1337,9 @@ pub fn a_second_client_skips_the_same_entry_test() -> Nil {
   crdt_js.relay_is_primary(beta.document) |> expect.to_be_true()
   checked.value(crdt_js.digest(alpha.document))
   |> expect.to_equal(checked.value(crdt_js.digest(beta.document)))
-  // One checkpoint, and the entry neither of them could read.
-  relay_fake.log_size(hub, room) |> expect.to_equal(2)
+  // The frozen prefix retains the later candidate and the skipped entry.
+  relay_fake.log_size(hub, room) |> expect.to_equal(3)
+  relay_fake.attested(hub, room) |> expect.to_equal("")
   relay_fake.lines(hub, room)
   |> list.any(fn(line) { string.contains(line, "nonsense") })
   |> expect.to_be_true()
@@ -1569,6 +1580,116 @@ pub fn a_mesh_burst_publishes_once_per_client_and_does_not_echo_test() -> Nil {
   let dave = spawn_as(environment, "dave", SequencedOnly)
   converge(environment)
   value(dave) |> expect.to_equal(4)
+}
+
+@target(javascript)
+pub fn issue36_busy_checkpoint_preserves_the_owed_mesh_publication_test() -> Nil {
+  let environment = setup(Auto)
+  let alpha = spawn(environment, "alpha")
+  let carol = spawn_as(environment, "carol", P2pOnly)
+  converge(environment)
+  let hub = hub_of(environment)
+  let before = publications(environment)
+  let assert [connection] = relay_fake.open_sockets(hub)
+  let assert Ok(socket) =
+    dict.get(transport_js.get_cell(hub.cell).sockets, connection)
+  socket.on_message(crdt_relay.server_to_string(crdt_relay.CheckpointRequest))
+  clap(carol, 1)
+  p2p_fake.settle(environment.world)
+  value(alpha) |> expect.to_equal(1)
+  relay_fake.advance(environment.clock, environment.anti_entropy_milliseconds)
+  settle(environment)
+  publications(environment) |> expect.to_equal(before + 2)
+  relay_fake.attested(hub, room)
+  |> expect.to_equal(checked.value(crdt_js.digest(alpha.document)))
+  crdt_js.close(alpha.connection)
+  crdt_js.close(carol.connection)
+}
+
+@target(javascript)
+fn hold_prefix_resolution(hub: Hub, fuel: Int) -> #(Int, String) {
+  let assert True = fuel > 0
+  let state = transport_js.get_cell(hub.cell)
+  case state.queue {
+    [relay_fake.ToClient(connection, raw), ..rest] ->
+      case crdt_relay.decode_server(raw) {
+        Ok(crdt_relay.PrefixResult(status: crdt_relay.PrefixResolved, ..)) -> {
+          transport_js.set_cell(
+            hub.cell,
+            relay_fake.HubState(..state, queue: rest),
+          )
+          #(connection, raw)
+        }
+        _ -> {
+          let assert True = relay_fake.step_effect(hub)
+          hold_prefix_resolution(hub, fuel - 1)
+        }
+      }
+    _ -> {
+      let assert True = relay_fake.step_effect(hub)
+      hold_prefix_resolution(hub, fuel - 1)
+    }
+  }
+}
+
+@target(javascript)
+pub fn issue36_deferred_resolution_does_not_confirm_a_newer_publication_test() -> Nil {
+  let environment = setup(SequencedOnly)
+  let alpha = spawn(environment, "alpha")
+  let hub = hub_of(environment)
+  let #(connection, resolved) = hold_prefix_resolution(hub, 100)
+  let assert Ok(socket) =
+    dict.get(transport_js.get_cell(hub.cell).sockets, connection)
+  let beta =
+    checked.value(
+      crdt_core.new(crdt_core.config(
+        room,
+        tag,
+        "beta",
+        "beta-session",
+        p2p.kind_init(p2p.pn_counter_root()),
+      )),
+    )
+  let #(beta, _) =
+    checked.value(crdt_core.edit(
+      beta,
+      crdt_wire.root_address,
+      channel.PnCounterEdit(1),
+    ))
+  let payload =
+    checked.value(crdt_core.state_message(beta))
+    |> crdt_wire.encode_message
+    |> checked.value
+    |> json.to_string
+  let assert Ok([first, ..rest]) =
+    crdt_state_transfer.split(
+      payload <> string.repeat(" ", 300_000),
+      "deferred-state",
+      16_384,
+    )
+  let order = crdt_relay.next_order(transport_js.get_cell(hub.cell).relay, room)
+  let deliver = fn(chunk) {
+    let raw =
+      checked.value(
+        crdt_wire.envelope_to_string(crdt_wire.Envelope(
+          room,
+          "beta",
+          "beta-session",
+          crdt_wire.StateChunk(chunk),
+        )),
+      )
+    socket.on_message(crdt_relay.server_to_string(crdt_relay.Frame(order, raw)))
+  }
+  deliver(first)
+  socket.on_message(resolved)
+  list.each(rest, deliver)
+  value(alpha) |> expect.to_equal(1)
+  crdt_js.relay_is_primary(alpha.document) |> expect.to_be_false()
+  entries(alpha.readies) |> expect.to_equal([])
+  settle(environment)
+  crdt_js.relay_is_primary(alpha.document) |> expect.to_be_true()
+  entries(alpha.readies) |> expect.to_equal(["ok"])
+  crdt_js.close(alpha.connection)
 }
 
 @target(javascript)
@@ -2259,6 +2380,67 @@ pub fn mv_register_relay_replays_conflict_and_resolved_checkpoint_test() -> Nil 
   |> expect.to_equal(Ok(["resolved"]))
   checked.value(crdt_js.digest(restored)) |> expect.to_equal(digest)
   crdt_js.close(restored_connection)
+}
+
+@target(javascript)
+pub fn issue36_large_relay_checkpoint_upload_and_replay_are_bounded_test() -> Nil {
+  large_relay_transfer_case(string.repeat("x", 280_000))
+}
+
+@target(javascript)
+pub fn issue36_escaped_small_relay_state_preserves_separate_wrapper_limit_test() -> Nil {
+  large_relay_transfer_case(string.repeat("\"", 90_000))
+}
+
+@target(javascript)
+fn large_relay_transfer_case(large: String) -> Nil {
+  let environment = setup(Auto)
+  relay_fake.use_clock(hub_of(environment), environment.clock)
+  let #(source, source_connection) =
+    spawn_kind(environment, "source", P2pOnly, p2p.g_set_root())
+  settle(environment)
+  crdt_js.g_set_add(crdt_js.root(source), large) |> expect.to_equal(Ok(Nil))
+  let expected = checked.value(crdt_js.digest(source))
+  let #(publisher, publisher_connection) =
+    spawn_kind(environment, "publisher", Auto, p2p.g_set_root())
+  list.each(list.repeat(Nil, 250), fn(_) {
+    relay_fake.advance(environment.clock, 10)
+    settle(environment)
+  })
+  checked.value(crdt_js.digest(publisher)) |> expect.to_equal(expected)
+  let hub = hub_of(environment)
+  relay_fake.lines(hub, room)
+  |> list.any(fn(line) {
+    case crdt_relay.string_to_record(line) {
+      Ok(crdt_relay.CandidateRecord(..)) -> True
+      _ -> False
+    }
+  })
+  |> expect.to_be_true()
+  let isolated =
+    Setup(..environment, world: p2p_fake.new_world(), signals: new_signal_hub())
+  let #(receiver, receiver_connection) =
+    spawn_kind(isolated, "receiver", SequencedOnly, p2p.g_set_root())
+  list.each(list.repeat(Nil, 100), fn(_) {
+    relay_fake.advance(environment.clock, 10)
+    settle(isolated)
+  })
+  checked.value(crdt_js.digest(receiver)) |> expect.to_equal(expected)
+  crdt_js.readiness(receiver) |> expect.to_equal(Some(Ok(Nil)))
+  relay_fake.inbound(hub)
+  |> list.each(fn(raw) {
+    { bit_array.byte_size(bit_array.from_string(raw)) <= 262_144 }
+    |> expect.to_be_true()
+  })
+  relay_fake.outbound(hub)
+  |> list.each(fn(raw) {
+    { bit_array.byte_size(bit_array.from_string(raw)) <= 1_572_919 }
+    |> expect.to_be_true()
+  })
+  list.each(
+    [source_connection, publisher_connection, receiver_connection],
+    crdt_js.close,
+  )
 }
 
 @target(javascript)

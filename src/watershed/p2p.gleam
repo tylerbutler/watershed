@@ -29,6 +29,7 @@ pub type P2pError {
   PeerConnectionFailed(peer_id: String, detail: String)
   InvalidEnvelope(peer_id: String, detail: String)
   SnapshotTooLarge(bytes: Int, limit: Int)
+  DocumentTooLarge(bytes: Int, limit: Int)
   ReplicaCollision(replica_id: String)
 }
 

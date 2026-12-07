@@ -21,6 +21,8 @@
 //// effect.
 
 @target(javascript)
+import gleam/bit_array
+@target(javascript)
 import gleam/dict.{type Dict}
 @target(javascript)
 import gleam/int
@@ -36,8 +38,10 @@ import gleam/string
 @target(javascript)
 import watershed/crdt_relay
 @target(javascript)
+import watershed/crdt_relay_egress_js
+@target(javascript)
 import watershed/crdt_sequencer_js.{
-  type Driver, type Handlers, Connection, Driver,
+  type Driver, type Handlers, Driver, MeasuredConnection,
 }
 @target(javascript)
 import watershed/transport_js.{type Cell, type Scheduler, Scheduler}
@@ -233,6 +237,9 @@ pub type HubState {
     /// them: appends extend, compactions replace.
     storage: Dict(String, List(String)),
     opens: Int,
+    clock: Clock,
+    writer: Option(crdt_relay_egress_js.Writer),
+    queue_diagnostics: Option(Result(Int, String)),
   )
 }
 
@@ -258,8 +265,30 @@ pub fn new_hub() -> Hub {
       outbound: [],
       storage: dict.new(),
       opens: 0,
+      clock: new_clock(),
+      writer: None,
+      queue_diagnostics: None,
     )),
   )
+}
+
+@target(javascript)
+pub fn use_clock(hub: Hub, clock: Clock) -> Nil {
+  let state = get(hub)
+  case state.writer {
+    Some(writer) -> crdt_relay_egress_js.stop(writer)
+    None -> Nil
+  }
+
+  set(hub, HubState(..state, clock: clock, writer: None))
+}
+
+@target(javascript)
+pub fn set_queue_diagnostics(
+  hub: Hub,
+  diagnostics: Option(Result(Int, String)),
+) -> Nil {
+  set(hub, HubState(..get(hub), queue_diagnostics: diagnostics))
 }
 
 @target(javascript)
@@ -289,7 +318,7 @@ pub fn driver(hub: Hub) -> Driver {
           ),
         )
         enqueue(hub, OpenClient(connection))
-        Ok(Connection(
+        Ok(MeasuredConnection(
           send: fn(payload) {
             // A real socket answers whether the write reached it. This
             // one does the same: a client whose socket has gone, whose
@@ -311,6 +340,26 @@ pub fn driver(hub: Hub) -> Driver {
             }
           },
           close: fn() { drop(hub, connection, "closed by the client") },
+          queued_bytes: fn() {
+            case live(hub, connection) {
+              Error(_) -> Error("relay socket is not open")
+              Ok(_) ->
+                case get(hub).queue_diagnostics {
+                  Some(diagnostics) -> diagnostics
+                  None ->
+                    Ok(
+                      list.fold(get(hub).queue, 0, fn(total, effect) {
+                        case effect {
+                          ToRelay(owner, raw) if owner == connection ->
+                            total
+                            + bit_array.byte_size(bit_array.from_string(raw))
+                          _ -> total
+                        }
+                      }),
+                    )
+                }
+            }
+          },
         ))
       }
     }
@@ -325,18 +374,26 @@ pub fn settle(hub: Hub) -> Nil {
 }
 
 @target(javascript)
+pub fn step_effect(hub: Hub) -> Bool {
+  let state = get(hub)
+  case state.queue {
+    [] -> False
+    [effect, ..rest] -> {
+      set(hub, HubState(..state, queue: rest))
+      run(hub, effect)
+      True
+    }
+  }
+}
+
+@target(javascript)
 fn drain(hub: Hub, fuel: Int) -> Nil {
   case fuel <= 0 {
     True -> panic as "relay_fake: the hub did not settle"
     False -> {
-      let state = get(hub)
-      case state.queue {
-        [] -> Nil
-        [effect, ..rest] -> {
-          set(hub, HubState(..state, queue: rest))
-          run(hub, effect)
-          drain(hub, fuel - 1)
-        }
+      case step_effect(hub) {
+        False -> Nil
+        True -> drain(hub, fuel - 1)
       }
     }
   }
@@ -385,6 +442,10 @@ fn run(hub: Hub, effect: Effect) -> Nil {
         Error(Nil) -> Nil
         Ok(socket) -> {
           let state = get(hub)
+          case state.writer {
+            Some(writer) -> crdt_relay_egress_js.remove(writer, connection)
+            None -> Nil
+          }
           set(
             hub,
             HubState(..state, sockets: dict.delete(state.sockets, connection)),
@@ -419,17 +480,47 @@ fn perform(hub: Hub, actions: List(crdt_relay.Action)) -> Nil {
     }
     set(hub, HubState(..state, storage: dict.insert(state.storage, room, next)))
   })
-  list.each(crdt_relay.render_sockets(actions), fn(entry) {
-    let #(connection, payload, close_reason) = entry
-    case payload != "" {
-      True -> write(hub, connection, payload)
-      False -> Nil
+  let state = get(hub)
+  let writer = case state.writer {
+    Some(writer) -> writer
+    None -> {
+      let writer =
+        crdt_relay_egress_js.new(
+          fn(connection, payload) {
+            case live(hub, connection) {
+              Ok(_) -> {
+                write(hub, connection, payload)
+                True
+              }
+              Error(_) -> False
+            }
+          },
+          fn(connection) {
+            case live(hub, connection) {
+              Error(_) -> Error("closed relay socket")
+              Ok(_) ->
+                Ok(
+                  list.fold(get(hub).queue, 0, fn(total, effect) {
+                    case effect {
+                      ToClient(target, payload) if target == connection ->
+                        total
+                        + bit_array.byte_size(bit_array.from_string(payload))
+                      _ -> total
+                    }
+                  }),
+                )
+            }
+          },
+          fn(connection, reason) { drop(hub, connection, reason) },
+          scheduler(state.clock).now_milliseconds,
+          scheduler(state.clock).schedule,
+          4_194_304,
+        )
+      set(hub, HubState(..get(hub), writer: Some(writer)))
+      writer
     }
-    case close_reason != "" {
-      True -> drop(hub, connection, close_reason)
-      False -> Nil
-    }
-  })
+  }
+  crdt_relay_egress_js.enqueue(writer, crdt_relay.render_egress(actions))
 }
 
 @target(javascript)
@@ -494,7 +585,11 @@ fn set(hub: Hub, state: HubState) -> Nil {
 /// process going down is not a disk going away.
 pub fn stop(hub: Hub) -> Nil {
   let state = get(hub)
-  set(hub, HubState(..state, up: False))
+  case state.writer {
+    Some(writer) -> crdt_relay_egress_js.stop(writer)
+    None -> Nil
+  }
+  set(hub, HubState(..state, up: False, writer: None))
   dict.keys(state.sockets)
   |> list.sort(int.compare)
   |> list.each(fn(connection) { drop(hub, connection, "the relay went away") })
@@ -506,13 +601,24 @@ pub fn stop(hub: Hub) -> Nil {
 /// on start, and the only honest way to model a restart.
 pub fn restart(hub: Hub) -> Nil {
   let state = get(hub)
+  case state.writer {
+    Some(writer) -> crdt_relay_egress_js.stop(writer)
+    None -> Nil
+  }
   let relay =
     dict.fold(state.storage, crdt_relay.new_relay(), fn(relay, room, lines) {
       crdt_relay.replay(relay, room, lines)
     })
   set(
     hub,
-    HubState(..state, up: True, relay: relay, sockets: dict.new(), queue: []),
+    HubState(
+      ..state,
+      up: True,
+      relay: relay,
+      sockets: dict.new(),
+      queue: [],
+      writer: None,
+    ),
   )
 }
 

@@ -142,6 +142,17 @@ export function sendRelay(entry, payload) {
   return true;
 }
 
+export function relayBufferedBytes(entry) {
+  if (entry.closed || entry.socket.readyState !== 1) {
+    return new GleamError("the relay socket is not open");
+  }
+  const amount = entry.socket.bufferedAmount;
+  if (!Number.isSafeInteger(amount) || amount < 0) {
+    return new GleamError("the relay socket has no valid queued-byte diagnostics");
+  }
+  return new GleamOk(amount);
+}
+
 // ── shared ──────────────────────────────────────────────────────────────────
 
 export function close(entry) {
