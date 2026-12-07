@@ -786,6 +786,216 @@ pub fn a_failed_answer_stage_forgets_the_offer_it_could_not_apply_test() -> Nil 
 // ─────────────────────────────────────────────────────────────────────────────
 
 @target(javascript)
+@external(javascript, "./p2p_time_test_ffi.mjs", "withClock")
+fn with_clock(work: fn(fn(Int) -> Nil) -> Nil) -> Nil
+
+@target(javascript)
+pub fn synchronous_join_candidates_are_bounded_before_join_returns_test() -> Nil {
+  use _advance <- with_clock
+  let world = p2p_fake.new_world()
+  let #(events, callbacks) = recorder()
+  let assert Ok(transport) =
+    p2p_transport_js.start_with_rtc(
+      room: room,
+      peer_id: "peer-z",
+      signaling: p2p_fake.scripted_signaling(world, fn(deliver) {
+        list.each(upto(128), fn(index) {
+          deliver(Message("peer-a", Candidate(int.to_string(index))))
+        })
+        saw(events, "error PeerConnectionFailed") |> expect.to_equal(False)
+        deliver(Message("peer-a", Candidate("overflow")))
+        saw(events, "error PeerConnectionFailed") |> expect.to_equal(True)
+      }),
+      ice_servers: [],
+      callbacks: callbacks,
+      rtc: p2p_fake.rtc(world, "peer-z"),
+    )
+  p2p_transport_js.known_peers(transport) |> expect.to_equal([])
+  p2p_transport_js.close(transport)
+}
+
+@target(javascript)
+pub fn synchronous_join_preserves_candidate_introduction_and_retirement_order_test() -> Nil {
+  use _advance <- with_clock
+  let world = p2p_fake.new_world()
+  let #(_, callbacks) = recorder()
+  let assert Ok(transport) =
+    p2p_transport_js.start_with_rtc(
+      room: room,
+      peer_id: "peer-z",
+      signaling: p2p_fake.scripted_signaling(world, fn(deliver) {
+        deliver(Message("peer-a", Candidate("old")))
+        deliver(PeerLeft("peer-a"))
+        deliver(Message("peer-a", Candidate("retired")))
+        deliver(PeerJoined("peer-a"))
+        deliver(Message("peer-a", Candidate("fresh")))
+        deliver(Message("peer-a", Offer("sdp:offer")))
+      }),
+      ice_servers: [],
+      callbacks: callbacks,
+      rtc: p2p_fake.rtc(world, "peer-z"),
+    )
+  p2p_fake.settle(world)
+  p2p_fake.applied_candidates(world, "peer-z", "peer-a")
+  |> expect.to_equal(["fresh"])
+  p2p_transport_js.close(transport)
+}
+
+@target(javascript)
+pub fn early_candidates_wait_for_discovery_without_creating_a_peer_test() -> Nil {
+  use _advance <- with_clock
+  list.each([True, False], fn(by_offer) {
+    let world = p2p_fake.new_world()
+    let #(transport, _, deliver) = swap(start_scripted(world, "peer-z"))
+    deliver(Message("peer-a", Candidate("first")))
+    deliver(Message("peer-a", Candidate("second")))
+    deliver(Message("peer-a", Candidate("first")))
+    p2p_transport_js.known_peers(transport) |> expect.to_equal([])
+    p2p_fake.applied_candidates(world, "peer-z", "peer-a")
+    |> expect.to_equal([])
+    case by_offer {
+      True -> deliver(Message("peer-a", Offer("sdp:offer")))
+      False -> {
+        deliver(p2p_transport_js.Roster(["peer-a"]))
+        deliver(Message("peer-a", Offer("sdp:offer")))
+      }
+    }
+    p2p_fake.settle(world)
+    p2p_fake.applied_candidates(world, "peer-z", "peer-a")
+    |> expect.to_equal(["first", "second"])
+    p2p_transport_js.close(transport)
+  })
+}
+
+@target(javascript)
+pub fn early_candidates_expire_and_retire_without_resurrecting_peers_test() -> Nil {
+  use advance <- with_clock
+  let world = p2p_fake.new_world()
+  let #(transport, _, deliver) = swap(start_scripted(world, "peer-z"))
+  deliver(Message("expired", Candidate("old")))
+  deliver(Message("not-expired", Candidate("live")))
+  advance(9999)
+  deliver(Message("not-expired", Offer("sdp:offer")))
+  p2p_fake.settle(world)
+  p2p_fake.applied_candidates(world, "peer-z", "not-expired")
+  |> expect.to_equal(["live"])
+  advance(1)
+  deliver(Message("expired", Offer("sdp:offer")))
+  p2p_fake.settle(world)
+  p2p_fake.applied_candidates(world, "peer-z", "expired") |> expect.to_equal([])
+  deliver(Message("left", Candidate("old")))
+  deliver(PeerLeft("left"))
+  deliver(Message("left", Candidate("after-leave")))
+  deliver(PeerJoined("left"))
+  deliver(Message("left", Offer("sdp:offer")))
+  p2p_fake.settle(world)
+  p2p_fake.applied_candidates(world, "peer-z", "left") |> expect.to_equal([])
+  p2p_transport_js.close(transport)
+  deliver(Message("closed", Candidate("late")))
+  deliver(Message("closed", Offer("sdp:offer")))
+  p2p_transport_js.known_peers(transport) |> expect.to_equal([])
+}
+
+@target(javascript)
+pub fn early_candidate_count_bytes_and_room_capacity_are_bounded_test() -> Nil {
+  use _advance <- with_clock
+  list.each(["count", "bytes", "room"], fn(bound) {
+    let world = p2p_fake.new_world()
+    let #(transport, events, deliver) = swap(start_scripted(world, "peer-z"))
+    case bound {
+      "count" -> {
+        list.each(upto(128), fn(index) {
+          deliver(Message("peer-a", Candidate(int.to_string(index))))
+        })
+        saw(events, "error PeerConnectionFailed") |> expect.to_equal(False)
+        deliver(Message("peer-a", Candidate("overflow")))
+      }
+      "bytes" -> {
+        // UTF-8 payload plus the six-byte peer ID fits the exact byte budget.
+        deliver(Message("peer-a", Candidate(string.repeat("é", 131_069))))
+        saw(events, "error PeerConnectionFailed") |> expect.to_equal(False)
+        deliver(Message("peer-a", Candidate("!")))
+      }
+      _ ->
+        list.each(upto(8), fn(index) {
+          deliver(Message("early-" <> int.to_string(index), Candidate("ice")))
+        })
+    }
+    p2p_transport_js.known_peers(transport) |> expect.to_equal([])
+    saw(events, "error PeerConnectionFailed") |> expect.to_be_true()
+    case bound {
+      "room" -> {
+        deliver(Message("early-1", Offer("sdp:offer")))
+        p2p_fake.settle(world)
+        p2p_fake.applied_candidates(world, "peer-z", "early-1")
+        |> expect.to_equal(["ice"])
+      }
+      _ -> {
+        deliver(Message("peer-a", Offer("sdp:offer")))
+        p2p_fake.settle(world)
+        p2p_fake.applied_candidates(world, "peer-z", "peer-a")
+        |> expect.to_equal([])
+      }
+    }
+    p2p_transport_js.close(transport)
+  })
+}
+
+@target(javascript)
+pub fn failed_signaling_and_retirement_overflow_clear_early_queues_test() -> Nil {
+  use _advance <- with_clock
+  list.each([True, False], fn(signaling_failure) {
+    let world = p2p_fake.new_world()
+    let #(transport, events, deliver) = swap(start_scripted(world, "peer-z"))
+    deliver(Message("peer-a", Candidate("early")))
+    case signaling_failure {
+      True -> deliver(p2p_transport_js.Failed("timeout"))
+      False -> {
+        list.each(upto(128), fn(index) {
+          deliver(PeerLeft("retired-" <> int.to_string(index)))
+        })
+        saw(events, "retirement limit") |> expect.to_equal(False)
+        deliver(PeerLeft("overflow"))
+        saw(events, "retirement limit") |> expect.to_equal(True)
+      }
+    }
+    deliver(Message("peer-a", Candidate("ignored")))
+    deliver(PeerJoined("peer-a"))
+    deliver(Message("peer-a", Offer("sdp:offer")))
+    p2p_fake.settle(world)
+    p2p_fake.applied_candidates(world, "peer-z", "peer-a")
+    |> expect.to_equal([])
+    deliver(Message("peer-a", Candidate("known")))
+    p2p_fake.applied_candidates(world, "peer-z", "peer-a")
+    |> expect.to_equal(["known"])
+    p2p_transport_js.close(transport)
+  })
+}
+
+@target(javascript)
+pub fn issue48_review_throwing_retirement_observer_cannot_keep_a_peer_alive_test() -> Nil {
+  use _advance <- with_clock
+  let world = p2p_fake.new_world()
+  let #(transport, deliver) =
+    start_with_exploding_callbacks(world, "peer-z", fn(_, error) {
+      case error {
+        Some(_) -> panic as "retirement observer fault"
+        None -> Nil
+      }
+    })
+  deliver(PeerJoined("peer-a"))
+  p2p_fake.settle(world)
+  list.each(upto(128), fn(index) {
+    deliver(PeerLeft("retired-" <> int.to_string(index)))
+  })
+  exception.rescue(fn() { p2p_transport_js.close_peer(transport, "peer-a") })
+  |> expect.to_be_error()
+  p2p_transport_js.known_peers(transport) |> expect.to_equal([])
+  p2p_fake.called(world, "peer-z close peer-a") |> expect.to_equal(True)
+  p2p_transport_js.close(transport)
+}
+
+@target(javascript)
 pub fn remote_candidates_queue_until_a_remote_description_exists_test() -> Nil {
   let world = p2p_fake.new_world()
   let #(_, _, deliver) = swap(start_scripted(world, "peer-z"))

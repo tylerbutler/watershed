@@ -332,7 +332,19 @@ fn on_session(
       }
   }
 
+  let heartbeat = presence.config_heartbeat_milliseconds(driver.config)
+  let ttl = presence.config_ttl_milliseconds(driver.config)
   case resolved, presence_v1 {
+    presence.Ripple, _ | presence.Auto, _ if heartbeat <= 0 || ttl <= 0 -> {
+      transport_js.set_cell(cell, Driver(..driver, mode: Some(resolved)))
+      stop(Handle(cell))
+      driver.on_event(
+        presence.Failed(presence.Rejected(
+          "invalid_ripple_timing",
+          "ripple heartbeat and TTL must be positive",
+        )),
+      )
+    }
     presence.Server, False -> {
       // Forced server mode against a server without the lane. Report and stop
       // rather than degrade: the caller asked for connection-backed presence

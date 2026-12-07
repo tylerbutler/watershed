@@ -349,7 +349,13 @@ fn sluice_transport(actor: Subject(Message)) -> runtime_beam.Transport {
             )
             Ok(Nil)
           },
-          close: fn() { Nil },
+          close: fn() {
+            process.call(
+              actor,
+              waiting: call_timeout_milliseconds,
+              sending: fn(reply) { CloseConn(client_id, reply) },
+            )
+          },
           drop: fn() { Nil },
         )
       callbacks.on_ready(handle)
@@ -375,6 +381,7 @@ type Message {
   /// runtime from inside this actor would reverse the lock order that this
   /// driver depends on.
   DropConn(subject: Subject(runtime_beam.Msg), reply: Subject(Result(Nil, Nil)))
+  CloseConn(client_id: String, reply: Subject(Nil))
   /// Return the `on_close` function of a dropped runtime, so that the caller
   /// can call it. That call starts the rejoin. This message is separate from
   /// `DropConn`, so a test can sequence operations while the client is absent.
@@ -486,6 +493,18 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
           )
         }
       }
+
+    CloseConn(client_id, reply) -> {
+      process.send(reply, Nil)
+      actor.continue(
+        State(
+          ..state,
+          core: core.disconnect(state.core, client_id),
+          conns: list.filter(state.conns, fn(pair) { pair.0 != client_id }),
+          subjects: list.filter(state.subjects, fn(pair) { pair.1 != client_id }),
+        ),
+      )
+    }
 
     Bind(subject, reply) ->
       case state.last_registered {

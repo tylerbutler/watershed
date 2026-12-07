@@ -169,6 +169,21 @@ type TransferRange {
   TransferRange(source: AtomId, destination: AtomId, count: Int)
 }
 
+type AllocationStep {
+  AllocateValue(TreeValue)
+  FinishObject(id: Int, schema_id: String, keys: List(String))
+  FinishMap(id: Int, schema_id: String, keys: List(String))
+  FinishArray(id: Int, schema_id: String, count: Int)
+}
+
+type MaterializationStep {
+  ReadNode(Int)
+  ReadField(key: String, children: List(Int), is_map: Bool)
+  FinishObjectValue(schema_id: String, keys: List(String))
+  FinishMapValue(schema_id: String, keys: List(String))
+  FinishArrayValue(schema_id: String, count: Int)
+}
+
 pub fn new(
   view_id: StableId,
   schema: StoredSchema,
@@ -1969,46 +1984,109 @@ fn allocate(
   state: Forest,
   value: TreeValue,
 ) -> Result(#(Forest, Int), TreeError) {
-  case state.next_node_id >= max_safe_integer {
-    True -> Error(CorruptData("forest", "node identifiers are exhausted"))
-    False -> {
+  allocate_loop(state, [AllocateValue(value)], [])
+}
+
+fn allocate_loop(
+  state: Forest,
+  pending: List(AllocationStep),
+  built: List(Int),
+) -> Result(#(Forest, Int), TreeError) {
+  case pending {
+    [] -> {
+      let assert [id] = built
+      Ok(#(state, id))
+    }
+    [step, ..rest] ->
+      case allocate_step(state, step, rest, built) {
+        Error(error) -> Error(error)
+        Ok(#(state, pending, built)) -> allocate_loop(state, pending, built)
+      }
+  }
+}
+
+fn allocate_step(
+  state: Forest,
+  step: AllocationStep,
+  rest: List(AllocationStep),
+  built: List(Int),
+) -> Result(#(Forest, List(AllocationStep), List(Int)), TreeError) {
+  case step {
+    AllocateValue(value) -> {
+      use _ <- result.try(case state.next_node_id >= max_safe_integer {
+        True -> Error(CorruptData("forest", "node identifiers are exhausted"))
+        False -> Ok(Nil)
+      })
+      // Reserve identifiers before children, in the original preorder.
       let id = state.next_node_id
       let state = Forest(..state, next_node_id: id + 1)
-      use #(state, node) <- result.try(case value {
-        ObjectValue(schema_id, fields) -> {
-          use #(state, fields) <- result.try(
-            list.try_fold(fields, #(state, []), fn(acc, field) {
-              use #(state, child) <- result.try(allocate(acc.0, field.1))
-              Ok(#(state, [#(field.0, [child]), ..acc.1]))
-            }),
-          )
-          Ok(#(state, Object(schema_id, list.reverse(fields))))
-        }
-        MapValue(schema_id, entries) -> {
-          use #(state, entries) <- result.try(
-            list.try_fold(entries, #(state, []), fn(acc, entry) {
-              use #(state, child) <- result.try(allocate(acc.0, entry.1))
-              Ok(#(state, [#(entry.0, [child]), ..acc.1]))
-            }),
-          )
-          Ok(#(state, Map(schema_id, list.reverse(entries))))
+      case value {
+        ObjectValue(schema_id, fields) | MapValue(schema_id, fields) -> {
+          let keys = list.map(fields, fn(field) { field.0 })
+          let finish = case value {
+            ObjectValue(_, _) -> FinishObject(id, schema_id, keys)
+            _ -> FinishMap(id, schema_id, keys)
+          }
+          let pending =
+            fields
+            |> list.reverse
+            |> list.fold([finish, ..rest], fn(acc, field) {
+              [AllocateValue(field.1), ..acc]
+            })
+          Ok(#(state, pending, built))
         }
         ArrayValue(schema_id, elements) -> {
-          use #(state, elements) <- result.try(
-            list.try_fold(elements, #(state, []), fn(acc, element) {
-              use #(state, child) <- result.try(allocate(acc.0, element))
-              Ok(#(state, [child, ..acc.1]))
-            }),
-          )
-          Ok(#(state, Array(schema_id, list.reverse(elements))))
+          let pending =
+            elements
+            |> list.reverse
+            |> list.fold(
+              [FinishArray(id, schema_id, list.length(elements)), ..rest],
+              fn(acc, child) { [AllocateValue(child), ..acc] },
+            )
+          Ok(#(state, pending, built))
         }
-        types.StringValue(_)
-        | NumberValue(_)
-        | types.BooleanValue(_)
-        | types.HandleValue(_)
-        | types.NullValue -> Ok(#(state, Leaf(value)))
-      })
-      Ok(#(Forest(..state, nodes: dict.insert(state.nodes, id, node)), id))
+        _ ->
+          Ok(
+            #(
+              Forest(..state, nodes: dict.insert(state.nodes, id, Leaf(value))),
+              rest,
+              [id, ..built],
+            ),
+          )
+      }
+    }
+    FinishObject(id, schema_id, keys) | FinishMap(id, schema_id, keys) -> {
+      let #(children, built) = list.split(built, list.length(keys))
+      let fields =
+        list.zip(keys, list.reverse(children))
+        |> list.map(fn(field) { #(field.0, [field.1]) })
+      let node = case step {
+        FinishObject(_, _, _) -> Object(schema_id, fields)
+        _ -> Map(schema_id, fields)
+      }
+      Ok(
+        #(Forest(..state, nodes: dict.insert(state.nodes, id, node)), rest, [
+          id,
+          ..built
+        ]),
+      )
+    }
+    FinishArray(id, schema_id, count) -> {
+      let #(children, built) = list.split(built, count)
+      Ok(
+        #(
+          Forest(
+            ..state,
+            nodes: dict.insert(
+              state.nodes,
+              id,
+              Array(schema_id, list.reverse(children)),
+            ),
+          ),
+          rest,
+          [id, ..built],
+        ),
+      )
     }
   }
 }
@@ -2018,65 +2096,109 @@ fn materialize(
   id: Int,
   visited: Set(Int),
 ) -> Result(#(TreeValue, Set(Int)), TreeError) {
-  use _ <- result.try(case set.contains(visited, id) {
-    True -> Error(CorruptData("forest", "node has multiple owners or a cycle"))
-    False -> Ok(Nil)
-  })
-  use node <- result.try(get_node(state, id))
-  let visited = set.insert(visited, id)
-  case node {
-    Leaf(value) -> Ok(#(value, visited))
-    Object(schema_id, fields) -> {
-      use #(values, visited) <- result.try(
-        list.try_fold(fields, #([], visited), fn(acc, field) {
-          case field.1 {
-            [] -> Ok(acc)
-            [child] -> {
-              use #(value, visited) <- result.try(materialize(
-                state,
-                child,
-                acc.1,
-              ))
-              Ok(#([#(field.0, value), ..acc.0], visited))
-            }
-            _ ->
-              Error(CorruptData(field.0, "field contains more than one node"))
-          }
-        }),
-      )
-      Ok(#(ObjectValue(schema_id, list.reverse(values)), visited))
+  materialize_loop(state, [ReadNode(id)], [], visited)
+}
+
+fn materialize_loop(
+  state: Forest,
+  pending: List(MaterializationStep),
+  built: List(TreeValue),
+  visited: Set(Int),
+) -> Result(#(TreeValue, Set(Int)), TreeError) {
+  case pending {
+    [] -> {
+      let assert [value] = built
+      Ok(#(value, visited))
     }
-    Map(schema_id, entries) -> {
-      use #(values, visited) <- result.try(
-        list.try_fold(entries, #([], visited), fn(acc, entry) {
-          case entry.1 {
-            [child] -> {
-              use #(value, visited) <- result.try(materialize(
-                state,
-                child,
-                acc.1,
-              ))
-              Ok(#([#(entry.0, value), ..acc.0], visited))
-            }
-            [] -> Error(CorruptData(entry.0, "map entry is empty"))
-            _ ->
-              Error(CorruptData(entry.0, "field contains more than one node"))
+    [step, ..rest] ->
+      case materialize_step(state, step, rest, built, visited) {
+        Error(error) -> Error(error)
+        Ok(#(pending, built, visited)) ->
+          materialize_loop(state, pending, built, visited)
+      }
+  }
+}
+
+fn materialize_step(
+  state: Forest,
+  step: MaterializationStep,
+  rest: List(MaterializationStep),
+  built: List(TreeValue),
+  visited: Set(Int),
+) -> Result(#(List(MaterializationStep), List(TreeValue), Set(Int)), TreeError) {
+  case step {
+    ReadNode(id) -> {
+      use _ <- result.try(case set.contains(visited, id) {
+        True ->
+          Error(CorruptData("forest", "node has multiple owners or a cycle"))
+        False -> Ok(Nil)
+      })
+      use node <- result.try(get_node(state, id))
+      let visited = set.insert(visited, id)
+      case node {
+        Leaf(value) -> Ok(#(rest, [value, ..built], visited))
+        Object(schema_id, fields) | Map(schema_id, fields) -> {
+          let is_map = case node {
+            Map(_, _) -> True
+            _ -> False
           }
-        }),
-      )
-      let values =
-        values
-        |> list.sort(fn(left, right) { canonical_json.compare(left.0, right.0) })
-      Ok(#(MapValue(schema_id, values), visited))
+          let keys =
+            fields
+            |> list.filter(fn(field) { is_map || field.1 != [] })
+            |> list.map(fn(field) { field.0 })
+          let finish = case is_map {
+            True -> FinishMapValue(schema_id, keys)
+            False -> FinishObjectValue(schema_id, keys)
+          }
+          let pending =
+            fields
+            |> list.reverse
+            |> list.fold([finish, ..rest], fn(acc, field) {
+              [ReadField(field.0, field.1, is_map), ..acc]
+            })
+          Ok(#(pending, built, visited))
+        }
+        Array(schema_id, elements) -> {
+          let pending =
+            elements
+            |> list.reverse
+            |> list.fold(
+              [FinishArrayValue(schema_id, list.length(elements)), ..rest],
+              fn(acc, child) { [ReadNode(child), ..acc] },
+            )
+          Ok(#(pending, built, visited))
+        }
+      }
     }
-    Array(schema_id, elements) -> {
-      use #(values, visited) <- result.try(
-        list.try_fold(elements, #([], visited), fn(acc, child) {
-          use #(value, visited) <- result.try(materialize(state, child, acc.1))
-          Ok(#([value, ..acc.0], visited))
-        }),
-      )
-      Ok(#(ArrayValue(schema_id, list.reverse(values)), visited))
+    ReadField(key, children, is_map) ->
+      case children {
+        [] if !is_map -> Ok(#(rest, built, visited))
+        [] -> Error(CorruptData(key, "map entry is empty"))
+        [child] -> Ok(#([ReadNode(child), ..rest], built, visited))
+        _ -> Error(CorruptData(key, "field contains more than one node"))
+      }
+    FinishObjectValue(schema_id, keys) | FinishMapValue(schema_id, keys) -> {
+      let #(children, built) = list.split(built, list.length(keys))
+      let fields = list.zip(keys, list.reverse(children))
+      let value = case step {
+        FinishObjectValue(_, _) -> ObjectValue(schema_id, fields)
+        _ ->
+          MapValue(
+            schema_id,
+            list.sort(list.reverse(fields), fn(left, right) {
+              canonical_json.compare(left.0, right.0)
+            }),
+          )
+      }
+      Ok(#(rest, [value, ..built], visited))
+    }
+    FinishArrayValue(schema_id, count) -> {
+      let #(children, built) = list.split(built, count)
+      Ok(#(
+        rest,
+        [ArrayValue(schema_id, list.reverse(children)), ..built],
+        visited,
+      ))
     }
   }
 }

@@ -27,8 +27,8 @@ export async function run(makeFixture) {
     await settle();
     assert.equal(fixture.edit_rejected(), true);
     assert.equal(fixture.pending_before_close(), 0);
-    assert.equal(fixture.phase(), "connecting");
-    assert.equal(fixture.ready(), 0);
+    assert.equal(fixture.phase(), "failed: transport closed before initial readiness");
+    assert.equal(fixture.ready(), 1, "initial close must resolve readiness once");
   } finally {
     fixture.close();
     globalThis.fetch = previousFetch;

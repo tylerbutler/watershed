@@ -191,6 +191,15 @@ fn start_harness(
   document: CrdtDocument(GSetChannel),
   deferred: DeferredSave,
 ) -> Harness {
+  start_harness_with_observer(document, deferred, fn(_) { Nil })
+}
+
+@target(javascript)
+fn start_harness_with_observer(
+  document: CrdtDocument(GSetChannel),
+  deferred: DeferredSave,
+  observer: fn(persist_controller_js.Status) -> Nil,
+) -> Harness {
   let clock = relay_fake.new_clock()
   let pagehide = transport_js.new_cell(fn() { Nil })
   let statuses = transport_js.new_cell([])
@@ -202,6 +211,7 @@ fn start_harness(
           status_name(status),
           ..transport_js.get_cell(statuses)
         ])
+        observer(status)
       },
       relay_fake.scheduler(clock),
       fn(action) {
@@ -211,6 +221,49 @@ fn start_harness(
       save_driver(deferred),
     )
   Harness(controller:, clock:, pagehide:, statuses:)
+}
+
+@target(javascript)
+@external(javascript, "./callback_test_ffi.mjs", "withReporter")
+fn with_reporter(
+  fallback: Bool,
+  work: fn(fn() -> Int, fn() -> String) -> Nil,
+) -> Nil
+
+@target(javascript)
+pub fn throwing_status_observers_do_not_skip_saves_or_pagehide_followups_test() -> Nil {
+  use count, errors <- with_reporter(False)
+  list.each(["saving", "saved", "failed"], fn(throws_at) {
+    let document = new_document()
+    let assert Ok(Nil) = crdt_js.g_set_add(crdt_js.root(document), "first")
+    let deferred = deferred_save()
+    let harness =
+      start_harness_with_observer(document, deferred, fn(status) {
+        case status_name(status) == throws_at {
+          True -> panic as "persistence observer fault"
+          False -> Nil
+        }
+      })
+    relay_fake.advance(harness.clock, 500)
+    attempts(deferred) |> expect.to_equal([["first"]])
+    let assert Ok(Nil) = crdt_js.g_set_add(crdt_js.root(document), "second")
+    persist_controller_js.changed(harness.controller)
+    transport_js.get_cell(harness.pagehide)()
+    case throws_at {
+      "failed" -> {
+        let assert [pending, ..rest] = transport_js.get_cell(deferred.pending)
+        transport_js.set_cell(deferred.pending, rest)
+        pending.done(Error(persist_js.StorageFailure("test write refused")))
+      }
+      _ -> release_saved(deferred)
+    }
+    attempts(deferred) |> expect.to_equal([["first"], ["first", "second"]])
+    release_saved(deferred)
+    pending_count(deferred) |> expect.to_equal(0)
+    persist_controller_js.stop(harness.controller)
+  })
+  count() |> expect.to_equal(5)
+  errors() |> expect.to_not_equal("")
 }
 
 @target(javascript)

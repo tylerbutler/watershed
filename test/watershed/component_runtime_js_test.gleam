@@ -345,6 +345,11 @@ fn started_runtime_with_scheduler(
       },
     )
   sluice_js.advance(sluice, 0)
+  // Sync confirmation, winner resolution, and reconciliation use three turns.
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
+  // Deliver the startup notification before the fixture starts application work.
+  sluice_js.advance(sluice, 0)
   #(sluice, store, runtime, starts, stops, reports)
 }
 
@@ -674,6 +679,8 @@ pub fn a_late_start_is_stopped_after_its_instance_is_deleted_test() -> Nil {
       on_report: fn(_) { Nil },
     )
   sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
   let assert [#("delayed", component_runtime_js.Starting(_))] =
     component_runtime_js.lifecycle(runtime)
 
@@ -735,6 +742,9 @@ pub fn a_failed_identity_is_not_retried_by_unrelated_topology_changes_test() -> 
       on_change: fn() { Nil },
       on_report: fn(_) { Nil },
     )
+  sluice_js.advance(sluice, 0)
+  // Resolve the initial winner and reconcile before editing unrelated topology.
+  sluice_js.advance(sluice, 0)
   sluice_js.advance(sluice, 0)
 
   let assert Ok(_) =
@@ -822,6 +832,8 @@ pub fn cold_workspace_runtimes_reopen_the_same_winner_test() -> Nil {
   sluice_js.advance(sluice, 200)
   sluice_js.settle(sluice)
   sluice_js.advance(sluice, 0)
+  // Reconciliation from the winning workspace runs on the following turn.
+  sluice_js.advance(sluice, 0)
 
   let winner = component_runtime_js.layout(runtime_a)
   winner |> expect.to_equal(component_runtime_js.layout(runtime_b))
@@ -892,6 +904,12 @@ pub fn startup_opens_a_winner_replaced_before_subscription_test() -> Nil {
   let stops = transport_js.new_cell([])
   let runtime =
     runtime_for(sluice, document_b, stale_store, room_catalog, starts, stops)
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
+  // Reopening the replacement winner schedules another resolve and reconcile.
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
   sluice_js.advance(sluice, 0)
 
   component_runtime_js.layout(runtime) |> expect.to_equal(["activity"])
@@ -1227,6 +1245,10 @@ fn deferred_runtime_with_stop(
       on_change: fn() { Nil },
       on_report: fn(report) { record(reports, report) },
     )
+  sluice_js.advance(sluice, 0)
+  // Resolve, reconcile, then deliver the initial notification in separate turns.
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
   sluice_js.advance(sluice, 0)
   let assert Some(done) = transport_js.get_cell(deferred)
   let assert Some(output) = transport_js.get_cell(emitter)
@@ -1591,6 +1613,8 @@ pub fn throwing_context_or_start_terminates_and_releases_owned_values_test() -> 
           on_report: fn(report) { record(reports, report) },
         )
       sluice_js.advance(sluice, 0)
+      sluice_js.advance(sluice, 0)
+      sluice_js.advance(sluice, 0)
       operation_active(runtime) |> expect.to_equal(False)
       component_runtime_js.command(runtime, "broken", fn(running) {
         Ok(#(running, []))
@@ -1759,6 +1783,8 @@ pub fn completed_timers_are_not_cancelled_again_at_stop_test() -> Nil {
   sluice_js.advance(sluice, 0)
   let assert Ok(Notes(Some("complete"), _)) =
     component_runtime_js.running(runtime, "notes")
+  // The delivery schedules its notification for the next timer turn.
+  sluice_js.advance(sluice, 0)
   dict.size(transport_js.get_cell(probe.pending)) |> expect.to_equal(0)
   component_runtime_js.stop(runtime) |> expect.to_equal([])
   transport_js.get_cell(probe.cancelled) |> expect.to_equal([])
@@ -2219,6 +2245,9 @@ pub fn root_callback_retry_schedule_failure_inside_command_is_captured_test() ->
       on_report: fn(report) { record(reports, report) },
     )
   sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
   component_runtime_js.command(runtime, "tasks", fn(running) {
     transport_js.set_cell(probe.fail_schedule, True)
     watershed.delete(watershed.root(document), "workspace")
@@ -2284,6 +2313,9 @@ pub fn throwing_reopened_context_releases_root_and_workspace_subscriptions_test(
       on_change: fn() { record(changes, "changed") },
       on_report: fn(report) { record(reports, report) },
     )
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
   sluice_js.advance(sluice, 0)
   subscriber_count(document_runtime) |> expect.to_equal(baseline + 4)
   component_runtime_js.running(runtime, "tasks") |> expect.to_be_ok()
@@ -2433,6 +2465,9 @@ pub fn post_commit_fault_cleanup_receives_the_accepted_source_state_test() -> Ni
       on_change: fn() { Nil },
       on_report: fn(report) { record(reports, report) },
     )
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
+  sluice_js.advance(sluice, 0)
   sluice_js.advance(sluice, 0)
   transport_js.set_cell(probe.fail_schedule, True)
   component_runtime_js.command(runtime, "notes", fn(running) {

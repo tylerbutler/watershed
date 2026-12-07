@@ -1499,6 +1499,51 @@ fn catchup(outbound: wire.OutboundOperation, accepted: Bool) -> json.Json {
 }
 
 @target(javascript)
+pub fn issue48_review_restored_initial_readiness_fails_without_discarding_checkpoint_test() {
+  let #(checkpoint, _) = saved_move()
+  let reference = transport_js.new_cell(None)
+  let outcomes = transport_js.new_cell([])
+  let restored =
+    runtime.start_with_transport_and_checkpoint(
+      http_base_url: "https://unused.invalid",
+      connect_message: connect_message(),
+      transport: runtime.Transport(connect: fn(handlers) {
+        transport_js.set_cell(reference, Some(handlers))
+        runtime.TransportHandle(
+          push: fn(_, _) { Nil },
+          close: fn() { Nil },
+          drop: fn() { Nil },
+          hold: fn() { Nil },
+          resume: fn() { Nil },
+        )
+      }),
+      checkpoint: checkpoint,
+      on_ready: fn(outcome) {
+        transport_js.set_cell(outcomes, [
+          outcome,
+          ..transport_js.get_cell(outcomes)
+        ])
+      },
+    )
+    |> expect.to_be_ok()
+  let before =
+    runtime.pending_checkpoint(restored) |> expect.to_be_ok() |> json.to_string
+  let assert Some(callbacks) = transport_js.get_cell(reference)
+  callbacks.on_close()
+  callbacks.on_close()
+  callbacks.on_join()
+  let assert [Error(_)] = transport_js.get_cell(outcomes)
+  runtime.pending_checkpoint(restored)
+  |> expect.to_be_ok()
+  |> json.to_string
+  |> expect.to_equal(before)
+  runtime.tree_read(restored, "A/_C", ["right", "0", "label"])
+  |> expect.to_equal(Ok(Some(tree_types.StringValue("first"))))
+  runtime.diagnostics(restored).phase |> expect.to_equal("reconnecting")
+  runtime.close(restored)
+}
+
+@target(javascript)
 fn check_js_resume(accepted: Bool) {
   let #(checkpoint, outbound) = saved_move()
   let callbacks = transport_js.new_cell(None)

@@ -16,11 +16,13 @@ import watershed/rich_text_ot/operation_iterator.{
 import watershed/rich_text_ot/utf16
 
 pub opaque type Document {
-  Document(List(Operation))
+  // Operations are normalized and stored in reverse order for append.
+  Document(reversed: List(Operation))
 }
 
 pub opaque type Delta {
-  Delta(List(Operation))
+  // Keep trailing retains until an explicit normalization step.
+  Delta(reversed: List(Operation))
 }
 
 pub type Side {
@@ -57,9 +59,9 @@ pub fn document_insert_text(
 ) -> Result(Document, Error) {
   case validate_text(text) {
     Ok(_) ->
-      document_operations(
+      Ok(
         Document(push(
-          operations_document(document),
+          document.reversed,
           InsertText(text, attribute_map.without_nulls(attributes)),
         )),
       )
@@ -73,7 +75,7 @@ pub fn document_insert_embed(
   attributes: Attributes,
 ) -> Result(Document, Error) {
   use operation <- result.try(insert_embed(embed, attributes))
-  document_operations(Document(push(operations_document(document), operation)))
+  Ok(Document(push(document.reversed, operation)))
 }
 
 pub fn delta_insert_text(
@@ -85,7 +87,7 @@ pub fn delta_insert_text(
     Ok(_) ->
       Ok(
         Delta(push(
-          operations_delta(delta),
+          delta.reversed,
           InsertText(text, attribute_map.without_nulls(attributes)),
         )),
       )
@@ -99,12 +101,12 @@ pub fn delta_insert_embed(
   attributes: Attributes,
 ) -> Result(Delta, Error) {
   use operation <- result.try(insert_embed(embed, attributes))
-  Ok(Delta(push(operations_delta(delta), operation)))
+  Ok(Delta(push(delta.reversed, operation)))
 }
 
 pub fn delta_delete(delta: Delta, amount: Int) -> Result(Delta, Error) {
   case amount > 0 {
-    True -> Ok(Delta(push(operations_delta(delta), Delete(amount))))
+    True -> Ok(Delta(push(delta.reversed, Delete(amount))))
     False -> Error(Malformed("delete", "length must be a positive integer"))
   }
 }
@@ -115,14 +117,14 @@ pub fn delta_retain(
   attributes: Attributes,
 ) -> Result(Delta, Error) {
   case amount > 0 {
-    True -> Ok(Delta(push(operations_delta(delta), Retain(amount, attributes))))
+    True -> Ok(Delta(push(delta.reversed, Retain(amount, attributes))))
     False -> Error(Malformed("retain", "length must be a positive integer"))
   }
 }
 
 /// Build a normalized insert-only document from operations.
 pub fn document_operations(document: Document) -> Result(Document, Error) {
-  let Document(operations) = document
+  let operations = operations_document(document)
   case
     list.try_fold(operations, [], fn(acc, operation) {
       case operation {
@@ -154,7 +156,7 @@ pub fn document_operations(document: Document) -> Result(Document, Error) {
 /// Build a normalized operation delta. Use this function also to normalize
 /// operations that you assemble with the public operation constructors.
 pub fn delta_operations(delta: Delta) -> Result(Delta, Error) {
-  let Delta(operations) = delta
+  let operations = operations_delta(delta)
   normalize_operations(operations) |> result.map(Delta)
 }
 
@@ -221,7 +223,7 @@ pub fn change_length(delta: Delta) -> Int {
 }
 
 pub fn normalize(delta: Delta) -> Delta {
-  let Delta(operations) = delta
+  let operations = operations_delta(delta)
   case normalize_operations(operations) {
     Ok(normalized) -> Delta(normalized)
     Error(_) -> delta
@@ -243,7 +245,7 @@ pub fn apply(document: Document, delta: Delta) -> Result(Document, Error) {
     operations_document(document),
     operations_delta(delta),
   ))
-  let snapshot = Delta(operations_document(document))
+  let snapshot = Delta(document.reversed)
   use Delta(result_operations) <- result.try(compose(snapshot, delta))
   document_operations(Document(result_operations))
   |> result.map_error(fn(error) {
@@ -805,17 +807,17 @@ fn take_document(
   pieces: List(Operation),
 ) -> Result(#(List(Operation), Iterator), Error) {
   case amount == 0 {
-    True -> Ok(#(pieces, iterator))
+    True -> Ok(#(list.reverse(pieces), iterator))
     False ->
       case operation_iterator.peek_length(iterator) {
         // Quill's Delta#slice returns the available document suffix rather
         // than throwing. Invert therefore preserves that harmless behavior
         // for non-contextual deltas; apply remains checked separately.
-        Error(Nil) -> Ok(#(pieces, iterator))
+        Error(Nil) -> Ok(#(list.reverse(pieces), iterator))
         Ok(available) -> {
           let take = int.min(amount, available)
           use #(piece, next) <- result.try(take_checked(iterator, take))
-          take_document(next, amount - take, list.append(pieces, [piece]))
+          take_document(next, amount - take, [piece, ..pieces])
         }
       }
   }
@@ -937,35 +939,39 @@ fn push_nonempty(
   operations: List(Operation),
   operation: Operation,
 ) -> List(Operation) {
-  case list.reverse(operations) {
+  case operations {
     [] -> [operation]
     [last, ..before_reversed] ->
       case last, operation {
-        Delete(a), Delete(b) -> list.reverse([Delete(a + b), ..before_reversed])
-        Delete(_), InsertText(_, _) ->
-          push(list.reverse(before_reversed), operation) |> list.append([last])
-        Delete(_), InsertEmbed(_, _) ->
-          push(list.reverse(before_reversed), operation) |> list.append([last])
+        Delete(a), Delete(b) -> [Delete(a + b), ..before_reversed]
+        Delete(_), InsertText(_, _) -> [
+          last,
+          ..push(before_reversed, operation)
+        ]
+        Delete(_), InsertEmbed(_, _) -> [
+          last,
+          ..push(before_reversed, operation)
+        ]
         InsertText(a, attributes_a), InsertText(b, attributes_b)
           if attributes_a == attributes_b
-        -> list.reverse([InsertText(a <> b, attributes_a), ..before_reversed])
+        -> [InsertText(a <> b, attributes_a), ..before_reversed]
         Retain(a, attributes_a), Retain(b, attributes_b)
           if attributes_a == attributes_b
-        -> list.reverse([Retain(a + b, attributes_a), ..before_reversed])
+        -> [Retain(a + b, attributes_a), ..before_reversed]
         Delete(_), _
         | InsertText(_, _), _
         | InsertEmbed(_, _), _
         | Retain(_, _), _
-        -> list.append(operations, [operation])
+        -> [operation, ..operations]
       }
   }
 }
 
 fn chop(operations: List(Operation)) -> List(Operation) {
-  case list.reverse(operations) {
+  case operations {
     [Retain(_, attributes), ..rest] ->
       case attribute_map.is_empty(attributes) {
-        True -> list.reverse(rest)
+        True -> rest
         False -> operations
       }
     _ -> operations
@@ -974,12 +980,12 @@ fn chop(operations: List(Operation)) -> List(Operation) {
 
 fn operations_document(document: Document) -> List(Operation) {
   let Document(operations) = document
-  operations
+  list.reverse(operations)
 }
 
 fn operations_delta(delta: Delta) -> List(Operation) {
   let Delta(operations) = delta
-  operations
+  list.reverse(operations)
 }
 
 fn validate_text(text: String) -> Result(Nil, Error) {
