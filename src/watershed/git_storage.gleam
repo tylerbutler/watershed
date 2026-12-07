@@ -36,6 +36,8 @@ import gleam/uri
 
 import spillway/types.{type SequencedDocumentMessage}
 
+@target(erlang)
+import watershed/beam_work
 import watershed/wire.{type SequencedEnvelope}
 import watershed/wire/fluid_document
 import watershed/wire/fluid_summary
@@ -212,9 +214,37 @@ pub fn stage_hierarchy(
   token token: String,
   tree tree: fluid_summary.SummaryEntry,
 ) -> Result(String, StorageError) {
+  stage_hierarchy_using(base_url, tenant, token, tree, fn(request) {
+    send(request, sha_decoder())
+  })
+}
+
+@target(erlang)
+/// Stage a frozen hierarchy in an owned worker. Cancel closes its HTTP socket.
+@internal
+pub fn stage_hierarchy_owned(
+  base_url base_url: String,
+  tenant tenant: String,
+  token token: String,
+  tree tree: fluid_summary.SummaryEntry,
+) -> Result(String, StorageError) {
+  stage_hierarchy_using(base_url, tenant, token, tree, fn(request) {
+    use response <- result.try(send_initial_request(request))
+    decode_response(request, response, sha_decoder())
+  })
+}
+
+@target(erlang)
+fn stage_hierarchy_using(
+  base_url: String,
+  tenant: String,
+  token: String,
+  tree: fluid_summary.SummaryEntry,
+  send_sha: fn(Request(String)) -> Result(String, StorageError),
+) -> Result(String, StorageError) {
   use Nil <- result.try(validate_hierarchy(tree))
   let assert fluid_summary.SummaryTree(entries) = tree
-  stage_hierarchy_tree(base_url, tenant, token, entries)
+  stage_hierarchy_tree(base_url, tenant, token, entries, send_sha)
 }
 
 @target(erlang)
@@ -463,6 +493,10 @@ fn send_initial_request(
     )
     |> result.replace_error(failed),
   )
+  use <- beam_work.with_cleanup(fn() {
+    let _ = connection.close(connection)
+    Nil
+  })
   let sent = {
     use _ <- result.try(connection.await_up(
       connection,
@@ -888,17 +922,18 @@ fn stage_hierarchy_tree(
   tenant: String,
   token: String,
   entries: List(#(String, fluid_summary.SummaryEntry)),
+  send_sha: fn(Request(String)) -> Result(String, StorageError),
 ) -> Result(String, StorageError) {
   use staged <- result.try(
     list.try_map(entries, fn(entry) {
       case entry.1 {
         fluid_summary.SummaryBlob(bytes) -> {
-          use sha <- result.try(post_json(
+          use request <- result.try(build_post(
             blobs_url(base_url, tenant),
             token,
             hierarchy_blob_body(bytes),
-            sha_decoder(),
           ))
+          use sha <- result.try(send_sha(request))
           Ok(HierarchyTreeEntry(entry.0, sha, HierarchyBlob))
         }
         fluid_summary.SummaryTree(children) -> {
@@ -907,6 +942,7 @@ fn stage_hierarchy_tree(
             tenant,
             token,
             children,
+            send_sha,
           ))
           Ok(HierarchyTreeEntry(entry.0, sha, HierarchyTree))
         }
@@ -920,12 +956,12 @@ fn stage_hierarchy_tree(
       }
     }),
   )
-  post_json(
+  use request <- result.try(build_post(
     trees_url(base_url, tenant),
     token,
     hierarchy_tree_body(staged),
-    sha_decoder(),
-  )
+  ))
+  send_sha(request)
 }
 
 @target(javascript)

@@ -4416,8 +4416,10 @@ fn deferred_gap_request_failure(
   finish(actor, "A/_C")
   |> expect.to_equal(Error("gap request refused"))
   let observation = runtime_beam.connection_observation(actor)
-  observation.phase |> expect.to_equal("failed")
+  observation.phase |> expect.to_equal("suspended")
   observation.error |> expect.to_equal(Some("gap request refused"))
+  runtime_beam.tree_read(actor, "A/_C", ["title"])
+  |> expect.to_equal(Ok(Some(tree_types.StringValue(""))))
   process.send(actor, runtime_beam.Shutdown)
 }
 

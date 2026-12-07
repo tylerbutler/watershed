@@ -21,28 +21,22 @@
 ////   and it delays the push of that edit to the same resubmit.
 ////   A pending tree edit keeps its core and compressor. The actor waits for
 ////   the old session to leave before it resubmits unaccepted tree edits.
-//// - **Nacks.** A fatal nack, which reports a bad scope, a bad size, or a hard
-////   limit, crashes the actor. Every other nack causes a reconnect and a
-////   reconcile.
+//// - **Nacks.** A fatal nack suspends sends and retains the accepted core.
+////   Every other nack causes a reconnect and a reconcile.
 //// - **Heartbeat.** A periodic `noop` frame advances the MSN of the server
 ////   while the client is idle.
 ////
-//// ## Why this module panics
-////
-//// A library must not panic. This module is the one exception in the package,
-//// because it is an OTP actor. The panics are all inside the message loop, and
-//// they all report a fault that the actor cannot repair: a non-tree channel
-//// push that the transport refused, a summary or a history fetch that failed, a
-//// bootstrap that the core refused, a fatal nack, and a server frame that does
-//// not decode. Each one crashes the actor, which is the OTP way to report such
-//// a fault. Place the runtime under a supervisor to restart it. The
-//// synchronous API of the package returns a `Result` instead, so a caller
-//// never meets a panic on a normal path.
+//// Server, transport, and decode failures report an explicit connection state.
+//// A suspended runtime retains its core for reads and checkpoint export.
+//// Summary HTTP and ordinary callbacks run in owned processes. Actor exit
+//// cancels their work and closes the default receiver and its socket.
 
 @target(erlang)
 import gleam/dict.{type Dict}
 @target(erlang)
 import gleam/dynamic.{type Dynamic}
+@target(erlang)
+import gleam/dynamic/decode.{type Decoder}
 @target(erlang)
 import gleam/erlang/process.{type Subject}
 @target(erlang)
@@ -63,9 +57,19 @@ import gleam/string
 @target(erlang)
 import aquamarine
 @target(erlang)
-import aquamarine/channel.{type Channel}
+import aquamarine/channel.{type Channel} as aquamarine_channel
 @target(erlang)
 import aquamarine/phoenix
+@target(erlang)
+import aquamarine/transport as aquamarine_tx
+@target(erlang)
+import gluegun/connection as gun_connection
+@target(erlang)
+import gluegun/message as gun_message
+@target(erlang)
+import gluegun/websocket
+@target(erlang)
+import watershed/beam_work
 
 @target(erlang)
 import spillway/message.{type ConnectMessage}
@@ -397,6 +401,19 @@ pub type Msg {
   /// a peer that arrives in the window makes this message do nothing.
   MaybeSummarize
   SummaryTimedOut(attempt_id: Int)
+  SummaryStored(
+    generation: Int,
+    attempt_id: Int,
+    outcome: Result(String, String),
+  )
+  OrdinaryDeliveryFinished(generation: Int, event_id: Int)
+  OrdinaryScopeActive(
+    generation: Int,
+    address: String,
+    selector: tree_types.CheckoutSelector,
+    subscription: Option(Int),
+    reply: Subject(Bool),
+  )
   /// Install the automatic summarization policy, or clear it. A value of
   /// `None` turns the policy off.
   SetAutoSummary(policy: Option(summary_policy.Policy))
@@ -1226,6 +1243,48 @@ type PendingSummary {
 }
 
 @target(erlang)
+type SummaryUpload {
+  SummaryUpload(
+    work: beam_work.Work,
+    generation: Int,
+    attempt_id: Int,
+    reference_sequence_number: Int,
+    reply: Option(Subject(Result(String, String))),
+  )
+}
+
+@target(erlang)
+type OrdinaryDelivery {
+  OrdinaryDelivery(
+    work: beam_work.Work,
+    event_id: Int,
+    change: Option(
+      #(String, tree_types.CheckoutSelector, tree_kernel.TreeEvent),
+    ),
+    after_event: List(FrozenEvent),
+  )
+}
+
+@target(erlang)
+type FrozenEvent =
+  #(
+    runtime_core.ScopedTreeEvent,
+    List(
+      #(
+        String,
+        tree_types.CheckoutSelector,
+        fn(ChannelEvent) -> Nil,
+        Option(Int),
+      ),
+    ),
+  )
+
+@target(erlang)
+type OrdinaryEvents {
+  OrdinaryEvents(front: List(List(FrozenEvent)), back: List(List(FrozenEvent)))
+}
+
+@target(erlang)
 type ActiveTreeTransaction {
   ActiveTreeTransaction(
     address: String,
@@ -1278,6 +1337,7 @@ type State {
     connect_message: ConnectMessage,
     seed: Option(runtime_core.BootstrapSeed),
     transport: Transport,
+    transport_work: Option(beam_work.Work),
     generation: Int,
     reconnect_failures: Int,
     reconnect_error: Option(String),
@@ -1299,6 +1359,9 @@ type State {
     ),
     tree_revertible_disposals: List(TreeRevertibleDisposal),
     active_tree_commit_delivery: Option(ActiveTreeCommitDelivery),
+    ordinary_delivery: Option(OrdinaryDelivery),
+    ordinary_events: OrdinaryEvents,
+    next_ordinary_event_id: Int,
     closing: Bool,
     next_tree_commit_subscription_id: Int,
     next_tree_commit_event_id: Int,
@@ -1336,6 +1399,7 @@ type State {
     /// operation.
     summary_armed: Bool,
     pending_summary: Option(PendingSummary),
+    summary_upload: Option(SummaryUpload),
     next_summary_attempt_id: Int,
     active_tree_transaction: Option(ActiveTreeTransaction),
     pending_reconnect: Option(wire.ConnectionEnvelope),
@@ -1560,6 +1624,7 @@ fn start_with_optional_seed(
         connect_message: connect_message,
         seed: seed,
         transport: transport,
+        transport_work: None,
         generation: 0,
         reconnect_failures: 0,
         reconnect_error: None,
@@ -1574,6 +1639,9 @@ fn start_with_optional_seed(
         tree_commit_settlements: dict.new(),
         tree_revertible_disposals: [],
         active_tree_commit_delivery: None,
+        ordinary_delivery: None,
+        ordinary_events: OrdinaryEvents([], []),
+        next_ordinary_event_id: 0,
         closing: False,
         next_tree_commit_subscription_id: 0,
         next_tree_commit_event_id: 0,
@@ -1597,6 +1665,7 @@ fn start_with_optional_seed(
         },
         summary_armed: False,
         pending_summary: None,
+        summary_upload: None,
         next_summary_attempt_id: 1,
         active_tree_transaction: None,
         pending_reconnect: None,
@@ -1606,7 +1675,8 @@ fn start_with_optional_seed(
         self: self,
       )
     let _ = process.send_after(self, heartbeat_interval_milliseconds, Heartbeat)
-    connect_transport(transport, self, 0)
+    let work = connect_transport(transport, self, 0)
+    let state = State(..state, transport_work: Some(work))
     let selector =
       process.new_selector()
       |> process.select(self)
@@ -2978,23 +3048,25 @@ fn connect_transport(
   transport: Transport,
   runtime: Subject(Msg),
   generation: Int,
-) -> Nil {
-  transport.connect(
-    TransportCallbacks(
-      on_ready: fn(handle) {
-        process.send(runtime, ChannelReady(generation, handle))
-      },
-      on_event: fn(event, payload) {
-        process.send(runtime, Inbound(generation, event, payload))
-      },
-      on_fail: fn(reason) {
-        process.send(runtime, ChannelFailed(generation, reason))
-      },
-      on_close: fn(reason) {
-        process.send(runtime, ChannelClosed(generation, reason))
-      },
-    ),
-  )
+) -> beam_work.Work {
+  beam_work.start(process.self(), fn() {
+    transport.connect(
+      TransportCallbacks(
+        on_ready: fn(handle) {
+          process.send(runtime, ChannelReady(generation, handle))
+        },
+        on_event: fn(event, payload) {
+          process.send(runtime, Inbound(generation, event, payload))
+        },
+        on_fail: fn(reason) {
+          process.send(runtime, ChannelFailed(generation, reason))
+        },
+        on_close: fn(reason) {
+          process.send(runtime, ChannelClosed(generation, reason))
+        },
+      ),
+    )
+  })
 }
 
 @target(erlang)
@@ -3010,26 +3082,82 @@ fn aquamarine_transport(
   join_payload: Json,
 ) -> Transport {
   Transport(connect: fn(callbacks: TransportCallbacks) -> Nil {
-    let _ =
-      process.spawn_unlinked(fn() {
-        case
-          aquamarine.connect(
-            host: host,
-            port: port,
-            path: path,
-            topic: topic,
-            payload: join_payload,
-            codec: phoenix.codec(),
-          )
-        {
+    case
+      gun_connection.open(
+        gun_connection.options()
+          |> gun_connection.with_protocols([gun_connection.Http1]),
+        host,
+        port,
+      )
+    {
+      Error(error) -> callbacks.on_fail(string.inspect(error))
+      Ok(connection) -> {
+        use <- beam_work.with_cleanup(fn() {
+          let _ = gun_connection.close(connection)
+          Nil
+        })
+        let joined = {
+          let timeout = gun_connection.Milliseconds(5000)
+          use protocol <- result.try(gun_connection.await_up(
+            connection,
+            timeout,
+          ))
+          use stream <- result.try(websocket.upgrade_with_protocol_and_options(
+            connection,
+            protocol,
+            path,
+            [],
+            websocket.upgrade_options()
+              |> websocket.with_closing_timeout(gun_connection.Milliseconds(1)),
+          ))
+          use _ <- result.try(websocket.await_upgrade(
+            connection,
+            stream,
+            timeout,
+          ))
+          let socket = websocket.socket(connection, stream, timeout)
+          let transport =
+            aquamarine_tx.Transport(
+              send_text: fn(text) {
+                websocket.send_text(socket, text)
+                |> result.map_error(aquamarine_tx.from_gluegun)
+              },
+              receive: fn() {
+                case websocket.receive_app_frame(socket) {
+                  Ok(gun_message.Text(text)) -> Ok(aquamarine_tx.Text(text))
+                  Ok(gun_message.Binary(bytes)) ->
+                    Ok(aquamarine_tx.Binary(bytes))
+                  Ok(_) -> Ok(aquamarine_tx.Closed)
+                  Error(error) -> Error(aquamarine_tx.from_gluegun(error))
+                }
+              },
+              close: fn() {
+                gun_connection.close(connection)
+                |> result.map_error(aquamarine_tx.from_gluegun)
+              },
+            )
+          Ok(aquamarine_channel.connect_with(
+            fn() { Ok(transport) },
+            topic,
+            join_payload,
+            phoenix.codec(),
+            30_000,
+          ))
+        }
+        case joined {
           Error(error) -> callbacks.on_fail(string.inspect(error))
-          Ok(channel) -> {
+          Ok(Error(error)) -> callbacks.on_fail(string.inspect(error))
+          Ok(Ok(channel)) -> {
+            use <- beam_work.with_cleanup(fn() {
+              let _ = aquamarine.close(channel)
+              Nil
+            })
             callbacks.on_ready(aquamarine_handle(channel))
             aquamarine_receive_loop(channel, callbacks)
           }
         }
-      })
-    Nil
+      }
+    }
   })
 }
 
@@ -3083,9 +3211,38 @@ fn aquamarine_push(
 
 @target(erlang)
 fn handle(state: State, msg: Msg) -> actor.Next(State, Msg) {
-  case state.closing {
-    True -> handle_closing(state, msg)
-    False -> handle_open(state, msg)
+  case msg {
+    OrdinaryScopeActive(generation, address, selector, subscription, reply) -> {
+      let live =
+        !state.closing
+        && generation == state.generation
+        && case subscription {
+          None -> True
+          Some(id) ->
+            list.any(state.subscribers, fn(subscriber) {
+              subscriber.0 == address
+              && subscriber.1 == selector
+              && subscriber.3 == Some(id)
+            })
+        }
+        && case selector {
+          tree_types.DocumentCheckout -> True
+          _ ->
+            case phase_core(state.phase) {
+              Some(core) ->
+                runtime_core.tree_branch_status(core, address, selector)
+                != runtime_core.BranchDisposed
+              None -> False
+            }
+        }
+      process.send(reply, live)
+      actor.continue(state)
+    }
+    _ ->
+      case state.closing {
+        True -> handle_closing(state, msg)
+        False -> handle_open(state, msg)
+      }
   }
 }
 
@@ -3442,7 +3599,15 @@ fn handle_open(state: State, msg: Msg) -> actor.Next(State, Msg) {
   case state.active_tree_commit_delivery {
     Some(active) ->
       case msg {
-        Shutdown ->
+        Shutdown -> {
+          let state =
+            abort_pending_summary(state)
+            |> retire_transport_work
+            |> retire_ordinary_delivery
+          case state.channel {
+            Some(channel) -> channel.close()
+            None -> Nil
+          }
           actor.continue(
             State(
               ..state,
@@ -3450,8 +3615,11 @@ fn handle_open(state: State, msg: Msg) -> actor.Next(State, Msg) {
               tree_commit_subscribers: [],
               tree_commit_settlements: dict.new(),
               closing: True,
+              channel: None,
+              generation: state.generation + 1,
             ),
           )
+        }
         RetainTreeRevertible(_, _, _, _, _, _)
         | RegisterTreeRevertibleDisposal(_, _, _)
         | RegisterTreeSettlement(_, _, _, _, _, _)
@@ -3561,6 +3729,7 @@ fn handle_open(state: State, msg: Msg) -> actor.Next(State, Msg) {
 @target(erlang)
 fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
   case msg {
+    OrdinaryScopeActive(_, _, _, _, _) -> handle(state, msg)
     Heartbeat -> {
       let _ =
         process.send_after(
@@ -3598,12 +3767,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
           case runtime_core.reconnect_barrier_active(core) {
             True -> {
               let reason = "Reconnect timed out before the old session closed."
-              let state =
-                State(..state, phase: SuspendedPendingTree(core, reason))
-                |> abort_outcome_waiters
-                |> abort_pending_summary
-              let state = finish_recovery_waiters(state, Error(reason))
-              actor.continue(state)
+              actor.continue(suspend_or_fail(state, reason))
             }
             False -> actor.continue(state)
           }
@@ -3611,10 +3775,19 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
       }
 
     RetryReconnect(generation) -> {
-      case state.generation == generation, state.phase {
-        True, Reconnecting(_) ->
-          connect_transport(state.transport, state.self, generation)
-        _, _ -> Nil
+      let state = case state.generation == generation, state.phase {
+        True, Reconnecting(_) -> {
+          let state = retire_transport_work(state)
+          State(
+            ..state,
+            transport_work: Some(connect_transport(
+              state.transport,
+              state.self,
+              generation,
+            )),
+          )
+        }
+        _, _ -> state
       }
       actor.continue(state)
     }
@@ -3646,16 +3819,15 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         state.auto_summary,
         state.pending_summary
       {
-        Ready(core, None), Some(channel), Some(policy), None ->
+        Ready(core, None), Some(_), Some(policy), None ->
           case
             runtime_core.has_tree(core)
             || !runtime_core.wants_summary(core, policy)
           {
             True -> actor.continue(state)
             False ->
-              case do_summarize(state, core, channel, None) {
-                Ok(#(core, pending)) ->
-                  actor.continue(track_pending_summary(state, core, pending))
+              case do_summarize(state, core, None) {
+                Ok(state) -> actor.continue(state)
                 Error(#(core, _reason)) ->
                   actor.continue(State(..state, phase: Ready(core, None)))
               }
@@ -3673,13 +3845,45 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
     }
 
     SummaryTimedOut(attempt_id) ->
-      case state.pending_summary {
-        Some(pending) if pending.attempt_id == attempt_id ->
+      case state.summary_upload, state.pending_summary {
+        Some(upload), _ if upload.attempt_id == attempt_id ->
+          actor.continue(abort_pending_summary(state))
+        _, Some(pending) if pending.attempt_id == attempt_id ->
           actor.continue(resolve_pending_summary(
             state,
             Error("summary publication was interrupted"),
           ))
-        None | Some(_) -> actor.continue(state)
+        _, _ -> actor.continue(state)
+      }
+
+    SummaryStored(generation, attempt_id, outcome) ->
+      actor.continue(finish_summary_upload(
+        state,
+        generation,
+        attempt_id,
+        outcome,
+      ))
+
+    OrdinaryDeliveryFinished(generation, event_id) ->
+      case state.ordinary_delivery {
+        Some(delivery)
+          if generation == state.generation && event_id == delivery.event_id
+        -> {
+          let state = State(..state, ordinary_delivery: None)
+          let state = case delivery.change {
+            None -> fan_out_frozen(state, delivery.after_event)
+            Some(#(address, selector, change)) ->
+              start_tree_change_delivery(
+                state,
+                address,
+                selector,
+                change,
+                list.map(delivery.after_event, fn(frozen) { frozen.0 }),
+              )
+          }
+          actor.continue(state)
+        }
+        _ -> actor.continue(state)
       }
 
     ChannelReady(generation, channel) if generation != state.generation -> {
@@ -3709,13 +3913,21 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
             ).0,
           )
         }
-        Connecting(_) | Failed(_) -> {
-          push(
-            channel,
-            "connect_document",
-            socket.encode_connect_document(state.connect_message, None),
-          )
-          actor.continue(State(..state, channel: Some(channel)))
+        Connecting(_) -> {
+          let state = State(..state, channel: Some(channel))
+          case
+            channel.push(
+              "connect_document",
+              socket.encode_connect_document(state.connect_message, None),
+            )
+          {
+            Ok(Nil) -> actor.continue(state)
+            Error(reason) -> actor.continue(suspend_or_fail(state, reason))
+          }
+        }
+        Failed(_) -> {
+          channel.close()
+          actor.continue(state)
         }
       }
 
@@ -5624,8 +5836,10 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         Ready(core, _), Some(channel) | Reconnecting(core), Some(channel) ->
           send_or_suspend(state, core, channel.push(event, payload)).0
         Connecting(_), Some(channel) -> {
-          push(channel, event, payload)
-          state
+          case channel.push(event, payload) {
+            Ok(Nil) -> state
+            Error(reason) -> suspend_or_fail(state, reason)
+          }
         }
         _, _ -> state
       }
@@ -5697,6 +5911,7 @@ fn handle_message(state: State, msg: Msg) -> actor.Next(State, Msg) {
         finish_recovery_waiters(state, Error("document runtime is closing"))
       let state = abort_outcome_waiters(state)
       let state = abort_pending_summary(state)
+      let state = retire_ordinary_delivery(retire_transport_work(state))
       let _ = release_tree_transaction_caller(state)
       notify_tree_revertible_disposals(state.tree_revertible_disposals)
       case state.channel {
@@ -6769,14 +6984,12 @@ fn handle_inbound(
 ) -> actor.Next(State, Msg) {
   case event {
     "connect_document_success" -> {
-      let connected =
-        require(
-          json.parse(
-            json.to_string(payload),
-            socket.connection_envelope_decoder(),
-          ),
-          "connect_document_success payload",
-        )
+      use connected <- decode_or_suspend(
+        state,
+        payload,
+        socket.connection_envelope_decoder(),
+        "connect_document_success payload",
+      )
       let connection = connected
       let connected = connection.handshake
       // Record what this connection negotiated before anything acts on it, and
@@ -6821,14 +7034,12 @@ fn handle_inbound(
       case state.phase {
         SuspendedPendingTree(_, _) -> actor.continue(state)
         _ -> {
-          let connect_error =
-            require(
-              json.parse(
-                json.to_string(payload),
-                socket.connect_error_decoder(),
-              ),
-              "connect_document_error payload",
-            )
+          use connect_error <- decode_or_suspend(
+            state,
+            payload,
+            socket.connect_error_decoder(),
+            "connect_document_error payload",
+          )
           case
             connect_error.code >= 400
             && connect_error.code < 500
@@ -6844,6 +7055,12 @@ fn handle_inbound(
       }
 
     "op" -> {
+      use message <- decode_or_suspend(
+        state,
+        payload,
+        socket.operation_envelopes_decoder(),
+        "op payload",
+      )
       let #(state, _) = flush_outbound_now(state)
       case state.phase {
         Ready(core, _) ->
@@ -6851,13 +7068,12 @@ fn handle_inbound(
             True ->
               actor.continue(
                 State(..state, deferred_operations: [
-                  operation_message(payload),
+                  message.ops,
                   ..state.deferred_operations
                 ]),
               )
             False -> {
-              let #(state, _) =
-                handle_operation_delivery(state, operation_message(payload))
+              let #(state, _) = handle_operation_delivery(state, message.ops)
               actor.continue(state)
             }
           }
@@ -6869,7 +7085,7 @@ fn handle_inbound(
             Some(_), True ->
               actor.continue(
                 State(..state, deferred_operations: [
-                  operation_message(payload),
+                  message.ops,
                   ..state.deferred_operations
                 ]),
               )
@@ -6883,14 +7099,18 @@ fn handle_inbound(
     }
 
     "nack" -> {
-      let nacks =
-        require(
-          json.parse(json.to_string(payload), socket.nacks_decoder()),
-          "nack payload",
-        )
+      use nacks <- decode_or_suspend(
+        state,
+        payload,
+        socket.nacks_decoder(),
+        "nack payload",
+      )
       case list.any(nacks, nack_is_fatal) {
         True ->
-          panic as { "fatal nack from server: " <> json.to_string(payload) }
+          actor.continue(suspend_or_fail(
+            state,
+            "fatal nack from server: " <> json.to_string(payload),
+          ))
         False ->
           case state.phase {
             Ready(core, _) -> actor.continue(reconnect_after_nack(state, core))
@@ -7095,21 +7315,7 @@ fn handle_operation_delivery(
           let #(state, request_outcome) =
             request_operations(state, request_from)
           case request_outcome {
-            Error(reason) ->
-              case state.phase {
-                SuspendedPendingTree(_, _) -> #(
-                  state,
-                  Error("sequenced operation requested unavailable history"),
-                )
-                Reconnecting(_) -> #(
-                  state,
-                  Error("sequenced operation transport failed"),
-                )
-                Connecting(_) | Ready(_, _) | Failed(_) -> #(
-                  state,
-                  Error(reason),
-                )
-              }
+            Error(reason) -> #(state, Error(reason))
             Ok(Nil) ->
               case state.phase, resubmit_at {
                 // Mid-reconnect: the operations a kernel just released are
@@ -7206,16 +7412,6 @@ fn settle_reconnect_state(
     }
     False -> #(State(..state, phase: Ready(core, Some(checkpoint))), Ok(Nil))
   }
-}
-
-@target(erlang)
-fn operation_message(payload: Json) -> List(wire.SequencedEnvelope) {
-  let message =
-    require(
-      json.parse(json.to_string(payload), socket.operation_envelopes_decoder()),
-      "op payload",
-    )
-  message.ops
 }
 
 @target(erlang)
@@ -7479,6 +7675,18 @@ fn resolve_claim_waiters(
 
 @target(erlang)
 fn abort_pending_summary(state: State) -> State {
+  let state = case state.summary_upload {
+    None -> state
+    Some(upload) -> {
+      beam_work.cancel(upload.work)
+      case upload.reply {
+        Some(reply) ->
+          process.send(reply, Error("summary publication was interrupted"))
+        None -> Nil
+      }
+      State(..state, summary_upload: None)
+    }
+  }
   resolve_pending_summary(state, Error("summary publication was interrupted"))
 }
 
@@ -8016,13 +8224,16 @@ fn transaction_tree_access(
 /// and start a new receiver. That receiver does the handshake again, with the
 /// last sequence number that this client saw.
 fn begin_reconnect(state: State, core: runtime_core.Core) -> State {
-  let state = discard_pending_outbound(state)
+  let state =
+    discard_pending_outbound(state)
+    |> retire_transport_work
+    |> retire_ordinary_delivery
   let generation = state.generation + 1
   case state.channel {
     Some(channel) -> channel.close()
     None -> Nil
   }
-  connect_transport(state.transport, state.self, generation)
+  let work = connect_transport(state.transport, state.self, generation)
   notify_session_lost(state)
   let state = abort_pending_summary(state)
   State(
@@ -8030,6 +8241,7 @@ fn begin_reconnect(state: State, core: runtime_core.Core) -> State {
     channel: None,
     phase: Reconnecting(core),
     generation:,
+    transport_work: Some(work),
     pending_reconnect: None,
     deferred_operations: [],
   )
@@ -8046,6 +8258,8 @@ fn connection_failed(state: State, reason: String) -> State {
           case failures > 3 {
             True -> suspend_or_fail(state, reason)
             False -> {
+              let state =
+                retire_transport_work(state) |> retire_ordinary_delivery
               let generation = state.generation + 1
               let _ =
                 process.send_after(
@@ -8072,51 +8286,62 @@ fn connection_failed(state: State, reason: String) -> State {
             }
           }
         }
-        False -> fail(state, reason)
+        False -> suspend_or_fail(state, reason)
       }
     SuspendedPendingTree(_, _) -> state
-    Connecting(_) | Failed(_) -> fail(state, reason)
+    Connecting(_) | Failed(_) -> suspend_or_fail(state, reason)
   }
 }
 
 @target(erlang)
 fn suspend_or_fail(state: State, reason: String) -> State {
   let state = finish_recovery_waiters(state, Error(reason))
-  let state = discard_pending_outbound(state)
+  let state =
+    discard_pending_outbound(state)
+    |> retire_transport_work
+    |> retire_ordinary_delivery
   case state.phase {
-    Ready(core, _) | Reconnecting(core) ->
-      case runtime_core.has_pending_tree(core) {
-        True -> {
-          let state = abort_pending_summary(abort_outcome_waiters(state))
-          case state.channel {
-            Some(channel) -> channel.close()
-            None -> Nil
-          }
-          notify_session_lost(state)
-          State(
-            ..state,
-            channel: None,
-            phase: SuspendedPendingTree(core, reason),
-            reconnect_error: Some(reason),
-            pending_reconnect: None,
-            deferred_operations: [],
-          )
-        }
-        False -> fail(state, reason)
+    Ready(core, _) | Reconnecting(core) -> {
+      let state = abort_pending_summary(abort_outcome_waiters(state))
+      case state.channel {
+        Some(channel) -> channel.close()
+        None -> Nil
       }
+      notify_session_lost(state)
+      State(
+        ..state,
+        channel: None,
+        phase: SuspendedPendingTree(core, reason),
+        generation: state.generation + 1,
+        reconnect_error: Some(reason),
+        pending_reconnect: None,
+        deferred_operations: [],
+      )
+    }
     SuspendedPendingTree(_, _) -> state
-    Connecting(_) | Failed(_) -> fail(state, reason)
+    Connecting(_) | Failed(_) -> {
+      case state.channel {
+        Some(channel) -> channel.close()
+        None -> Nil
+      }
+      fail(
+        State(..state, channel: None, generation: state.generation + 1),
+        reason,
+      )
+    }
   }
 }
 
 @target(erlang)
-/// A nack that permits a retry. Close the channel and enter the reconnecting
-/// phase. The `ChannelClosed` message from the receiver then drives the
-/// reconnect, so this function does not start a second receiver.
+/// A nack that permits a retry. Retire the old receiver and start one new
+/// connection generation.
 fn reconnect_after_nack(state: State, core: runtime_core.Core) -> State {
-  let state = discard_pending_outbound(state)
+  let state =
+    discard_pending_outbound(state)
+    |> retire_transport_work
+    |> retire_ordinary_delivery
   let generation = state.generation + 1
-  connect_transport(state.transport, state.self, generation)
+  let work = connect_transport(state.transport, state.self, generation)
   case state.channel {
     Some(channel) -> channel.close()
     None -> Nil
@@ -8128,6 +8353,7 @@ fn reconnect_after_nack(state: State, core: runtime_core.Core) -> State {
     channel: None,
     phase: Reconnecting(core),
     generation:,
+    transport_work: Some(work),
     pending_reconnect: None,
     deferred_operations: [],
   )
@@ -8230,10 +8456,9 @@ fn handle_native_summarize(
   // the confirmed state is stable and the summarize operation can go out
   // immediately.
   case state.phase, state.channel, state.pending_summary {
-    Ready(core, None), Some(channel), None ->
-      case do_summarize(state, core, channel, Some(reply)) {
-        Ok(#(core, pending)) ->
-          actor.continue(track_pending_summary(state, core, pending))
+    Ready(core, None), Some(_), None ->
+      case do_summarize(state, core, Some(reply)) {
+        Ok(state) -> actor.continue(state)
         Error(#(core, reason)) -> {
           process.send(reply, Error(reason))
           actor.continue(State(..state, phase: Ready(core, None)))
@@ -8260,14 +8485,16 @@ fn handle_native_summarize(
 }
 
 @target(erlang)
-/// Upload the confirmed state as a summary blob. Then stamp the summarize
-/// operation that references that blob, and push it.
+/// Freeze the confirmed summary and upload it in an owned worker.
 fn do_summarize(
   state: State,
   core: runtime_core.Core,
-  channel: TransportHandle,
   reply: Option(Subject(Result(String, String))),
-) -> Result(#(runtime_core.Core, PendingSummary), #(runtime_core.Core, String)) {
+) -> Result(State, #(runtime_core.Core, String)) {
+  use _ <- result.try(case state.summary_upload {
+    None -> Ok(Nil)
+    Some(_) -> Error(#(core, "a summary publication is already pending"))
+  })
   use _ <- result.try(
     case runtime_core.has_tree(core) && core.persistence == None {
       True -> Error("tree summary publication is not supported")
@@ -8301,60 +8528,93 @@ fn do_summarize(
     fluid_document.encode(captured)
     |> result.map_error(fn(error) { #(core, string.inspect(error)) }),
   )
-  use tree_sha <- result.try(
-    git_storage.stage_hierarchy(
-      base_url: http_base_url(state),
-      tenant: state.connect_message.tenant_id,
-      token: token,
-      tree: hierarchy,
-    )
-    |> result.map_error(fn(error) {
-      #(core, git_storage.error_to_string(error))
-    }),
-  )
-  let #(core, outbound) =
-    runtime_core.build_summarize(
-      core,
-      handle: tree_sha,
-      message: "watershed summary",
-      reference_sequence_number: fluid_document.sequence_number(captured),
-    )
-  push(
-    channel,
-    "submitOp",
-    socket.encode_submit_operation(core.client_id, [[outbound]]),
-  )
-  Ok(#(
-    core,
-    PendingSummary(
-      tree_id: tree_sha,
-      client_id: core.client_id,
-      client_sequence_number: outbound.client_sequence_number,
-      proposal_sequence_number: None,
-      attempt_id: state.next_summary_attempt_id,
-      reply: reply,
-    ),
-  ))
-}
-
-@target(erlang)
-fn track_pending_summary(
-  state: State,
-  core: runtime_core.Core,
-  pending: PendingSummary,
-) -> State {
+  let attempt_id = state.next_summary_attempt_id
+  let work =
+    beam_work.start(process.self(), fn() {
+      let outcome =
+        git_storage.stage_hierarchy_owned(
+          base_url: http_base_url(state),
+          tenant: state.connect_message.tenant_id,
+          token: token,
+          tree: hierarchy,
+        )
+        |> result.map_error(git_storage.error_to_string)
+      process.send(
+        state.self,
+        SummaryStored(state.generation, attempt_id, outcome),
+      )
+    })
   let _ =
     process.send_after(
       state.self,
       summary_timeout_milliseconds,
-      SummaryTimedOut(pending.attempt_id),
+      SummaryTimedOut(attempt_id),
     )
-  State(
-    ..state,
-    phase: Ready(core, None),
-    pending_summary: Some(pending),
-    next_summary_attempt_id: pending.attempt_id + 1,
+  Ok(
+    State(
+      ..state,
+      phase: Ready(core, None),
+      summary_upload: Some(SummaryUpload(
+        work,
+        state.generation,
+        attempt_id,
+        fluid_document.sequence_number(captured),
+        reply,
+      )),
+      next_summary_attempt_id: attempt_id + 1,
+    ),
   )
+}
+
+@target(erlang)
+fn finish_summary_upload(
+  state: State,
+  generation: Int,
+  attempt_id: Int,
+  outcome: Result(String, String),
+) -> State {
+  case state.summary_upload {
+    Some(upload)
+      if upload.generation == generation
+      && generation == state.generation
+      && upload.attempt_id == attempt_id
+    -> {
+      let #(state, flushed) = flush_outbound_now(state)
+      case state.summary_upload, state.phase, outcome, flushed {
+        Some(_), Ready(core, None), Ok(tree_sha), Ok(Nil) -> {
+          let #(core, outbound) =
+            runtime_core.build_summarize(
+              core,
+              tree_sha,
+              "watershed summary",
+              upload.reference_sequence_number,
+            )
+          let pending =
+            PendingSummary(
+              tree_id: tree_sha,
+              client_id: core.client_id,
+              client_sequence_number: outbound.client_sequence_number,
+              proposal_sequence_number: None,
+              attempt_id: attempt_id,
+              reply: upload.reply,
+            )
+          let state =
+            State(..state, summary_upload: None, pending_summary: Some(pending))
+          send_ready(state, core, None, [outbound]).0
+        }
+        Some(_), _, Error(reason), _ -> {
+          case upload.reply {
+            Some(reply) -> process.send(reply, Error(reason))
+            None -> beam_work.report_summary_failure(reason)
+          }
+          State(..state, summary_upload: None)
+        }
+        Some(_), _, _, _ -> abort_pending_summary(state)
+        None, _, _, _ -> state
+      }
+    }
+    _ -> state
+  }
 }
 
 @target(erlang)
@@ -8530,7 +8790,7 @@ fn send_or_suspend(
     Ok(Nil) -> #(state, outcome)
     Error(reason) ->
       case runtime_core.has_pending_tree(core) {
-        False -> panic as reason
+        False -> #(suspend_or_fail(state, reason), outcome)
         True -> #(
           abort_outcome_waiters(connection_failed(state, reason)),
           outcome,
@@ -8662,16 +8922,8 @@ fn send_ready(
 }
 
 @target(erlang)
-fn push(channel: TransportHandle, event: String, payload: Json) -> Nil {
-  case channel.push(event, payload) {
-    Ok(Nil) -> Nil
-    Error(reason) -> panic as reason
-  }
-}
-
-@target(erlang)
-/// Route events in sequence. Commit callbacks run outside the actor so their
-/// factory and settlement functions can call the actor synchronously.
+/// Route events in sequence. Ordinary callbacks run outside the actor.
+/// Tree commit and change delivery retains its monitored ordering.
 fn fan_out(state: State, events: List(#(String, ChannelEvent))) -> State {
   fan_out_scoped(
     state,
@@ -8686,6 +8938,33 @@ fn fan_out_scoped(
   state: State,
   events: List(runtime_core.ScopedTreeEvent),
 ) -> State {
+  fan_out_frozen(
+    state,
+    list.map(events, fn(event) { #(event, state.subscribers) }),
+  )
+}
+
+@target(erlang)
+fn fan_out_frozen(state: State, events: List(FrozenEvent)) -> State {
+  case state.ordinary_delivery {
+    Some(_) ->
+      case events {
+        [] -> state
+        _ ->
+          State(
+            ..state,
+            ordinary_events: OrdinaryEvents(..state.ordinary_events, back: [
+              events,
+              ..state.ordinary_events.back
+            ]),
+          )
+      }
+    None -> fan_out_tree_scoped(state, events)
+  }
+}
+
+@target(erlang)
+fn fan_out_tree_scoped(state: State, events: List(FrozenEvent)) -> State {
   case state.active_tree_commit_delivery {
     Some(active) ->
       State(
@@ -8693,14 +8972,33 @@ fn fan_out_scoped(
         active_tree_commit_delivery: Some(
           ActiveTreeCommitDelivery(
             ..active,
-            remaining_events: list.append(active.remaining_events, events),
+            remaining_events: list.append(
+              active.remaining_events,
+              list.map(events, fn(frozen) { frozen.0 }),
+            ),
           ),
         ),
       )
     None ->
       case events {
-        [] -> state
-        [#(address, selector, event), ..rest] ->
+        [] ->
+          case state.ordinary_events {
+            OrdinaryEvents([], []) -> state
+            OrdinaryEvents([], back) ->
+              fan_out_tree_scoped(
+                State(
+                  ..state,
+                  ordinary_events: OrdinaryEvents(list.reverse(back), []),
+                ),
+                [],
+              )
+            OrdinaryEvents([batch, ..front], back) ->
+              fan_out_tree_scoped(
+                State(..state, ordinary_events: OrdinaryEvents(front, back)),
+                batch,
+              )
+          }
+        [#(#(address, selector, event), subscribers), ..rest] ->
           case event {
             TreeCommitApplied(revision, kind, local, revertible) ->
               start_tree_commit_delivery(
@@ -8711,30 +9009,80 @@ fn fan_out_scoped(
                 kind,
                 local,
                 revertible,
-                rest,
+                list.map(rest, fn(frozen) { frozen.0 }),
               )
             TreeCommitSettled(revision, outcome) ->
-              fan_out_scoped(
+              fan_out_frozen(
                 settle_tree_commit(state, address, selector, revision, outcome),
                 rest,
               )
             _ -> {
-              list.each(state.subscribers, fn(subscriber) {
-                case subscriber.0 == address && subscriber.1 == selector {
-                  True -> subscriber.2(event)
-                  False -> Nil
-                }
-              })
-              case event {
-                TreeEvent(change) ->
-                  start_tree_change_delivery(
-                    state,
-                    address,
-                    selector,
-                    change,
-                    rest,
+              let matching =
+                list.filter(subscribers, fn(subscriber) {
+                  subscriber.0 == address && subscriber.1 == selector
+                })
+              case matching {
+                [] ->
+                  case event {
+                    TreeEvent(change) ->
+                      start_tree_change_delivery(
+                        state,
+                        address,
+                        selector,
+                        change,
+                        list.map(rest, fn(frozen) { frozen.0 }),
+                      )
+                    _ -> fan_out_frozen(state, rest)
+                  }
+                _ -> {
+                  let event_id = state.next_ordinary_event_id
+                  let work =
+                    beam_work.start(process.self(), fn() {
+                      // The guardian advances delivery if the worker is killed.
+                      use <- beam_work.with_cleanup(fn() {
+                        process.send(
+                          state.self,
+                          OrdinaryDeliveryFinished(state.generation, event_id),
+                        )
+                      })
+                      beam_work.notify(fn() {
+                        list.each(matching, fn(subscriber) {
+                          let live =
+                            process.call(
+                              state.self,
+                              waiting: connect_timeout_milliseconds,
+                              sending: fn(reply) {
+                                OrdinaryScopeActive(
+                                  state.generation,
+                                  address,
+                                  selector,
+                                  subscriber.3,
+                                  reply,
+                                )
+                              },
+                            )
+                          case live {
+                            True ->
+                              beam_work.notify(fn() { subscriber.2(event) })
+                            False -> Nil
+                          }
+                        })
+                      })
+                    })
+                  State(
+                    ..state,
+                    ordinary_delivery: Some(OrdinaryDelivery(
+                      work,
+                      event_id,
+                      case event {
+                        TreeEvent(change) -> Some(#(address, selector, change))
+                        _ -> None
+                      },
+                      rest,
+                    )),
+                    next_ordinary_event_id: event_id + 1,
                   )
-                _ -> fan_out_scoped(state, rest)
+                }
               }
             }
           }
@@ -8876,6 +9224,8 @@ fn start_tree_delivery(
   case subscribers {
     [] -> fan_out_scoped(state, remaining_events)
     _ -> {
+      let #(state, remaining_events) =
+        take_ordinary_backlog(state, remaining_events)
       let event_id = state.next_tree_commit_event_id
       let delivery =
         process.spawn_unlinked(fn() {
@@ -8913,6 +9263,26 @@ fn start_tree_delivery(
           remaining_events,
         )),
         next_tree_commit_event_id: event_id + 1,
+      )
+    }
+  }
+}
+
+@target(erlang)
+fn take_ordinary_backlog(
+  state: State,
+  remaining_events: List(runtime_core.ScopedTreeEvent),
+) -> #(State, List(runtime_core.ScopedTreeEvent)) {
+  case state.ordinary_events {
+    OrdinaryEvents([], []) -> #(state, remaining_events)
+    OrdinaryEvents(front, back) -> {
+      let queued =
+        list.append(front, list.reverse(back))
+        |> list.flatten
+        |> list.map(fn(frozen) { frozen.0 })
+      #(
+        State(..state, ordinary_events: OrdinaryEvents([], [])),
+        list.append(remaining_events, queued),
       )
     }
   }
@@ -9298,6 +9668,7 @@ fn fail(state: State, reason: String) -> State {
   let state = finish_recovery_waiters(state, Error(reason))
   let state = abort_outcome_waiters(state)
   let state = abort_pending_summary(state)
+  let state = retire_ordinary_delivery(retire_transport_work(state))
   let state = release_tree_transaction_caller(state)
   notify_waiters(state.phase, Error(reason))
   notify_session_lost(state)
@@ -9306,6 +9677,28 @@ fn fail(state: State, reason: String) -> State {
     phase: Failed(reason),
     pending_reconnect: None,
     deferred_operations: [],
+  )
+}
+
+@target(erlang)
+fn retire_transport_work(state: State) -> State {
+  case state.transport_work {
+    Some(work) -> beam_work.cancel(work)
+    None -> Nil
+  }
+  State(..state, transport_work: None)
+}
+
+@target(erlang)
+fn retire_ordinary_delivery(state: State) -> State {
+  case state.ordinary_delivery {
+    Some(delivery) -> beam_work.cancel(delivery.work)
+    None -> Nil
+  }
+  State(
+    ..state,
+    ordinary_delivery: None,
+    ordinary_events: OrdinaryEvents([], []),
   )
 }
 
@@ -9367,13 +9760,20 @@ fn notify_waiters(phase: Phase, result: Result(Nil, String)) -> Nil {
 }
 
 @target(erlang)
-fn require(result: Result(t, e), context: String) -> t {
-  case result {
-    Ok(value) -> value
+fn decode_or_suspend(
+  state: State,
+  payload: Json,
+  decoder: Decoder(a),
+  context: String,
+  next: fn(a) -> actor.Next(State, Msg),
+) -> actor.Next(State, Msg) {
+  case json.parse(json.to_string(payload), decoder) {
+    Ok(value) -> next(value)
     Error(error) ->
-      panic as {
-        "failed to decode " <> context <> ": " <> string.inspect(error)
-      }
+      actor.continue(suspend_or_fail(
+        state,
+        "failed to decode " <> context <> ": " <> string.inspect(error),
+      ))
   }
 }
 
