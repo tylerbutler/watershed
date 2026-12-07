@@ -298,10 +298,8 @@ fn on_session(
   let ttl = presence.config_ttl_milliseconds(driver.config)
   case resolved, presence_v1 {
     presence.Ripple, _ | presence.Auto, _ if heartbeat <= 0 || ttl <= 0 -> {
-      transport_js.set_cell(
-        cell,
-        Driver(..driver, mode: Some(resolved), stopped: True),
-      )
+      transport_js.set_cell(cell, Driver(..driver, mode: Some(resolved)))
+      stop(Handle(cell))
       driver.on_event(
         presence.Failed(presence.Rejected(
           "invalid_ripple_timing",
