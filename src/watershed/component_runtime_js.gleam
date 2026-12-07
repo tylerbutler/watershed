@@ -7,6 +7,8 @@
 //// An exception in an action, input, context factory, or starter stops the
 //// runtime. Cleanup continues after a stop hook throws. Observer exceptions
 //// are reported without invalidating component state.
+//// Subscriptions and queued work belong to the mutable runtime state.
+//// Shutdown cancels queued work. Retired output generations cannot dispatch.
 
 @target(javascript)
 import gleam/bool
@@ -32,6 +34,8 @@ import watershed/component
 import watershed/component_runtime
 @target(javascript)
 import watershed/dispatch
+@target(javascript)
+import watershed/internal/bootstrap
 @target(javascript)
 import watershed/map_kernel
 @target(javascript)
@@ -128,10 +132,21 @@ type PendingStart {
 }
 
 @target(javascript)
+type OwnedTimer {
+  OwnedTimer(
+    owner: Option(#(String, Int)),
+    cancel: fn() -> List(#(String, component.ComponentError)),
+  )
+}
+
+@target(javascript)
 type State(root, context, running) {
   State(
+    root_subscription: Option(watershed.SubscriptionToken),
     workspace: Option(workspace_js.Workspace(root)),
     workspace_subscription: Option(workspace_js.Subscription),
+    timers: Dict(Int, OwnedTimer),
+    next_timer: Int,
     instances: Dict(String, RunningInstance(context, running)),
     pending: Dict(String, PendingStart),
     failed: Dict(String, component_runtime.InstanceIdentity),
@@ -143,7 +158,6 @@ type State(root, context, running) {
     reconcile_armed: Bool,
     notify_armed: Bool,
     operation_active: Bool,
-    hook_failed: Bool,
     stopped: Bool,
   )
 }
@@ -166,17 +180,19 @@ pub opaque type Runtime(root, context, running) {
     on_change: fn() -> Nil,
     on_report: fn(DispatchReport) -> Nil,
     state: Cell(State(root, context, running)),
-    root_subscription: Option(watershed.SubscriptionToken),
   )
 }
 
 @target(javascript)
 /// Start observing and running one ensured workspace.
+///
+/// Use the supplied store after synchronization. Root changes reopen the
+/// workspace. Stale open completions cannot replace the current workspace.
 pub fn start(
   document document: watershed.Document(root),
   root root: watershed.TypedMap(root),
   field field: ChildField(root, workspace.WorkspaceSchema),
-  store _store: workspace_js.Workspace(root),
+  store store: workspace_js.Workspace(root),
   catalog catalog: component.Catalog(context, running),
   context_for context_for: fn(
     workspace.ManifestEntry,
@@ -190,8 +206,11 @@ pub fn start(
 ) -> Runtime(root, context, running) {
   let state =
     transport_js.new_cell(State(
+      root_subscription: None,
       workspace: None,
       workspace_subscription: None,
+      timers: dict.new(),
+      next_timer: 0,
       instances: dict.new(),
       pending: dict.new(),
       failed: dict.new(),
@@ -203,7 +222,6 @@ pub fn start(
       reconcile_armed: False,
       notify_armed: False,
       operation_active: False,
-      hook_failed: False,
       stopped: False,
     ))
   let runtime =
@@ -217,11 +235,11 @@ pub fn start(
       on_change: on_change,
       on_report: on_report,
       state: state,
-      root_subscription: None,
     )
   let workspace_key = child_key(field)
   let root_subscription =
     watershed.subscribe_typed(root, fn(event) {
+      use <- capture_lifecycle_callback(runtime)
       case event {
         map_kernel.ValueChanged(key, _, _, _) if key == workspace_key ->
           reopen_workspace(runtime)
@@ -229,9 +247,76 @@ pub fn start(
         map_kernel.ValueChanged(_, _, _, _) -> Nil
       }
     })
-  let runtime = Runtime(..runtime, root_subscription: Some(root_subscription))
-  reopen_workspace(runtime)
+  set_state(
+    runtime,
+    State(..get_state(runtime), root_subscription: Some(root_subscription)),
+  )
+  own_lifecycle(runtime, fn() {
+    bootstrap.await_synced_js(
+      fn() { watershed.is_synced(document) },
+      fn(work, delay) {
+        use <- bool.guard(
+          get_state(runtime).stopped
+            || get_state(runtime).workspace_generation != 0,
+          Nil,
+        )
+        schedule_owned(runtime, None, work, delay, fn() { [] })
+      },
+      fn(synchronized) {
+        case synchronized {
+          Error(reason) ->
+            finish_reopen(runtime, 0, Error(workspace_js.StorageError(reason)))
+          Ok(Nil) -> resolve_initial_workspace(runtime, store)
+        }
+      },
+    )
+  })
   runtime
+}
+
+@target(javascript)
+fn resolve_initial_workspace(
+  runtime: Runtime(root, context, running),
+  store: workspace_js.Workspace(root),
+) -> Nil {
+  use <- bool.guard(
+    get_state(runtime).stopped || get_state(runtime).workspace_generation != 0,
+    Nil,
+  )
+  bootstrap.resolve_with_retry_js(
+    fn() {
+      workspace_js.resolve(runtime.document, runtime.root, runtime.field)
+      |> result.map(Some)
+      |> result.map_error(fn(reason) {
+        case reason {
+          workspace_js.StorageError(reason) -> reason
+          other -> string.inspect(other)
+        }
+      })
+    },
+    fn(work, delay) {
+      use <- bool.guard(
+        get_state(runtime).stopped
+          || get_state(runtime).workspace_generation != 0,
+        Nil,
+      )
+      schedule_owned(runtime, None, work, delay, fn() { [] })
+    },
+    fn(resolved) {
+      use <- bool.guard(
+        get_state(runtime).stopped
+          || get_state(runtime).workspace_generation != 0,
+        Nil,
+      )
+      use <- own_lifecycle(runtime)
+      case resolved {
+        Ok(current) if current != store -> reopen_workspace(runtime)
+        Ok(_) -> finish_reopen(runtime, 0, Ok(store))
+        Error(reason) ->
+          finish_reopen(runtime, 0, Error(workspace_js.StorageError(reason)))
+      }
+    },
+  )
 }
 
 @target(javascript)
@@ -280,6 +365,7 @@ pub fn running(
 /// `Ok(Nil)` accepts the source state and output batch. Delivery failures are
 /// reported separately. Acceptance does not acknowledge sequencing or undo
 /// channel mutations that the action has already submitted.
+/// A stop during dispatch does not reject an accepted source batch.
 pub fn command(
   runtime: Runtime(root, context, running),
   instance_id: String,
@@ -291,9 +377,22 @@ pub fn command(
     True -> Error(RuntimeBusy)
     False -> {
       set_state(runtime, State(..state, operation_active: True))
-      let outcome = command_owned(runtime, instance_id, action)
+      let accepted = transport_js.new_cell(False)
+      let outcome =
+        callback_js.capture(fn() {
+          command_owned(runtime, instance_id, action, accepted)
+        })
       release_operation(runtime)
-      outcome
+      case outcome {
+        Ok(outcome) -> outcome
+        Error(reason) -> {
+          let fault = fail_hook(runtime, instance_id, "command", reason)
+          case transport_js.get_cell(accepted) {
+            True -> Ok(Nil)
+            False -> Error(fault)
+          }
+        }
+      }
     }
   }
 }
@@ -303,6 +402,7 @@ fn command_owned(
   runtime: Runtime(root, context, running),
   instance_id: String,
   action: fn(running) -> Result(#(running, List(component.OutputEvent)), String),
+  accepted: Cell(Bool),
 ) -> Result(Nil, RuntimeError) {
   let state = get_state(runtime)
   use instance <- result.try(
@@ -324,6 +424,10 @@ fn command_owned(
     |> result.map_error(fn(reason) { ComponentFailed(instance_id, reason) }),
   )
   use _ <- result.try(check_running(runtime))
+  use _ <- result.try(case state.snapshot, outcome.1 {
+    None, [_, ..] -> Error(InstanceNotReady(instance_id))
+    _, _ -> Ok(Nil)
+  })
   let instance = RunningInstance(..instance, running: outcome.0)
   let output_count = list.length(outcome.1)
   let state = get_state(runtime)
@@ -334,11 +438,11 @@ fn command_owned(
       next_trace: state.next_trace + output_count,
     )
   set_state(runtime, state)
+  transport_js.set_cell(accepted, True)
   notify(runtime)
 
   case state.snapshot, outcome.1 {
-    _, [] -> Ok(Nil)
-    None, _ -> Error(InstanceNotReady(instance_id))
+    _, [] | None, _ -> Nil
     Some(snapshot), outputs -> {
       let graph = workspace.graph(snapshot)
       dispatch_outputs(
@@ -348,12 +452,9 @@ fn command_owned(
         outputs,
         state.next_trace - output_count + 1,
       )
-      case get_state(runtime).hook_failed {
-        True -> Ok(Nil)
-        False -> check_running(runtime)
-      }
     }
   }
+  Ok(Nil)
 }
 
 @target(javascript)
@@ -380,12 +481,15 @@ fn stop_owned(
         runtime,
         State(
           ..state,
+          root_subscription: None,
           workspace_subscription: None,
+          timers: dict.new(),
           instances: dict.new(),
           pending: dict.new(),
           failed: dict.new(),
           lifecycle: dict.new(),
           notify_armed: False,
+          reconcile_armed: False,
           stopped: True,
         ),
       )
@@ -393,7 +497,9 @@ fn stop_owned(
       |> list.each(fn(instance) { instance.disable_output() })
       dict.values(state.pending)
       |> list.each(fn(pending) { pending.disable_output() })
-      case runtime.root_subscription {
+      let timer_errors =
+        dict.values(state.timers) |> list.flat_map(fn(timer) { timer.cancel() })
+      case state.root_subscription {
         Some(subscription) -> watershed.unsubscribe(subscription)
         None -> Nil
       }
@@ -409,7 +515,7 @@ fn stop_owned(
             Error(reason) -> Ok(#(instance.entry.instance_id, reason))
           }
         })
-      errors
+      list.append(timer_errors, errors)
     }
   }
 }
@@ -421,15 +527,16 @@ fn arm_reconcile(runtime: Runtime(root, context, running)) -> Nil {
     True -> Nil
     False -> {
       set_state(runtime, State(..state, reconcile_armed: True))
-      let transport_js.Scheduler(schedule: schedule, ..) = runtime.scheduler
-      let _cancel = schedule(fn() { reconcile_now(runtime) }, 0)
-      Nil
+      schedule_owned(runtime, None, fn() { reconcile_now(runtime) }, 0, fn() {
+        []
+      })
     }
   }
 }
 
 @target(javascript)
 fn reconcile_now(runtime: Runtime(root, context, running)) -> Nil {
+  use <- bool.guard(get_state(runtime).stopped, Nil)
   use <- own_lifecycle(runtime)
   let state = get_state(runtime)
   set_state(runtime, State(..state, reconcile_armed: False))
@@ -579,14 +686,19 @@ fn start_prepared(
       component.start(descriptor, context, entry.config, fn(started) {
         let duplicate = transport_js.get_cell(completed)
         transport_js.set_cell(completed, True)
+        let synchronous =
+          option.is_some(transport_js.get_cell(inline_completions))
         let finish = fn() {
           case duplicate {
-            True ->
+            True -> {
+              use <- bool.guard(get_state(runtime).stopped, Nil)
               report(
                 runtime,
                 RuntimeFailed(DuplicateStartCompletion(entry.instance_id)),
               )
-            False -> finish_start(runtime, descriptor, pending, started)
+            }
+            False ->
+              finish_start(runtime, descriptor, pending, started, synchronous)
           }
         }
         case transport_js.get_cell(inline_completions) {
@@ -595,7 +707,21 @@ fn start_prepared(
               inline_completions,
               Some([finish, ..completions]),
             )
-          None -> own_lifecycle(runtime, finish)
+          None ->
+            own_lifecycle_work(
+              runtime,
+              case duplicate {
+                True -> None
+                False -> Some(#(entry.instance_id, pending.generation))
+              },
+              on_cancel: fn() {
+                case duplicate {
+                  True -> []
+                  False -> cleanup_start(descriptor, pending, started)
+                }
+              },
+              work: finish,
+            )
         }
       })
     })
@@ -612,6 +738,7 @@ fn finish_start(
   descriptor: component.Descriptor(context, running),
   pending: PendingStart,
   started: Result(running, component.ComponentError),
+  synchronous: Bool,
 ) -> Nil {
   let state = get_state(runtime)
   let active = case dict.get(state.pending, pending.entry.instance_id) {
@@ -619,15 +746,11 @@ fn finish_start(
     Error(Nil) -> False
   }
   case active, started {
-    False, Ok(running) -> {
-      pending.disable_output()
-      case stop_component(descriptor, running) {
-        Ok(Nil) -> Nil
-        Error(reason) ->
-          report(
-            runtime,
-            RuntimeFailed(ComponentFailed(pending.entry.instance_id, reason)),
-          )
+    False, Ok(_) -> {
+      let errors = cleanup_start(descriptor, pending, started)
+      case state.stopped && !synchronous {
+        True -> Nil
+        False -> report_cleanup_errors(runtime, errors)
       }
     }
     False, Error(_) -> pending.disable_output()
@@ -653,6 +776,7 @@ fn finish_start(
           ),
         ),
       )
+      cancel_instance_timers(runtime, pending.entry.instance_id)
       notify(runtime)
     }
     True, Ok(running) -> {
@@ -689,6 +813,23 @@ fn finish_start(
 }
 
 @target(javascript)
+fn cleanup_start(
+  descriptor: component.Descriptor(context, running),
+  pending: PendingStart,
+  started: Result(running, component.ComponentError),
+) -> List(#(String, component.ComponentError)) {
+  pending.disable_output()
+  case started {
+    Error(_) -> []
+    Ok(running) ->
+      case stop_component(descriptor, running) {
+        Ok(Nil) -> []
+        Error(reason) -> [#(pending.entry.instance_id, reason)]
+      }
+  }
+}
+
+@target(javascript)
 fn stop_instance(
   runtime: Runtime(root, context, running),
   instance_id: String,
@@ -703,6 +844,7 @@ fn stop_instance(
       failed: dict.delete(state.failed, instance_id),
     ),
   )
+  cancel_instance_timers(runtime, instance_id)
   case dict.get(state.pending, instance_id) {
     Ok(pending) -> pending.disable_output()
     Error(Nil) -> Nil
@@ -722,6 +864,7 @@ fn stop_instance(
 
 @target(javascript)
 fn reopen_workspace(runtime: Runtime(root, context, running)) -> Nil {
+  use <- bool.guard(get_state(runtime).stopped, Nil)
   use <- own_lifecycle(runtime)
   let state = get_state(runtime)
   case state.stopped {
@@ -733,7 +876,10 @@ fn reopen_workspace(runtime: Runtime(root, context, running)) -> Nil {
         runtime.document,
         runtime.root,
         runtime.field,
-        fn(opened) { finish_reopen(runtime, generation, opened) },
+        fn(opened) {
+          use <- capture_lifecycle_callback(runtime)
+          finish_reopen(runtime, generation, opened)
+        },
       )
     }
   }
@@ -745,6 +891,11 @@ fn finish_reopen(
   generation: Int,
   opened: Result(workspace_js.Workspace(root), workspace_js.WorkspaceError),
 ) -> Nil {
+  use <- bool.guard(
+    get_state(runtime).stopped
+      || generation != get_state(runtime).workspace_generation,
+    Nil,
+  )
   use <- own_lifecycle(runtime)
   let state = get_state(runtime)
   case state.stopped || generation != state.workspace_generation, opened {
@@ -759,6 +910,7 @@ fn finish_reopen(
       dict.values(state.pending)
       |> list.each(fn(pending) { pending.disable_output() })
       let state = get_state(runtime)
+      use <- bool.guard(state.stopped, Nil)
       set_state(
         runtime,
         State(
@@ -781,7 +933,10 @@ fn finish_reopen(
         None -> Nil
       }
       let subscription =
-        workspace_js.subscribe(store, fn() { arm_reconcile(runtime) })
+        workspace_js.subscribe(store, fn() {
+          use <- capture_lifecycle_callback(runtime)
+          arm_reconcile(runtime)
+        })
       set_state(
         runtime,
         State(
@@ -806,20 +961,15 @@ fn output_emitter(
     component.output_emitter(fn(outputs) {
       case transport_js.get_cell(enabled), outputs {
         True, [_, ..] -> {
-          let transport_js.Scheduler(schedule: schedule, ..) = runtime.scheduler
-          let _cancel =
-            schedule(
-              fn() {
-                dispatch_async_outputs(
-                  runtime,
-                  instance_id,
-                  generation,
-                  outputs,
-                )
-              },
-              0,
-            )
-          Nil
+          schedule_owned(
+            runtime,
+            Some(#(instance_id, generation)),
+            fn() {
+              dispatch_async_outputs(runtime, instance_id, generation, outputs)
+            },
+            0,
+            fn() { [] },
+          )
         }
         _, _ -> Nil
       }
@@ -834,13 +984,18 @@ fn dispatch_async_outputs(
   generation: Int,
   outputs: List(component.OutputEvent),
 ) -> Nil {
-  use <- own_lifecycle(runtime)
+  use <- bool.guard(get_state(runtime).stopped, Nil)
+  use <- own_lifecycle_work(
+    runtime,
+    Some(#(instance_id, generation)),
+    on_cancel: fn() { [] },
+  )
   let state = get_state(runtime)
   case state.stopped, dict.get(state.instances, instance_id) {
-    True, _ | _, Error(Nil) ->
+    True, _ -> Nil
+    False, Error(Nil) ->
       report_async_failure(runtime, SourceNotReady(instance_id))
-    False, Ok(instance) if instance.generation != generation ->
-      report_async_failure(runtime, SourceNotReady(instance_id))
+    False, Ok(instance) if instance.generation != generation -> Nil
     False, Ok(instance) ->
       case validate_outputs(instance, outputs) {
         Error(reason) ->
@@ -876,6 +1031,7 @@ fn report_async_failure(
   runtime: Runtime(root, context, running),
   reason: DispatchFailure,
 ) -> Nil {
+  use <- bool.guard(get_state(runtime).stopped, Nil)
   let state = get_state(runtime)
   let trace_number = state.next_trace + 1
   set_state(runtime, State(..state, next_trace: trace_number))
@@ -1095,15 +1251,20 @@ fn notify(runtime: Runtime(root, context, running)) -> Nil {
     True -> Nil
     False -> {
       set_state(runtime, State(..state, notify_armed: True))
-      let transport_js.Scheduler(schedule: schedule, ..) = runtime.scheduler
-      let _cancel = schedule(fn() { flush_notification(runtime) }, 0)
-      Nil
+      schedule_owned(
+        runtime,
+        None,
+        fn() { flush_notification(runtime) },
+        0,
+        fn() { [] },
+      )
     }
   }
 }
 
 @target(javascript)
 fn flush_notification(runtime: Runtime(root, context, running)) -> Nil {
+  use <- bool.guard(get_state(runtime).stopped, Nil)
   use <- own_lifecycle(runtime)
   let state = get_state(runtime)
   set_state(runtime, State(..state, notify_armed: False))
@@ -1156,16 +1317,33 @@ fn invoke_hook(
   case callback_js.capture(work) {
     Ok(value) -> Ok(value)
     Error(reason) -> {
-      let fault = HookThrew(instance_id, hook, reason)
-      set_state(runtime, State(..get_state(runtime), hook_failed: True))
-      let cleanup_errors = stop_owned(runtime)
-      report(runtime, RuntimeFailed(fault))
-      list.each(cleanup_errors, fn(failure) {
-        report(runtime, RuntimeFailed(ComponentFailed(failure.0, failure.1)))
-      })
-      Error(fault)
+      Error(fail_hook(runtime, instance_id, hook, reason))
     }
   }
+}
+
+@target(javascript)
+fn fail_hook(
+  runtime: Runtime(root, context, running),
+  instance_id: String,
+  hook: String,
+  reason: String,
+) -> RuntimeError {
+  let fault = HookThrew(instance_id, hook, reason)
+  let cleanup_errors = stop_owned(runtime)
+  report(runtime, RuntimeFailed(fault))
+  report_cleanup_errors(runtime, cleanup_errors)
+  fault
+}
+
+@target(javascript)
+fn report_cleanup_errors(
+  runtime: Runtime(root, context, running),
+  cleanup_errors: List(#(String, component.ComponentError)),
+) -> Nil {
+  list.each(cleanup_errors, fn(failure) {
+    report(runtime, RuntimeFailed(ComponentFailed(failure.0, failure.1)))
+  })
 }
 
 @target(javascript)
@@ -1188,19 +1366,197 @@ fn own_lifecycle(
   runtime: Runtime(root, context, running),
   work: fn() -> Nil,
 ) -> Nil {
-  let state = get_state(runtime)
-  case state.operation_active {
-    True -> {
-      let transport_js.Scheduler(schedule:, ..) = runtime.scheduler
-      let _cancel = schedule(fn() { own_lifecycle(runtime, work) }, 0)
+  own_lifecycle_work(runtime, None, fn() { [] }, work)
+}
+
+@target(javascript)
+fn capture_lifecycle_callback(
+  runtime: Runtime(root, context, running),
+  work: fn() -> Nil,
+) -> Nil {
+  use <- bool.guard(get_state(runtime).stopped, Nil)
+  case callback_js.capture(work) {
+    Ok(Nil) -> Nil
+    Error(reason) -> {
+      let _ = fail_hook(runtime, "", "lifecycle", reason)
       Nil
     }
-    False -> {
+  }
+}
+
+@target(javascript)
+fn own_lifecycle_work(
+  runtime: Runtime(root, context, running),
+  owner: Option(#(String, Int)),
+  on_cancel on_cancel: fn() -> List(#(String, component.ComponentError)),
+  work work: fn() -> Nil,
+) -> Nil {
+  let state = get_state(runtime)
+  case state.stopped || !current_owner(state, owner), state.operation_active {
+    True, _ -> cancel_work(runtime, on_cancel)
+    False, True ->
+      schedule_owned(
+        runtime,
+        owner,
+        fn() { own_lifecycle_work(runtime, owner, on_cancel, work) },
+        0,
+        on_cancel,
+      )
+    False, False -> {
       set_state(runtime, State(..state, operation_active: True))
-      work()
+      let outcome = callback_js.capture(work)
       release_operation(runtime)
+      case outcome {
+        Ok(Nil) -> Nil
+        Error(reason) -> {
+          let _ = fail_hook(runtime, "", "lifecycle", reason)
+          Nil
+        }
+      }
     }
   }
+}
+
+@target(javascript)
+fn current_owner(
+  state: State(root, context, running),
+  owner: Option(#(String, Int)),
+) -> Bool {
+  case owner {
+    None -> True
+    Some(#(instance_id, generation)) ->
+      case
+        dict.get(state.instances, instance_id),
+        dict.get(state.pending, instance_id)
+      {
+        Ok(instance), _ -> instance.generation == generation
+        _, Ok(pending) -> pending.generation == generation
+        _, _ -> False
+      }
+  }
+}
+
+@target(javascript)
+fn schedule_owned(
+  runtime: Runtime(root, context, running),
+  owner: Option(#(String, Int)),
+  work: fn() -> Nil,
+  delay: Int,
+  on_cancel: fn() -> List(#(String, component.ComponentError)),
+) -> Nil {
+  case get_state(runtime).operation_active {
+    True -> schedule_owned_active(runtime, owner, work, delay, on_cancel)
+    False ->
+      own_lifecycle(runtime, fn() {
+        schedule_owned_active(runtime, owner, work, delay, on_cancel)
+      })
+  }
+}
+
+@target(javascript)
+fn schedule_owned_active(
+  runtime: Runtime(root, context, running),
+  owner: Option(#(String, Int)),
+  work: fn() -> Nil,
+  delay: Int,
+  on_cancel: fn() -> List(#(String, component.ComponentError)),
+) -> Nil {
+  let state = get_state(runtime)
+  case state.stopped || !current_owner(state, owner) {
+    True -> cancel_work(runtime, on_cancel)
+    False -> {
+      let timer_id = state.next_timer
+      // Retain cleanup if scheduling throws before it returns a canceller.
+      set_state(
+        runtime,
+        State(
+          ..state,
+          next_timer: timer_id + 1,
+          timers: dict.insert(
+            state.timers,
+            timer_id,
+            OwnedTimer(owner, on_cancel),
+          ),
+        ),
+      )
+      let transport_js.Scheduler(schedule:, ..) = runtime.scheduler
+      let cancel =
+        schedule(
+          fn() {
+            let state = get_state(runtime)
+            case dict.get(state.timers, timer_id) {
+              Error(Nil) -> Nil
+              Ok(timer) -> {
+                set_state(
+                  runtime,
+                  State(..state, timers: dict.delete(state.timers, timer_id)),
+                )
+                case state.stopped || !current_owner(state, timer.owner) {
+                  True -> cancel_work(runtime, on_cancel)
+                  False ->
+                    case callback_js.capture(work) {
+                      Ok(Nil) -> Nil
+                      Error(reason) -> {
+                        let _ = fail_hook(runtime, "", "timer", reason)
+                        Nil
+                      }
+                    }
+                }
+              }
+            }
+          },
+          delay,
+        )
+      let state = get_state(runtime)
+      case dict.get(state.timers, timer_id) {
+        Error(Nil) -> cancel()
+        Ok(_) ->
+          set_state(
+            runtime,
+            State(
+              ..state,
+              timers: dict.insert(
+                state.timers,
+                timer_id,
+                OwnedTimer(owner, fn() {
+                  cancel()
+                  on_cancel()
+                }),
+              ),
+            ),
+          )
+      }
+    }
+  }
+}
+
+@target(javascript)
+fn cancel_instance_timers(
+  runtime: Runtime(root, context, running),
+  instance_id: String,
+) -> Nil {
+  let state = get_state(runtime)
+  let #(retired, kept) =
+    dict.to_list(state.timers)
+    |> list.partition(fn(pair) {
+      case pair.1.owner {
+        Some(#(id, _)) -> id == instance_id
+        None -> False
+      }
+    })
+  set_state(runtime, State(..state, timers: dict.from_list(kept)))
+  list.each(retired, fn(pair) { cancel_work(runtime, pair.1.cancel) })
+}
+
+@target(javascript)
+fn cancel_work(
+  runtime: Runtime(root, context, running),
+  cleanup: fn() -> List(#(String, component.ComponentError)),
+) -> Nil {
+  let stopped = get_state(runtime).stopped
+  let errors = cleanup()
+  use <- bool.guard(stopped, Nil)
+  report_cleanup_errors(runtime, errors)
 }
 
 @target(javascript)
