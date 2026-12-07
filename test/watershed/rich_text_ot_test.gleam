@@ -13,6 +13,68 @@ import watershed/rich_text_ot/utf16
 
 const fixture_directory = "test/fixtures/rich_text_ot"
 
+@target(javascript)
+@external(javascript, "./algorithm_work_ffi.mjs", "listWork")
+fn list_work(work: fn() -> Nil) -> Int
+
+@target(javascript)
+pub fn algorithm_hotpaths_delta_builder_linear_list_work_test() -> Nil {
+  let small = list_work(fn() { alternating_builder(64, False) })
+  let large = list_work(fn() { alternating_builder(128, False) })
+  assert small > 0
+  assert large <= small * 3 as "Delta append traverses the accumulated prefix"
+}
+
+@target(javascript)
+pub fn algorithm_hotpaths_document_builder_linear_list_work_test() -> Nil {
+  let small = list_work(fn() { alternating_builder(64, True) })
+  let large = list_work(fn() { alternating_builder(128, True) })
+  assert small > 0
+  assert large <= small * 3 as "Document append rebuilds the accumulated prefix"
+}
+
+@target(javascript)
+fn alternating_builder(count: Int, document: Bool) -> Nil {
+  let marked = rich_text_ot.attributes([#("mark", VString("yes"))])
+  let steps = list.repeat(Nil, count)
+  case document {
+    True -> {
+      let value =
+        list.index_fold(
+          steps,
+          rich_text_ot.empty_document(),
+          fn(value, _, index) {
+            let attributes = case index % 2 {
+              0 -> marked
+              _ -> attribute_map.empty()
+            }
+            let assert Ok(value) =
+              rich_text_ot.document_insert_text(value, "x", attributes)
+            value
+          },
+        )
+      rich_text_ot.document_to_operations(value)
+      |> list.length
+      |> expect.to_equal(count)
+    }
+    False -> {
+      let value =
+        list.index_fold(steps, rich_text_ot.empty_delta(), fn(value, _, index) {
+          let attributes = case index % 2 {
+            0 -> marked
+            _ -> attribute_map.empty()
+          }
+          let assert Ok(value) =
+            rich_text_ot.delta_insert_text(value, "x", attributes)
+          value
+        })
+      rich_text_ot.delta_to_operations(value)
+      |> list.length
+      |> expect.to_equal(count)
+    }
+  }
+}
+
 pub fn cross_runtime_attribute_key_order_test() -> Nil {
   let attributes =
     rich_text_ot.attributes([
