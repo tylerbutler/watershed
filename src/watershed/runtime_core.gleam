@@ -638,7 +638,9 @@ fn bootstrap_seed_with_view_id(
             snapshot_version == "0.2" && package_version == "3.1.0"
           channel.TreeChannel ->
             snapshot_version == "0.0.0" && package_version == "3.1.0"
-          _ -> snapshot_version == "1" && package_version == "1"
+          _ ->
+            snapshot_version == channel.snapshot_format_version(entry.snapshot)
+            && package_version == "1"
         },
         "unsupported channel attributes",
       ))
@@ -792,17 +794,17 @@ pub fn bootstrap_enveloped(
       )
     None -> Ok(Nil)
   })
+  use minimum_sequence_number <- result.try(native_summary_floor(
+    seeded,
+    last_seen,
+  ))
   use channels <- result.try(
     list.try_map(seeded, fn(entry) {
       use route <- result.try(
         fluid_container.route_from_path("/" <> entry.0)
         |> result.map_error(ContainerOperationFailed),
       )
-      Ok(ChannelSeed(
-        route,
-        channel.fluid_attributes(channel.snapshot_type(entry.1)),
-        entry.1,
-      ))
+      Ok(ChannelSeed(route, channel.snapshot_attributes(entry.1), entry.1))
     }),
   )
   use seed <- result.try(
@@ -810,7 +812,7 @@ pub fn bootstrap_enveloped(
       BootstrapSeedInput(
         profile: NativeMapSeed,
         sequence_number: last_seen,
-        minimum_sequence_number: 0,
+        minimum_sequence_number: minimum_sequence_number,
         members: seed_members,
         datastores: [DatastoreSeed("watershed", ["org.watershed"])],
         aliases: [#("root", "watershed")],
@@ -822,6 +824,48 @@ pub fn bootstrap_enveloped(
     ),
   )
   bootstrap_seeded_enveloped(connected, seed)
+}
+
+fn native_summary_floor(
+  channels: List(#(String, channel.Snapshot)),
+  head: Int,
+) -> Result(Int, CoreError) {
+  use floor <- result.try(
+    list.try_fold(channels, None, fn(floor, entry) {
+      let bounds = case entry.1 {
+        channel.JsonOtWindowSnapshot(window) ->
+          Some(#(window.head_sequence_number, window.window_floor))
+        channel.RichTextOtWindowSnapshot(window) ->
+          Some(#(window.head_sequence_number, window.window_floor))
+        _ -> None
+      }
+      case bounds {
+        None -> Ok(floor)
+        Some(#(window_head, window_floor)) -> {
+          use _ <- result.try(case window_head == head {
+            True -> Ok(Nil)
+            False ->
+              Error(
+                ChannelBoundaryFailed(channel.UnsupportedOtWindow(
+                  "native OT window head does not match the summary",
+                )),
+              )
+          })
+          case floor {
+            None -> Ok(Some(window_floor))
+            Some(previous) if previous == window_floor -> Ok(floor)
+            Some(_) ->
+              Error(
+                ChannelBoundaryFailed(channel.UnsupportedOtWindow(
+                  "native OT windows have inconsistent floors",
+                )),
+              )
+          }
+        }
+      }
+    }),
+  )
+  Ok(option.unwrap(floor, 0))
 }
 
 pub fn bootstrap_seeded(
@@ -862,6 +906,8 @@ fn bootstrap_seeded_with_persistence(
     input.compressor,
     input.tree_views,
     summary_view_id,
+    input.sequence_number,
+    input.minimum_sequence_number,
   ))
   start_core(
     connection,
@@ -1413,7 +1459,12 @@ pub fn summary_channels(
       )),
     )
     use snapshot <- result.try(
-      channel.snapshot(state) |> result.map_error(ChannelBoundaryFailed),
+      channel.snapshot_at(
+        state,
+        core.last_seen_sequence_number,
+        core.minimum_sequence_number,
+      )
+      |> result.map_error(ChannelBoundaryFailed),
     )
     Ok(#(address, snapshot))
   })
@@ -1624,6 +1675,8 @@ fn load_channels(
   compressor: Option(fluid_ids.Compressor),
   views: List(TreeViewSeed),
   summary_view_id: Option(fluid_ids.StableId),
+  head: Int,
+  floor: Int,
 ) -> Result(#(Dict(String, ChannelState), List(String)), CoreError) {
   list.try_fold(seeded, #(dict.new(), []), fn(acc, entry) {
     let #(channels, channel_order) = acc
@@ -1646,6 +1699,12 @@ fn load_channels(
           BadSummaryChannel(address, string.inspect(error))
         })
       }
+      channel.JsonOtSnapshot(_)
+      | channel.JsonOtWindowSnapshot(_)
+      | channel.RichTextOtSnapshot(_)
+      | channel.RichTextOtWindowSnapshot(_) ->
+        channel.from_snapshot_at(seed.snapshot, replica, head, floor)
+        |> result.map_error(ChannelBoundaryFailed)
       snapshot ->
         channel.from_snapshot(snapshot, replica: replica)
         |> result.map_error(fn(detail) {
@@ -2038,6 +2097,10 @@ fn restamp_container_batch(
   entry: InFlight,
   csn: Int,
 ) -> Result(#(InFlight, wire.OutboundOperation), CoreError) {
+  use entry <- result.try(case has_ot_pending(entry) {
+    True -> refresh_ot_pending(core, entry)
+    False -> Ok(entry)
+  })
   let assert InFlightBatch(items: items, pending: pending, ..) = entry
   let grouped = list.length(items) > 1
   let batch_id = Some(resubmitted_batch_id(entry))
@@ -2141,6 +2204,10 @@ fn resubmit_coalesced_tree_batch(
   ),
   CoreError,
 ) {
+  use entry <- result.try(case has_ot_pending(entry) {
+    True -> refresh_ot_pending(core, entry)
+    False -> Ok(entry)
+  })
   let assert InFlightBatch(items: items, pending: pending, ..) = entry
   use _ <- result.try(seed_requirement(
     list.length(items) == list.length(pending),
@@ -2600,27 +2667,31 @@ fn restamp_in_flight(
         message_id,
         client_sequence_number,
       )
-    InFlightOperation(address: address, operation: operation, meta: meta, ..) -> #(
-      core,
-      client_sequence_number + 1,
-      [
-        InFlightOperation(
-          client_id: core.client_id,
-          client_sequence_number: client_sequence_number,
-          address: address,
-          operation: operation,
-          meta: meta,
-        ),
-      ],
-      [
-        wire_op.outbound_channel_operation(
-          address: address,
-          client_sequence_number: client_sequence_number,
-          reference_sequence_number: core.last_seen_sequence_number,
-          operation: operation,
-        ),
-      ],
-    )
+    InFlightOperation(address: address, operation: operation, meta: meta, ..) ->
+      case current_send_operation(core, address, operation) {
+        Error(error) -> #(core, client_sequence_number, [entry], [Error(error)])
+        Ok(operation) -> #(
+          core,
+          client_sequence_number + 1,
+          [
+            InFlightOperation(
+              client_id: core.client_id,
+              client_sequence_number: client_sequence_number,
+              address: address,
+              operation: operation,
+              meta: meta,
+            ),
+          ],
+          [
+            wire_op.outbound_channel_operation(
+              address: address,
+              client_sequence_number: client_sequence_number,
+              reference_sequence_number: core.last_seen_sequence_number,
+              operation: operation,
+            ),
+          ],
+        )
+      }
     InFlightAttach(address: address, snapshot: snapshot, ..) -> #(
       core,
       client_sequence_number + 1,
@@ -2917,6 +2988,10 @@ fn stamp_outbound(
   address: String,
   operation: channel.ChannelOperation,
 ) -> Result(#(Core, wire.OutboundOperation), CoreError) {
+  use operation <- result.try(
+    current_send_operation(core, address, operation)
+    |> result.map_error(ContainerOperationFailed),
+  )
   let client_sequence_number = core.next_client_sequence_number
   use outbound <- result.try(
     wire_op.outbound_channel_operation(
@@ -2949,6 +3024,29 @@ fn stamp_outbound(
       ]),
     )
   Ok(#(core, outbound))
+}
+
+fn current_send_operation(
+  core: Core,
+  address: String,
+  operation: channel.ChannelOperation,
+) -> Result(channel.ChannelOperation, fluid_container.ContainerError) {
+  case operation {
+    channel.JsonOtOperation(_) | channel.RichTextOtOperation(_) -> {
+      use state <- result.try(
+        dict.get(core.channels, address)
+        |> result.replace_error(fluid_container.MalformedMessage(
+          address,
+          "OT channel is missing",
+        )),
+      )
+      channel.send_operation(state, operation, core.last_seen_sequence_number)
+      |> result.map_error(fn(detail) {
+        fluid_container.MalformedMessage(address, detail)
+      })
+    }
+    _ -> Ok(operation)
+  }
 }
 
 fn pending_submission(
@@ -8374,6 +8472,18 @@ pub fn coalesce_outbound_operations(
   core: Core,
   outbound: List(wire.OutboundOperation),
 ) -> Result(#(Core, List(wire.OutboundOperation)), CoreError) {
+  use #(core, outbound) <- result.try(coalesce_outbound(core, outbound))
+  list.try_fold(outbound, #(core, []), fn(acc, operation) {
+    let #(core, sent) = acc
+    use #(core, operation) <- result.try(refresh_ot_outbound(core, operation))
+    Ok(#(core, list.append(sent, [operation])))
+  })
+}
+
+fn coalesce_outbound(
+  core: Core,
+  outbound: List(wire.OutboundOperation),
+) -> Result(#(Core, List(wire.OutboundOperation)), CoreError) {
   case outbound {
     [] -> Ok(#(core, outbound))
     [first, ..] -> {
@@ -8400,6 +8510,117 @@ pub fn coalesce_outbound_operations(
         [] -> Ok(#(core, outbound))
       }
     }
+  }
+}
+
+fn has_ot_pending(entry: InFlight) -> Bool {
+  case entry {
+    InFlightOperation(operation: channel.JsonOtOperation(_), ..)
+    | InFlightOperation(operation: channel.RichTextOtOperation(_), ..) -> True
+    InFlightBatch(pending: pending, ..) -> list.any(pending, has_ot_pending)
+    _ -> False
+  }
+}
+
+fn refresh_ot_outbound(
+  core: Core,
+  outbound: wire.OutboundOperation,
+) -> Result(#(Core, wire.OutboundOperation), CoreError) {
+  use batch <- result.try(
+    fluid_container.decode(outbound.contents, outbound.metadata)
+    |> result.map_error(ContainerOperationFailed),
+  )
+  use #(prefix, selected, suffix) <- result.try(
+    select_outbound_in_flight(core, [#(outbound, batch)]),
+  )
+  case selected, list.any(selected, has_ot_pending) {
+    [entry], True -> {
+      use updated <- result.try(refresh_ot_pending(core, entry))
+      let assert InFlightBatch(items: kinds, ..) = updated
+      use _ <- result.try(seed_requirement(
+        list.length(kinds) == list.length(batch.messages),
+        "OT send messages do not match pending state",
+      ))
+      let messages =
+        list.map(list.zip(batch.messages, kinds), fn(pair) {
+          fluid_container.ContainerMessage(..pair.0, kind: pair.1)
+        })
+      use contents <- result.try(
+        fluid_container.encode_batch(
+          fluid_container.DecodedBatch(..batch, messages: messages),
+        )
+        |> result.map_error(ContainerOperationFailed),
+      )
+      Ok(#(
+        Core(..core, in_flight: list.append(prefix, [updated, ..suffix])),
+        wire.OutboundOperation(
+          ..outbound,
+          contents: contents,
+          reference_sequence_number: core.last_seen_sequence_number,
+        ),
+      ))
+    }
+    _, _ -> Ok(#(core, outbound))
+  }
+}
+
+fn refresh_ot_pending(
+  core: Core,
+  entry: InFlight,
+) -> Result(InFlight, CoreError) {
+  case entry {
+    InFlightBatch(client, csn, _, grouped, id, kinds, pending) -> {
+      case pending {
+        [] -> Ok(entry)
+        _ -> {
+          use _ <- result.try(seed_requirement(
+            list.length(kinds) == list.length(pending),
+            "OT send items do not match pending state",
+          ))
+          use updated <- result.try(
+            list.try_map(list.zip(kinds, pending), fn(pair) {
+              use item <- result.try(refresh_ot_pending(core, pair.1))
+              case item, has_ot_pending(item) {
+                InFlightOperation(address: address, operation: operation, ..),
+                  True
+                -> {
+                  use encoded <- result.try(
+                    wire_op.encode_channel_envelope(address, operation)
+                    |> result.map_error(ContainerOperationFailed),
+                  )
+                  use decoded <- result.try(
+                    fluid_container.decode(encoded, None)
+                    |> result.map_error(ContainerOperationFailed),
+                  )
+                  let assert [fluid_container.ContainerMessage(kind: kind, ..)] =
+                    decoded.messages
+                  Ok(#(kind, item))
+                }
+                InFlightBatch(items: [kind], ..), _ -> Ok(#(kind, item))
+                _, _ -> Ok(#(pair.0, item))
+              }
+            }),
+          )
+          Ok(InFlightBatch(
+            client,
+            csn,
+            core.last_seen_sequence_number,
+            grouped,
+            id,
+            list.map(updated, fn(pair) { pair.0 }),
+            list.map(updated, fn(pair) { pair.1 }),
+          ))
+        }
+      }
+    }
+    InFlightOperation(client, csn, address, operation, meta) -> {
+      use operation <- result.try(
+        current_send_operation(core, address, operation)
+        |> result.map_error(ContainerOperationFailed),
+      )
+      Ok(InFlightOperation(client, csn, address, operation, meta))
+    }
+    _ -> Ok(entry)
   }
 }
 
@@ -9928,6 +10149,7 @@ pub fn rich_text_ot_view(
 fn json_ot_kernel_error_detail(error: json_ot_kernel.KernelError) -> String {
   case error {
     json_ot_kernel.UnexpectedAck(detail) -> detail
+    json_ot_kernel.UnsupportedWindow(detail) -> detail
     json_ot_kernel.UnsupportedHistory(name) ->
       "unsupported JSON OT history: "
       <> name
@@ -9950,6 +10172,7 @@ fn rich_text_ot_kernel_error_detail(
 ) -> String {
   case error {
     rich_text_ot_kernel.UnexpectedAck(detail) -> detail
+    rich_text_ot_kernel.UnsupportedWindow(detail) -> detail
     rich_text_ot_kernel.RichTextOtFailure(algebra) ->
       case algebra {
         rich_text_ot.Malformed(component, reason) ->

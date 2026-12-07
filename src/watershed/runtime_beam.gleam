@@ -205,6 +205,7 @@ import watershed/channel.{
   InitPnCounter, InitRegisterMap, InitRichTextOt, InitSequenceCrdt,
   InitTaskManager, InitTextCrdt, InitTwoPSet, MapChannel, SequenceCrdtChannel,
   TextCrdtChannel, TreeCommitApplied, TreeCommitSettled, TreeEvent,
+  UnsupportedOtWindow,
 } as _watershed_channel
 @target(erlang)
 import watershed/claims_kernel
@@ -7277,6 +7278,9 @@ fn handle_operation_delivery(
     Ready(core, resubmit_at) ->
       case apply_operations(core, operations) {
         Error(runtime_core.UnsupportedJsonOtHistory(_, _, _) as error)
+        | Error(
+            runtime_core.ChannelBoundaryFailed(UnsupportedOtWindow(_)) as error,
+          )
         | Error(runtime_core.UnsupportedJsonOtSubmission(_, _) as error) -> {
           let reason =
             "sequenced op processing failed: "

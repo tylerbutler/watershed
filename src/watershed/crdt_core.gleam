@@ -1365,9 +1365,11 @@ fn init_for(snapshot: Snapshot) -> Result(ChannelInit, P2pError) {
     | channel.TaskManagerSnapshot(_)
     | channel.PactMapSnapshot(_)
     | channel.JsonOtSnapshot(_)
+    | channel.JsonOtWindowSnapshot(_)
     | channel.DirectorySnapshot(_)
     | channel.FifoWorkQueueSnapshot(..)
-    | channel.RichTextOtSnapshot(_) ->
+    | channel.RichTextOtSnapshot(_)
+    | channel.RichTextOtWindowSnapshot(_) ->
       Error(p2p.UnsupportedChannel(channel.snapshot_type(snapshot)))
     channel.TreeSnapshot(_) ->
       Error(p2p.UnsupportedChannel(channel.TreeChannel))
@@ -1470,6 +1472,7 @@ fn combine(left: Outcome, right: Outcome) -> Outcome {
 
 fn channel_error_detail(error: channel.ChannelError) -> String {
   case error {
+    channel.UnsupportedOtWindow(detail) -> detail
     channel.UnsupportedP2p(detail) -> detail
     channel.OrMapOperationFailed(detail) -> detail
     channel.CorruptRemoteOperation(detail) -> detail
