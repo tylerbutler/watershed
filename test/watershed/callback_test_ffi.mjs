@@ -1,5 +1,40 @@
 import assert from "node:assert/strict";
 
+export function presenceSubscriptionCount(runtime) {
+  return Array.from(runtime.cell.value.presence_subscribers).length
+    + Array.from(runtime.cell.value.ripple_subscribers).length;
+}
+
+export function ephemeralTraversalSteps(runtime, work) {
+  const nodes = [];
+  for (const list of [
+    runtime.cell.value.presence_subscribers,
+    runtime.cell.value.ripple_subscribers,
+  ]) {
+    for (let node = list; Object.hasOwn(node, "tail"); node = node.tail) {
+      nodes.push([node, Object.getOwnPropertyDescriptor(node, "tail")]);
+    }
+  }
+  let steps = 0;
+  try {
+    for (const [node, descriptor] of nodes) {
+      Object.defineProperty(node, "tail", {
+        configurable: true,
+        get() {
+          steps++;
+          return descriptor.value;
+        },
+      });
+    }
+    work();
+    return steps;
+  } finally {
+    for (const [node, descriptor] of nodes) {
+      Object.defineProperty(node, "tail", descriptor);
+    }
+  }
+}
+
 export function subscriberCount(runtime) {
   const subscribers = runtime.cell.value.subscribers;
   assert.equal(typeof subscribers?.[Symbol.iterator], "function",

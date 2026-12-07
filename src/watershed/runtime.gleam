@@ -327,10 +327,11 @@ type State {
     /// The subscribers for the ephemeral ripples. A ripple belongs to one
     /// document and does not sequence, so the fan-out is separate from the
     /// operation event stream.
-    ripple_subscribers: List(fn(SignalMessage(Dynamic)) -> Nil),
+    ripple_subscribers: List(#(String, fn(SignalMessage(Dynamic)) -> Nil)),
     /// The subscribers on the presence lane. Presence does not sequence and
     /// never touches the core, the same as a ripple.
-    presence_subscribers: List(fn(PresenceFrame) -> Nil),
+    presence_subscribers: List(#(String, fn(PresenceFrame) -> Nil)),
+    ephemeral_subscription_ids: Dict(String, Nil),
     /// What the handshake of the *current* connection announced. This field is
     /// on `State`, and not on the core, and that is deliberate. The core stays
     /// intact across a reconnect. A capability on the core would thus outlive
@@ -395,7 +396,7 @@ pub opaque type Runtime {
 }
 
 @target(javascript)
-/// A token for one channel subscription, which a caller can remove.
+/// A token for one subscription, which a caller can remove.
 pub opaque type SubscriptionToken {
   SubscriptionToken(runtime: Runtime, id: String)
 }
@@ -675,6 +676,7 @@ fn start_with_optional_seed(
       tree_revertible_disposals: [],
       ripple_subscribers: [],
       presence_subscribers: [],
+      ephemeral_subscription_ids: dict.new(),
       supported_features: dict.new(),
       writable: False,
       claim_waiters: dict.new(),
@@ -4075,7 +4077,7 @@ pub fn subscribe_on(
 }
 
 @target(javascript)
-/// Remove a channel subscription. A second call has no more effect.
+/// Remove a subscription. A second call has no more effect.
 pub fn unsubscribe(token: SubscriptionToken) -> Nil {
   let runtime = token.runtime
   let state = cell_get(runtime.cell)
@@ -4089,6 +4091,17 @@ pub fn unsubscribe(token: SubscriptionToken) -> Nil {
       tree_commit_subscribers: list.filter(
         state.tree_commit_subscribers,
         fn(subscriber) { subscriber.id != token.id },
+      ),
+      ripple_subscribers: list.filter(state.ripple_subscribers, fn(subscriber) {
+        subscriber.0 != token.id
+      }),
+      presence_subscribers: list.filter(
+        state.presence_subscribers,
+        fn(subscriber) { subscriber.0 != token.id },
+      ),
+      ephemeral_subscription_ids: dict.delete(
+        state.ephemeral_subscription_ids,
+        token.id,
       ),
     ),
   )
@@ -4349,16 +4362,26 @@ pub fn send_ripple(
 @target(javascript)
 /// Register a callback that the runtime calls for every inbound ephemeral
 /// ripple on the document. The content stays a `Dynamic` value, for the caller
-/// to decode.
+/// to decode. Remove the callback with `unsubscribe`.
 pub fn subscribe_ripples(
   runtime: Runtime,
   handler: fn(SignalMessage(Dynamic)) -> Nil,
-) -> Nil {
+) -> SubscriptionToken {
   let state = cell_get(runtime.cell)
+  let token_id = id.uuid_v4()
   cell_set(
     runtime.cell,
-    State(..state, ripple_subscribers: [handler, ..state.ripple_subscribers]),
+    State(
+      ..state,
+      ripple_subscribers: [#(token_id, handler), ..state.ripple_subscribers],
+      ephemeral_subscription_ids: dict.insert(
+        state.ephemeral_subscription_ids,
+        token_id,
+        Nil,
+      ),
+    ),
   )
+  SubscriptionToken(runtime, token_id)
 }
 
 @target(javascript)
@@ -4380,15 +4403,36 @@ pub fn send_presence(runtime: Runtime, event: String, payload: Json) -> Nil {
 /// Register a callback for every frame on the presence lane, both a data frame
 /// and a lifecycle frame. Each data-frame payload stays the raw event JSON, as
 /// a `String`, for the typed driver to decode with its own decoder.
+///
+/// If the current connection is ready, call the handler with its session
+/// before returning. No data frames or past sessions are replayed.
+/// Remove the callback with `unsubscribe`.
 pub fn subscribe_presence(
   runtime: Runtime,
   handler: fn(PresenceFrame) -> Nil,
-) -> Nil {
+) -> SubscriptionToken {
   let state = cell_get(runtime.cell)
+  let token_id = id.uuid_v4()
   cell_set(
     runtime.cell,
-    State(..state, presence_subscribers: [handler, ..state.presence_subscribers]),
+    State(
+      ..state,
+      presence_subscribers: [#(token_id, handler), ..state.presence_subscribers],
+      ephemeral_subscription_ids: dict.insert(
+        state.ephemeral_subscription_ids,
+        token_id,
+        Nil,
+      ),
+    ),
   )
+  case state.phase {
+    Ready(core, _) ->
+      observe("presence subscriber", fn() {
+        handler(PresenceSession(core.client_id, supports_presence(runtime)))
+      })
+    _ -> Nil
+  }
+  SubscriptionToken(runtime, token_id)
 }
 
 @target(javascript)
@@ -6942,8 +6986,15 @@ fn on_ripple(cell: Cell(State), payload: String) -> Nil {
     Error(_) -> Nil
     Ok(ripple) -> {
       let state = cell_get(cell)
-      list.each(state.ripple_subscribers, fn(handler) {
-        observe("ripple subscriber", fn() { handler(ripple) })
+      list.each(state.ripple_subscribers, fn(subscriber) {
+        let current = cell_get(cell)
+        case
+          session_current(cell, state.bootstrap_generation)
+          && dict.has_key(current.ephemeral_subscription_ids, subscriber.0)
+        {
+          True -> observe("ripple subscriber", fn() { subscriber.1(ripple) })
+          False -> Nil
+        }
       })
     }
   }
@@ -6952,8 +7003,26 @@ fn on_ripple(cell: Cell(State), payload: String) -> Nil {
 @target(javascript)
 fn notify_presence(cell: Cell(State), frame: PresenceFrame) -> Nil {
   let state = cell_get(cell)
-  list.each(state.presence_subscribers, fn(handler) {
-    observe("presence subscriber", fn() { handler(frame) })
+  list.each(state.presence_subscribers, fn(subscriber) {
+    let current = cell_get(cell)
+    let frame_is_current = case frame {
+      PresenceSession(client_id, _) ->
+        case current.phase {
+          Ready(core, _) -> core.client_id == client_id
+          _ -> False
+        }
+      PresenceSessionLost -> True
+      PresenceState(_) | PresenceDiff(_) | PresenceError(_) ->
+        session_current(cell, state.bootstrap_generation)
+    }
+    case
+      current.bootstrap_generation == state.bootstrap_generation
+      && frame_is_current
+      && dict.has_key(current.ephemeral_subscription_ids, subscriber.0)
+    {
+      True -> observe("presence subscriber", fn() { subscriber.1(frame) })
+      False -> Nil
+    }
   })
 }
 

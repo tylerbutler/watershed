@@ -184,7 +184,7 @@ pub type Diagnostics =
   runtime.Diagnostics
 
 @target(javascript)
-/// A token for one channel subscription, which you can remove with
+/// A token for one subscription, which you can remove with
 /// `unsubscribe`.
 pub opaque type SubscriptionToken {
   SubscriptionToken(runtime_token: runtime.SubscriptionToken)
@@ -2169,7 +2169,7 @@ fn subscribe_narrowed(
 }
 
 @target(javascript)
-/// Remove one channel subscription. A second call has no more effect.
+/// Remove one subscription. A second call has no more effect.
 pub fn unsubscribe(token: SubscriptionToken) -> Nil {
   runtime.unsubscribe(token.runtime_token)
 }
@@ -4373,13 +4373,16 @@ pub fn submit_ripple(
 
 @target(javascript)
 /// Register a callback for every inbound ripple on the document.
+/// Remove the callback with `unsubscribe`.
 pub fn subscribe_ripples(
   document: Document(root),
   handler: fn(Ripple) -> Nil,
-) -> Nil {
-  runtime.subscribe_ripples(document.runtime, fn(signal) {
-    handler(Ripple(signal))
-  })
+) -> SubscriptionToken {
+  SubscriptionToken(
+    runtime.subscribe_ripples(document.runtime, fn(signal) {
+      handler(Ripple(signal))
+    }),
+  )
 }
 
 @target(javascript)

@@ -1,0 +1,3 @@
+package = "watershed"
+kind = "Breaking"
+body = "JavaScript `runtime.subscribe_presence`, `runtime.subscribe_ripples`, and `watershed.subscribe_ripples` return `SubscriptionToken` instead of `Nil`. Migration: retain the token and call the matching `unsubscribe` function to detach the callback. Callers that must return `Nil` can discard the token with `let _ = subscribe_ripples(...)` followed by `Nil`. Presence tracking starts immediately on an already-ready document, and stopping a presence handle releases its callbacks and heartbeat. Cancellation and session retirement prevent later callbacks from receiving stale frames."
