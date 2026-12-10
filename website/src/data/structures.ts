@@ -50,26 +50,6 @@ export interface Category {
 
 const counters: Structure[] = [
   {
-    id: "counter",
-    name: "SharedCounter",
-    module: "counter_kernel",
-    kind: "DDS",
-    onHomepage: true,
-    tagline: "Everyone adds to one shared number, and no change is lost.",
-    rule: "everyone sends +/− changes instead of overwriting, so simultaneous edits just add up",
-    optimistic: "your change shows next to the confirmed total right away",
-    summary: "only one number needs saving, since every change is an add",
-    how: [
-      "A shared counter holds a single integer. Each client submits a signed delta (+5, −1). Addition commutes, so the server can sequence deltas in any order and every replica lands on the same total.",
-      "Two clients incrementing at the same instant never clobber one another. A local delta renders immediately as an unsequenced Δ beside the committed value. When the sequencer stamps it, the pending delta folds into the total.",
-    ],
-    useCases: [
-      "Live tallies: votes, reactions, attendees, items in a shared cart",
-      "Running totals where concurrent +/− must never be lost and order does not matter",
-      "Inventory and quota counters that several people adjust",
-    ],
-  },
-  {
     id: "gcounter",
     name: "GCounter",
     module: "g_counter_kernel",
@@ -108,6 +88,26 @@ const counters: Structure[] = [
       "Counters that go up and down under unreliable delivery (reserve/release, like/unlike)",
       "Collaborative budgets or capacity that both grows and shrinks concurrently",
       "Offline-first counters that reconcile on reconnect without dropping edits",
+    ],
+  },
+  {
+    id: "counter",
+    name: "SharedCounter",
+    module: "counter_kernel",
+    kind: "DDS",
+    onHomepage: true,
+    tagline: "Everyone adds to one shared number, and no change is lost.",
+    rule: "everyone sends +/− changes instead of overwriting, so simultaneous edits just add up",
+    optimistic: "your change shows next to the confirmed total right away",
+    summary: "only one number needs saving, since every change is an add",
+    how: [
+      "A shared counter holds a single integer. Each client submits a signed delta (+5, −1). Addition commutes, so the server can sequence deltas in any order and every replica lands on the same total.",
+      "Two clients incrementing at the same instant never clobber one another. A local delta renders immediately as an unsequenced Δ beside the committed value. When the sequencer stamps it, the pending delta folds into the total.",
+    ],
+    useCases: [
+      "Live tallies: votes, reactions, attendees, items in a shared cart",
+      "Running totals where concurrent +/− must never be lost and order does not matter",
+      "Inventory and quota counters that several people adjust",
     ],
   },
 ];
@@ -523,8 +523,8 @@ export const categories: Category[] = [
     name: "Counters",
     tagline: "Numbers where every change adds up.",
     lede: [
-      "Counters are the gentlest introduction to convergence, because addition does not care about order. Send each change as a signed delta instead of a new total, and simultaneous edits simply add up; there is nothing to overwrite.",
-      "They climb in guarantee: a server-sequenced scalar, then a grow-only lattice that stays correct even when a delta is delivered twice, then a signed counter built from two of those lattices so it can move in both directions offline.",
+      "GCounter only counts up. Each replica keeps its own tally. When replicas merge, they keep the larger count for each tally, so a duplicate update changes nothing. PnCounter pairs two grow-only counters, one for additions and one for subtractions.",
+      "SharedCounter also goes both ways, but it doesn't keep a tally per replica. Clients send signed changes to the server, and each replica adds the sequenced changes to a single total.",
     ],
     structures: counters,
   },
