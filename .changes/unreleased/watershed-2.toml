@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Changed"
-body = "Make `watershed` and `watershed/runtime` the JavaScript facade and runtime; rename the BEAM modules to `watershed_beam` and `watershed/runtime_beam`."

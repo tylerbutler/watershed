@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Fixed"
-body = "Preserve SharedTree detached node identity when a move followed by removal reuses the destination cell ID, so summaries and undo retain the removed nodes."

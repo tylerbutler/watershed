@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Fixed"
-body = "Use consistent UTF-8 ordering for JSON object keys, rich-text attributes, set members, and multi-value register and OR-map outputs and events on JavaScript and Erlang. Normalize constructed nested attribute objects recursively, keeping the last duplicate value without reordering arrays or coercing numbers."

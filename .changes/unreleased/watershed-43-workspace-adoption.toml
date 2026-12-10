@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Fixed"
-body = "Workspace ensure waits for initial synchronization, acknowledges a complete seed, and adopts the root field's winning workspace. Adoption retries missing or still-attaching nested channels without creating replacements."

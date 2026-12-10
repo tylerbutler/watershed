@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Fixed"
-body = "Keep BEAM document state readable after fatal nacks, failed sends, and malformed frames. Upload frozen summaries outside the actor with cancellation and fresh submission sequence numbers. Run ordinary callbacks in isolated, ordered workers so they can read and edit the document without deadlocking it. Close the default receiver and socket when the actor exits or retires the connection."
