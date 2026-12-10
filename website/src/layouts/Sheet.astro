@@ -10,9 +10,10 @@ import { Script } from "astro-tinylytics";
 interface Props {
   title: string;
   description: string;
+  noIndex?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, noIndex = false } = Astro.props;
 
 // Social card, regenerated with `pnpm og:image` (see scripts/og-image.mjs).
 const ogImage = new URL("/og.png", Astro.site);
@@ -27,6 +28,7 @@ const path = Astro.url.pathname;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {noIndex && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
@@ -50,7 +52,7 @@ const path = Astro.url.pathname;
       <strong>Watershed is experimental software.</strong>
     </p>
 
-    <div class="sheet" id="content" tabindex="-1" data-pagefind-body>
+    <div class="sheet" id="content" tabindex="-1" data-pagefind-body={noIndex ? undefined : ""}>
       <span class="reg reg-tl" aria-hidden="true"></span>
       <span class="reg reg-tr" aria-hidden="true"></span>
       <span class="reg reg-bl" aria-hidden="true"></span>

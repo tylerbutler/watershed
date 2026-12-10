@@ -21,6 +21,16 @@ async function write(page, id, text) {
   await page.click(client(id, "[data-mv-register-write]"));
 }
 
+test("the standalone MV register skip link moves focus past the demo", async (t) => {
+  const { page } = await openBrowserTest(t);
+  const response = await page.goto(new URL("/mv-register", base).href);
+  assert.equal(response.status(), 200);
+
+  await page.focus(".demo-skip");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "after-demo");
+});
+
 for (const path of ["/structures/registers", "/mv-register"]) {
   test(`MV register race, resolution, replay and reset on ${path}`, { timeout: 90_000 }, async (t) => {
     const { page, errors } = await openBrowserTest(t, {

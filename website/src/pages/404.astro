@@ -1,0 +1,48 @@
+---
+import Sheet from "../layouts/Sheet.astro";
+---
+
+<Sheet
+  title="Watershed — page not found"
+  description="This Watershed page could not be found."
+  noIndex
+>
+  <main class="missing">
+    <h1>Page not found.</h1>
+    <p>This address doesn't point to a Watershed sheet.</p>
+    <nav aria-label="Find a page">
+      <a href="/search">Search the sheets</a>
+      <a href="/guide">Read the guide</a>
+      <a href="/structures">Browse the field atlas</a>
+    </nav>
+  </main>
+</Sheet>
+
+<style>
+  .missing {
+    max-width: 62rem;
+    margin-inline: auto;
+    padding: var(--space-section) var(--content-pad);
+  }
+
+  h1 {
+    font-size: var(--text-display);
+    font-weight: 640;
+    font-stretch: 122%;
+    line-height: 0.99;
+    letter-spacing: -0.025em;
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-lg);
+    margin-top: var(--space-lg);
+  }
+
+  nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+</style>

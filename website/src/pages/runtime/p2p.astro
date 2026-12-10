@@ -49,18 +49,18 @@ const cfgSnippet = standaloneSnippets["p2p-config"];
   <div class="g-block">
     <h2>Not every structure is eligible</h2>
     <p>
-      A merge rule is what makes order-independence possible, so only the
-      channels built as CRDTs may run this way:
+      A peer-to-peer document needs a CRDT root, chosen at <code>config</code> time:
+      <a href="/structures/counters#gcounter">G-counter</a>,
       <a href="/structures/counters#pn">PN counter</a>,
-      <a href="/mv-register">MV register</a>,
-      <a href="/structures/sets#orset">OR-set</a>,
-      the <a href="/structures/maps#ormap">OR-map</a>,
       <a href="/structures/sets#gset">G-set</a>,
       <a href="/structures/sets#twopset">2P-set</a>,
+      <a href="/structures/sets#orset">OR-set</a>,
+      <a href="/structures/registers#lww-register">LWW register</a>,
+      <a href="/mv-register">MV register</a>,
+      <a href="/structures/maps#lww-map">LWWMap</a>,
+      <a href="/structures/maps#ormap">OR-map</a>,
       <a href="/structures/sequences#sequence-crdt">SequenceCrdt</a>, and
-      <a href="/structures/sequences#text-crdt">TextCrdt</a>. A p2p document's
-      root is one of these, chosen explicitly at <code>config</code> time,
-      never the ordinary last-write-wins <a href="/structures/maps">SharedMap</a>.
+      <a href="/structures/sequences#text-crdt">TextCrdt</a>.
     </p>
     <p>
       An MV register keeps the tagged alternatives and its full causal clock,
@@ -72,7 +72,7 @@ const cfgSnippet = standaloneSnippets["p2p-config"];
     <p>
       Everything that depends on server order or acknowledgement stays out:
       <a href="/structures/maps">SharedMap</a>,
-      <a href="/structures/counters">SharedCounter</a>, and
+      <a href="/structures/counters#counter">SharedCounter</a>, and
       <a href="/structures/maps#directory">SharedDirectory</a> resolve by
       sequence number; <a href="/structures/coordination#claims">claims</a>
       and <a href="/structures/registers#register-map">register maps</a> persist
