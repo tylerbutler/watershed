@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Fixed"
-body = "Summary publication sends deferred channel attachments before its proposal. Coalescing queued operations preserves reserved client sequence numbers, so later edits cannot reuse a summary proposal's number."

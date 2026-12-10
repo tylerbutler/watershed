@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Fixed"
-body = "Component runtimes release root subscriptions and cancel queued work on shutdown or instance retirement. Unexpected operations release execution ownership, and accepted source commands stay accepted when downstream dispatch stops or fails. Startup uses the supplied workspace and adopts observed root replacements."

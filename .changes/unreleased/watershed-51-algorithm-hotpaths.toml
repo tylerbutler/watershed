@@ -1,3 +1,0 @@
-package = "watershed"
-kind = "Performance"
-body = "Rich-text delta and document builders avoid repeated prefix traversals. LZ4 match copies use indexed history chunks and preserve overlapping copies. SharedTree allocation, materialization, and schema validation handle deep trees without using the JavaScript call stack."
